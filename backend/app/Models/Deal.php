@@ -2,11 +2,18 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Deal extends Model
 {
+    use HasFactory;
+
     protected $table = 'deals';
+
+    public $timestamps = false;
 
     protected $fillable = [
         'offer_id',
@@ -16,21 +23,32 @@ class Deal extends Model
         'status',
     ];
 
-    public function offer()
+    protected function casts(): array
+    {
+        return [
+            'agreed_price_per_kg' => 'decimal:2',
+            'agree_price_per_kg' => 'decimal:2',
+            'delivery_date' => 'date',
+        ];
+    }
+
+    public function offer(): BelongsTo
     {
         return $this->belongsTo(Offer::class, 'offer_id');
     }
 
-    public function adjustments()
+    public function adjustments(): HasMany
     {
         return $this->hasMany(Adjustment::class, 'deal_id');
     }
 
-    public function dealInspections()
+    public function dealInspections(): HasMany
     {
         return $this->hasMany(DealInspection::class, 'deal_id');
     }
+
+    public function payments(): HasMany
+    {
+        return $this->hasMany(Payment::class, 'deal_id_local_id');
+    }
 }
-
-?>
-

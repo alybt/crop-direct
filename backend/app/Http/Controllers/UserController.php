@@ -3,31 +3,122 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use Illuminate\Database\QueryException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rule;
 
 class UserController extends Controller
 {
-    public function index() { return response()->json(User::all()); }
-    public function store(Request $request) {
+    public function index(Request $request): JsonResponse
+    {
+        $query = User::query();
+
+        if ($request->filled('role')) {
+            $query->where('role', $request->role);
+        }
+
+        if ($request->filled('search')) {
+            $search = $request->search;
+            $query->where(function ($q) use ($search) {
+                $q->where('first_name', 'like', "%{$search}%")
+                  ->orWhere('last_name', 'like', "%{$search}%")
+                  ->orWhere('email', 'like', "%{$search}%");
+            });
+        }
+
+        if ($request->boolean('with_relations')) {
+            $query->with(['documents', 'cycles']);
+        }
+
+        if ($request->has('per_page')) {
+            return response()->json($query->paginate((int) $request->per_page));
+        }
+
+        return response()->json($query->get());
+    }
+
+    public function store(Request $request): JsonResponse
+    {
         $validated = $request->validate([
             'first_name' => 'required|string|max:100',
             'middle_name' => 'nullable|string|max:100',
             'last_name' => 'required|string|max:100',
-            'email' => 'required|email|unique:users,email',
+            'email' => 'required|email|max:255|unique:users,email',
             'password' => 'required|string|min:6',
             'role' => 'required|in:admin,manager,buyer',
-            'verification' => 'nullable|string|max:50'
+            'verification' => 'nullable|string|max:50',
         ]);
-        $validated['password'] = Hash::make($validated['password']);
-        return response()->json(User::create($validated), 201);
+
+        $user = User::create($validated);
+
+        return response()->json($user, 201);
     }
-    public function show(User $user) { return response()->json($user); }
-    public function update(Request $request, User $user) {
-        $user->update($request->all());
+
+    public function show(User $user): JsonResponse
+    {
+        return response()->json($user->load(['documents', 'cycles', 'offers']));
+    }
+
+    public function update(Request $request, User $user): JsonResponse
+    {
+        $validated = $request->validate([
+            'first_name' => 'sometimes|required|string|max:100',
+            'middle_name' => 'nullable|string|max:100',
+            'last_name' => 'sometimes|required|string|max:100',
+            'email' => ['sometimes', 'required', 'email', 'max:255', Rule::unique('users')->ignore($user->id)],
+            'password' => 'nullable|string|min:6',
+            'role' => 'sometimes|required|in:admin,manager,buyer',
+            'verification' => 'nullable|string|max:50',
+        ]);
+
+        if (empty($validated['password'])) {
+            unset($validated['password']);
+        }
+
+        $user->update($validated);
+
         return response()->json($user);
     }
-    public function destroy(User $user) { $user->delete(); return response()->json(null, 204); }
-}
 
-?>
+    public function destroy(User $user): JsonResponse
+    {
+        try {
+            $user->delete();
+            return response()->json(['message' => 'User soft-deleted successfully.'], 200);
+        } catch (QueryException $e) {
+            return response()->json([
+                'message' => 'Cannot delete user because related records exist.',
+                'error' => $e->getMessage()
+            ], 409);
+        }
+    }
+
+    public function trashed(): JsonResponse
+    {
+        return response()->json(User::onlyTrashed()->get());
+    }
+
+    public function restore(int $id): JsonResponse
+    {
+        $user = User::onlyTrashed()->findOrFail($id);
+        $user->restore();
+
+        return response()->json(['message' => 'User restored successfully.', 'user' => $user]);
+    }
+
+    public function forceDelete(int $id): JsonResponse
+    {
+        try {
+            $user = User::withTrashed()->findOrFail($id);
+            $user->forceDelete();
+            return response()->json(null, 204);
+        } catch (QueryException $e) {
+            return response()->json([
+                'message' => 'Cannot permanently delete user because dependent records exist.',
+                'error' => $e->getMessage()
+            ], 409);
+        }
+    }
+}

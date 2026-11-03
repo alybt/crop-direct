@@ -2,7 +2,7 @@
 
 use Illuminate\Support\Facades\Route;
 
-// Import all 17 controllers
+use App\Http\Controllers\AuthController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\DocumentController;
 use App\Http\Controllers\CropController;
@@ -21,7 +21,45 @@ use App\Http\Controllers\DealInspectionController;
 use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\ChatController;
 
+/*
+|--------------------------------------------------------------------------
+| Authentication Routes
+|--------------------------------------------------------------------------
+*/
+Route::post('/register', [AuthController::class, 'register']);
+Route::post('/login', [AuthController::class, 'login']);
 
+Route::middleware('auth:sanctum')->group(function () {
+    Route::get('/user', [AuthController::class, 'me']);
+    Route::post('/logout', [AuthController::class, 'logout']);
+});
+
+/*
+|--------------------------------------------------------------------------
+| Soft Delete Management Routes
+|--------------------------------------------------------------------------
+*/
+Route::get('users/trashed', [UserController::class, 'trashed']);
+Route::post('users/{id}/restore', [UserController::class, 'restore']);
+Route::delete('users/{id}/force-delete', [UserController::class, 'forceDelete']);
+
+Route::get('cycles/trashed', [CycleController::class, 'trashed']);
+Route::post('cycles/{id}/restore', [CycleController::class, 'restore']);
+Route::delete('cycles/{id}/force-delete', [CycleController::class, 'forceDelete']);
+
+/*
+|--------------------------------------------------------------------------
+| Chat Special Routes
+|--------------------------------------------------------------------------
+*/
+Route::get('chats/conversation/{userOne}/{userTwo}', [ChatController::class, 'conversation']);
+Route::post('chats/seen/{fromId}/{toId}', [ChatController::class, 'markAsSeen']);
+
+/*
+|--------------------------------------------------------------------------
+| Core API Resource Routes
+|--------------------------------------------------------------------------
+*/
 // Users & Identity
 Route::apiResource('users', UserController::class);
 Route::apiResource('documents', DocumentController::class);
@@ -46,7 +84,5 @@ Route::apiResource('adjustments', AdjustmentController::class);
 Route::apiResource('deal-inspections', DealInspectionController::class);
 Route::apiResource('payments', PaymentController::class);
 
-// Messaging & Chats
+// Messaging & Communication
 Route::apiResource('chats', ChatController::class);
-
-?>

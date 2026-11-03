@@ -6,7 +6,8 @@ CREATE TABLE users (
     email VARCHAR(255) UNIQUE NOT NULL,
     password VARCHAR(255) NOT NULL,
     role VARCHAR(50) CHECK (role IN ('admin', 'manager', 'buyer')),
-    verification VARCHAR(50)
+    verification VARCHAR(50),
+    deleted_at TIMESTAMP NULL DEFAULT NULL -- Added for Soft Deletes
 );
 
 CREATE TABLE documents (
@@ -15,7 +16,7 @@ CREATE TABLE documents (
     document_type VARCHAR(100) NOT NULL,
     status VARCHAR(50),
     verified_at TIMESTAMP,
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    FOREIGN KEY (user_id) REFERENCES users(id) -- CASCADE removed; deletion is restricted if documents exist
 );
 
 CREATE TABLE crops (
@@ -36,6 +37,7 @@ CREATE TABLE cycles (
     total_puhunan DECIMAL(12, 2),
     status VARCHAR(50),
     target_profit DECIMAL(12, 2) DEFAULT 0.00,
+    deleted_at TIMESTAMP NULL DEFAULT NULL, -- Added for Soft Deletes
     FOREIGN KEY (crop_id) REFERENCES crops(id),
     FOREIGN KEY (farmer_id) REFERENCES users(id)
 );
@@ -48,7 +50,7 @@ CREATE TABLE cycle_calculators (
     target_selling_price_per_kg DECIMAL(10, 2),        
     projected_roi_percentage DECIMAL(5, 2),            
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (cycle_id) REFERENCES cycles(id) ON DELETE CASCADE
+    FOREIGN KEY (cycle_id) REFERENCES cycles(id) -- CASCADE removed
 );
 
 CREATE TABLE expenses (

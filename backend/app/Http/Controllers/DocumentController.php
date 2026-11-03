@@ -3,23 +3,67 @@
 namespace App\Http\Controllers;
 
 use App\Models\Document;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class DocumentController extends Controller
 {
-    public function index() { return response()->json(Document::all()); }
-    public function store(Request $request) {
+    public function index(Request $request): JsonResponse
+    {
+        $query = Document::with('user');
+
+        if ($request->filled('user_id')) {
+            $query->where('user_id', $request->user_id);
+        }
+
+        if ($request->filled('status')) {
+            $query->where('status', $request->status);
+        }
+
+        if ($request->has('per_page')) {
+            return response()->json($query->paginate((int) $request->per_page));
+        }
+
+        return response()->json($query->get());
+    }
+
+    public function store(Request $request): JsonResponse
+    {
         $validated = $request->validate([
             'user_id' => 'required|exists:users,id',
             'document_type' => 'required|string|max:100',
             'status' => 'nullable|string|max:50',
-            'verified_at' => 'nullable|date'
+            'verified_at' => 'nullable|date',
         ]);
-        return response()->json(Document::create($validated), 201);
-    }
-    public function show(Document $document) { return response()->json($document); }
-    public function update(Request $request, Document $document) { $document->update($request->all()); return response()->json($document); }
-    public function destroy(Document $document) { $document->delete(); return response()->json(null, 204); }
-}
 
-?>
+        $document = Document::create($validated);
+
+        return response()->json($document->load('user'), 201);
+    }
+
+    public function show(Document $document): JsonResponse
+    {
+        return response()->json($document->load('user'));
+    }
+
+    public function update(Request $request, Document $document): JsonResponse
+    {
+        $validated = $request->validate([
+            'user_id' => 'sometimes|required|exists:users,id',
+            'document_type' => 'sometimes|required|string|max:100',
+            'status' => 'nullable|string|max:50',
+            'verified_at' => 'nullable|date',
+        ]);
+
+        $document->update($validated);
+
+        return response()->json($document->load('user'));
+    }
+
+    public function destroy(Document $document): JsonResponse
+    {
+        $document->delete();
+
+        return response()->json(null, 204);
+    }
+}

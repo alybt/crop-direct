@@ -3,22 +3,61 @@
 namespace App\Http\Controllers;
 
 use App\Models\LocalBuy;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class LocalBuyController extends Controller
 {
-    public function index() { return response()->json(LocalBuy::all()); }
-    public function store(Request $request) {
+    public function index(Request $request): JsonResponse
+    {
+        $query = LocalBuy::with(['stock.cycle.crop']);
+
+        if ($request->filled('stock_id')) {
+            $query->where('stock_id', $request->stock_id);
+        }
+
+        if ($request->has('per_page')) {
+            return response()->json($query->paginate((int) $request->per_page));
+        }
+
+        return response()->json($query->get());
+    }
+
+    public function store(Request $request): JsonResponse
+    {
         $validated = $request->validate([
             'stock_id' => 'required|exists:stocks,id',
-            'quantity' => 'nullable|numeric',
-            'price_per_kg' => 'nullable|numeric'
+            'quantity' => 'required|numeric|min:0.01',
+            'price_per_kg' => 'required|numeric|min:0',
         ]);
-        return response()->json(LocalBuy::create($validated), 201);
-    }
-    public function show(LocalBuy $localBuy) { return response()->json($localBuy); }
-    public function update(Request $request, LocalBuy $localBuy) { $localBuy->update($request->all()); return response()->json($localBuy); }
-    public function destroy(LocalBuy $localBuy) { $localBuy->delete(); return response()->json(null, 204); }
-}
 
-?>
+        $localBuy = LocalBuy::create($validated);
+
+        return response()->json($localBuy->load('stock'), 201);
+    }
+
+    public function show(LocalBuy $localBuy): JsonResponse
+    {
+        return response()->json($localBuy->load(['stock.cycle.crop', 'payments']));
+    }
+
+    public function update(Request $request, LocalBuy $localBuy): JsonResponse
+    {
+        $validated = $request->validate([
+            'stock_id' => 'sometimes|required|exists:stocks,id',
+            'quantity' => 'sometimes|required|numeric|min:0.01',
+            'price_per_kg' => 'sometimes|required|numeric|min:0',
+        ]);
+
+        $localBuy->update($validated);
+
+        return response()->json($localBuy->load('stock'));
+    }
+
+    public function destroy(LocalBuy $localBuy): JsonResponse
+    {
+        $localBuy->delete();
+
+        return response()->json(null, 204);
+    }
+}

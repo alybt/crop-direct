@@ -2,11 +2,18 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Listing extends Model
 {
+    use HasFactory;
+
     protected $table = 'listings';
+
+    public $timestamps = false;
 
     protected $fillable = [
         'stock_id',
@@ -16,15 +23,22 @@ class Listing extends Model
         'status',
     ];
 
-    public function stock()
+    protected function casts(): array
+    {
+        return [
+            'quantity_kg' => 'decimal:2',
+            'asking_price_per_kg' => 'decimal:2',
+            'is_transportation_avail' => 'boolean',
+        ];
+    }
+
+    public function stock(): BelongsTo
     {
         return $this->belongsTo(Stock::class, 'stock_id');
     }
 
-    public function offers()
+    public function offers(): HasMany
     {
         return $this->hasMany(Offer::class, 'listing_id');
     }
 }
-
-?>
