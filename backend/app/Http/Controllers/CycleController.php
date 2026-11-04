@@ -40,6 +40,8 @@ class CycleController extends Controller
             'total_puhunan' => 'nullable|numeric|min:0',
             'status' => 'nullable|string|max:50',
             'target_profit' => 'nullable|numeric|min:0',
+            'date_from' => 'nullable|date',
+            'date_to' => 'nullable|date|after_or_equal:date_from',
         ]);
 
         $cycle = Cycle::create($validated);
@@ -70,6 +72,8 @@ class CycleController extends Controller
             'total_puhunan' => 'nullable|numeric|min:0',
             'status' => 'nullable|string|max:50',
             'target_profit' => 'nullable|numeric|min:0',
+            'date_from' => 'nullable|date',
+            'date_to' => 'nullable|date|after_or_equal:date_from',
         ]);
 
         $cycle->update($validated);

@@ -18,6 +18,8 @@ return new class extends Migration
             $table->decimal('total_puhunan', 12, 2)->nullable();
             $table->string('status', 50)->nullable();
             $table->decimal('target_profit', 12, 2)->default(0.00);
+            $table->date('date_from')->nullable();
+            $table->date('date_to')->nullable();
             $table->softDeletes();
         });
     }

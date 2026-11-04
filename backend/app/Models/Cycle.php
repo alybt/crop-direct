@@ -23,6 +23,8 @@ class Cycle extends Model
         'total_puhunan',
         'status',
         'target_profit',
+        'date_from',
+        'date_to',
     ];
 
     protected function casts(): array
@@ -30,8 +32,18 @@ class Cycle extends Model
         return [
             'total_puhunan' => 'decimal:2',
             'target_profit' => 'decimal:2',
+            'date_from' => 'date',
+            'date_to' => 'date',
             'deleted_at' => 'datetime',
         ];
+    }
+
+    public function getDurationDaysAttribute(): ?int
+    {
+        if ($this->date_from && $this->date_to) {
+            return (int) $this->date_from->diffInDays($this->date_to);
+        }
+        return null;
     }
 
     public function crop(): BelongsTo

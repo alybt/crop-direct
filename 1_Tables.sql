@@ -37,6 +37,8 @@ CREATE TABLE cycles (
     total_puhunan DECIMAL(12, 2),
     status VARCHAR(50),
     target_profit DECIMAL(12, 2) DEFAULT 0.00,
+    date_from DATE,
+    date_to DATE,
     deleted_at TIMESTAMP NULL DEFAULT NULL, -- Added for Soft Deletes
     FOREIGN KEY (crop_id) REFERENCES crops(id),
     FOREIGN KEY (farmer_id) REFERENCES users(id)

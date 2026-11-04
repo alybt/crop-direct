@@ -121,6 +121,8 @@ class DatabaseSeeder extends Seeder
             'total_puhunan' => 52000.00,
             'status' => 'active',
             'target_profit' => 35000.00,
+            'date_from' => now()->subDays(60)->toDateString(),
+            'date_to' => now()->addDays(40)->toDateString(),
         ]);
 
         $cycle2 = Cycle::create([
@@ -129,6 +131,8 @@ class DatabaseSeeder extends Seeder
             'total_puhunan' => 85000.00,
             'status' => 'harvested',
             'target_profit' => 60000.00,
+            'date_from' => now()->subDays(110)->toDateString(),
+            'date_to' => now()->subDays(10)->toDateString(),
         ]);
 
         // 6. Cycle Calculators
