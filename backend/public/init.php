@@ -108,6 +108,8 @@ function render_nav(string $relativeToPublic = ''): void
 
         if ($user->role === 'manager' || $user->role === 'admin') {
             echo '<a href="' . $relativeToPublic . 'manager/index.php">Seller Dashboard</a> | ';
+            echo '<a href="' . $relativeToPublic . 'manager/cycles.php">Farming Cycles</a> | ';
+            echo '<a href="' . $relativeToPublic . 'manager/add_cycle.php">+ Add Cycle</a> | ';
             echo '<a href="' . $relativeToPublic . 'manager/log_puhunan.php">Log Puhunan</a> | ';
             echo '<a href="' . $relativeToPublic . 'manager/harvest_breakdown.php">Harvest Breakdown</a> | ';
             echo '<a href="' . $relativeToPublic . 'manager/post_listing.php">Post Listing</a> | ';

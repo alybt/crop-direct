@@ -37,6 +37,7 @@ class CycleController extends Controller
         $validated = $request->validate([
             'crop_id' => 'required|exists:crops,id',
             'farmer_id' => 'required|exists:users,id',
+            'tree_count' => 'nullable|integer|min:1',
             'total_puhunan' => 'nullable|numeric|min:0',
             'status' => 'nullable|string|max:50',
             'target_profit' => 'nullable|numeric|min:0',
@@ -69,6 +70,7 @@ class CycleController extends Controller
         $validated = $request->validate([
             'crop_id' => 'sometimes|required|exists:crops,id',
             'farmer_id' => 'sometimes|required|exists:users,id',
+            'tree_count' => 'nullable|integer|min:1',
             'total_puhunan' => 'nullable|numeric|min:0',
             'status' => 'nullable|string|max:50',
             'target_profit' => 'nullable|numeric|min:0',

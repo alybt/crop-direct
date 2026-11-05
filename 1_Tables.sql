@@ -34,7 +34,8 @@ CREATE TABLE cycles (
     id INT PRIMARY KEY AUTO_INCREMENT,
     crop_id INT NOT NULL,
     farmer_id INT NOT NULL,
-    total_puhunan DECIMAL(12, 2),
+    tree_count INT NULL DEFAULT NULL,
+    total_puhunan DECIMAL(12, 2) DEFAULT 0.00,
     status VARCHAR(50),
     target_profit DECIMAL(12, 2) DEFAULT 0.00,
     date_from DATE,
@@ -47,7 +48,7 @@ CREATE TABLE cycles (
 CREATE TABLE cycle_calculators (
     id INT PRIMARY KEY AUTO_INCREMENT,
     cycle_id INT NOT NULL,
-    desired_profit DECIMAL(12, 2) NOT NULL,            
+    desired_profit DECIMAL(12, 2) DEFAULT 0.00,            
     expected_yield_kg DECIMAL(10, 2),                  
     target_selling_price_per_kg DECIMAL(10, 2),        
     projected_roi_percentage DECIMAL(5, 2),            

@@ -39,6 +39,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']) 
     }
 }
 
+$cycleIdFilter = isset($_GET['cycle_id']) ? (int)$_GET['cycle_id'] : 0;
 $cycles = Cycle::where('farmer_id', $user->id)->with('crop')->orderBy('id', 'desc')->get();
 
 $stockLots = Stock::whereHas('cycle', function ($q) use ($user) {
@@ -72,20 +73,20 @@ $stockLots = Stock::whereHas('cycle', function ($q) use ($user) {
                 <select id="cycle_id" name="cycle_id" required>
                     <option value="">-- Select Cycle --</option>
                     <?php foreach ($cycles as $c): ?>
-                        <option value="<?= $c->id; ?>">
-                            Cycle #<?= $c->id; ?>: <?= htmlspecialchars($c->crop->crop_name ?? 'Crop', ENT_QUOTES, 'UTF-8'); ?> 
-                            (<?= htmlspecialchars((string)$c->date_from, ENT_QUOTES, 'UTF-8'); ?> to <?= htmlspecialchars((string)$c->date_to, ENT_QUOTES, 'UTF-8'); ?>) - <?= strtoupper($c->status ?? 'ACTIVE'); ?>
+                        <option value="<?= $c->id; ?>" <?= ($cycleIdFilter === $c->id) ? 'selected' : ''; ?>>
+                            Cycle #<?= $c->id; ?>: <?= htmlspecialchars($c->crop->crop_name ?? 'Mango Tree', ENT_QUOTES, 'UTF-8'); ?> 
+                            (<?= $c->tree_count ? $c->tree_count . ' trees, ' : ''; ?><?= htmlspecialchars((string)$c->date_from, ENT_QUOTES, 'UTF-8'); ?> to <?= htmlspecialchars((string)$c->date_to, ENT_QUOTES, 'UTF-8'); ?>) - <?= strtoupper($c->status ?? 'ACTIVE'); ?>
                         </option>
                     <?php endforeach; ?>
                 </select>
             </p>
 
             <p>
-                <label for="quality_grade">Quality Lot Grade:*</label><br>
+                <label for="quality_grade">Quality Lot Grade (How many harvested per grade):*</label><br>
                 <select id="quality_grade" name="quality_grade" required>
-                    <option value="Class A">Class A - Premium / Export Quality (Uniform size, blemish-free)</option>
-                    <option value="Class B">Class B - Standard Commercial / Supermarket Grade</option>
-                    <option value="Class C">Class C - Processing / Industrial Grade (Sauces, feeds, milling)</option>
+                    <option value="Class A">Class A - Premium / Export Quality (Large/Medium, blemish-free table fruit)</option>
+                    <option value="Class B">Class B - Standard Commercial / Supermarket Grade (Good commercial table fruit)</option>
+                    <option value="Class C">Class C - Processing / Industrial Grade (Dried mango, purée, juice)</option>
                     <option value="Organic Certified">Organic Certified Grade</option>
                 </select>
             </p>
@@ -136,7 +137,7 @@ $stockLots = Stock::whereHas('cycle', function ($q) use ($user) {
                     ?>
                     <tr>
                         <td>#<?= $lot->id; ?></td>
-                        <td>Cycle #<?= $lot->cycle_id; ?></td>
+                        <td><a href="cycle_details.php?id=<?= $lot->cycle_id; ?>">Cycle #<?= $lot->cycle_id; ?></a></td>
                         <td><strong><?= htmlspecialchars($cName, ENT_QUOTES, 'UTF-8'); ?></strong></td>
                         <td><?= htmlspecialchars($lot->quality_grade ?? 'Standard', ENT_QUOTES, 'UTF-8'); ?></td>
                         <td><?= number_format($harvested, 2); ?> kg</td>
@@ -144,7 +145,7 @@ $stockLots = Stock::whereHas('cycle', function ($q) use ($user) {
                         <td><?= $listingsCount; ?> listing(s)</td>
                         <td>
                             <?php if ($remaining > 0): ?>
-                                <a href="post_listing.php?stock_id=<?= $lot->id; ?>"><strong>Post Marketplace Listing &rarr;</strong></a>
+                                <a href="post_listing.php?stock_id=<?= $lot->id; ?>&cycle_id=<?= $lot->cycle_id; ?>"><strong>Post Marketplace Listing &rarr;</strong></a>
                             <?php else: ?>
                                 <em>Sold Out</em>
                             <?php endif; ?>

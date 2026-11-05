@@ -85,27 +85,26 @@ $totalExpensesLogged = $expenses->sum('amount');
                     <option value="">-- Choose Farming Cycle --</option>
                     <?php foreach ($cycles as $c): ?>
                         <option value="<?= $c->id; ?>" <?= $cycleIdFilter === $c->id ? 'selected' : ''; ?>>
-                            Cycle #<?= $c->id; ?>: <?= htmlspecialchars($c->crop->crop_name ?? 'Crop', ENT_QUOTES, 'UTF-8'); ?> 
-                            (<?= htmlspecialchars((string)$c->date_from, ENT_QUOTES, 'UTF-8'); ?> to <?= htmlspecialchars((string)$c->date_to, ENT_QUOTES, 'UTF-8'); ?>) - <?= strtoupper($c->status ?? 'ACTIVE'); ?>
+                            Cycle #<?= $c->id; ?>: <?= htmlspecialchars($c->crop->crop_name ?? 'Mango Tree', ENT_QUOTES, 'UTF-8'); ?> 
+                            (<?= $c->tree_count ? $c->tree_count . ' trees, ' : ''; ?><?= htmlspecialchars((string)$c->date_from, ENT_QUOTES, 'UTF-8'); ?> to <?= htmlspecialchars((string)$c->date_to, ENT_QUOTES, 'UTF-8'); ?>) - <?= strtoupper($c->status ?? 'ACTIVE'); ?>
                         </option>
                     <?php endforeach; ?>
                 </select>
             </p>
 
             <p>
-                <label for="category">Cost Category:*</label><br>
+                <label for="category">Cost Category (Expenses for Different Things):*</label><br>
                 <select id="category" name="category" required>
                     <option value="">-- Select Expense Category --</option>
-                    <option value="Seeds & Seedlings">Seeds & Seedlings</option>
-                    <option value="Fertilizer & Soil Nutrients">Fertilizer & Soil Nutrients</option>
-                    <option value="Pesticides & Crop Protection">Pesticides & Crop Protection</option>
-                    <option value="Labor - Land Preparation">Labor - Land Preparation & Tilling</option>
-                    <option value="Labor - Planting & Weeding">Labor - Planting & Weeding</option>
-                    <option value="Labor - Harvesting & Threshing">Labor - Harvesting & Threshing</option>
-                    <option value="Fuel, Tractor & Machinery Rental">Fuel, Tractor & Machinery Rental</option>
-                    <option value="Irrigation & Water Utility">Irrigation & Water Utility</option>
-                    <option value="Packaging Sacks & Post-Harvest Storage">Packaging Sacks & Post-Harvest Storage</option>
-                    <option value="Miscellaneous & Farm Overhead">Miscellaneous & Farm Overhead</option>
+                    <option value="Flower Inducer & Spraying">Flower Inducer &amp; Spraying (Potassium Nitrate / Paclobutrazol)</option>
+                    <option value="Fruit Bagging Materials & Labor">Fruit Bagging Materials &amp; Labor (Pest protection)</option>
+                    <option value="Fertilizer & Soil Nutrients">Fertilizer &amp; Foliar Nutrients (Organic / 14-14-14)</option>
+                    <option value="Pest & Disease Control">Pest &amp; Anthracnose Control (Fruit fly / Cecid fly spray)</option>
+                    <option value="Tree Pruning & Orchard Maintenance">Tree Pruning &amp; Orchard Sanitation Labor</option>
+                    <option value="Irrigation & Fuel">Irrigation Water Pump &amp; Fuel</option>
+                    <option value="Labor - Harvesting & Crates">Labor - Harvesting &amp; Crating / Bamboo Poles</option>
+                    <option value="Farm Logistics & Transport">Farm Logistics &amp; Transport to Warehouse</option>
+                    <option value="Miscellaneous & Farm Overhead">Miscellaneous &amp; General Farm Overhead</option>
                 </select>
             </p>
 
@@ -173,7 +172,7 @@ $totalExpensesLogged = $expenses->sum('amount');
                 <?php foreach ($expenses as $exp): ?>
                     <tr>
                         <td>#<?= $exp->id; ?></td>
-                        <td>Cycle #<?= $exp->cycle_id; ?> (<?= htmlspecialchars($exp->cycle->crop->crop_name ?? 'Crop', ENT_QUOTES, 'UTF-8'); ?>)</td>
+                        <td><a href="cycle_details.php?id=<?= $exp->cycle_id; ?>">Cycle #<?= $exp->cycle_id; ?></a> (<?= htmlspecialchars($exp->cycle->crop->crop_name ?? 'Crop', ENT_QUOTES, 'UTF-8'); ?>)</td>
                         <td><?= htmlspecialchars($exp->category, ENT_QUOTES, 'UTF-8'); ?></td>
                         <td><?= $exp->worker ? htmlspecialchars($exp->worker->name, ENT_QUOTES, 'UTF-8') : '<em>General Farm Overhead</em>'; ?></td>
                         <td>PHP <?= number_format((float)$exp->amount, 2); ?></td>

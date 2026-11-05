@@ -102,62 +102,60 @@ class DatabaseSeeder extends Seeder
             'verified_at' => now(),
         ]);
 
-        // 3. Crops
-        $rice = Crop::create(['crop_name' => 'Rice (Palay)']);
-        $corn = Crop::create(['crop_name' => 'Yellow Corn']);
-        $onion = Crop::create(['crop_name' => 'Red Onion']);
-        $tomato = Crop::create(['crop_name' => 'Native Tomato']);
-        $eggplant = Crop::create(['crop_name' => 'Eggplant']);
+        // 3. Crops (Focused exclusively on Mango Tree)
+        $mango = Crop::create(['crop_name' => 'Mango Tree']);
 
         // 4. Workers
         $worker1 = Worker::create(['name' => 'Danilo Ramos', 'salary' => 12500.00]);
         $worker2 = Worker::create(['name' => 'Benigno Cruz', 'salary' => 11800.00]);
         $worker3 = Worker::create(['name' => 'Rodrigo Reyes', 'salary' => 13000.00]);
 
-        // 5. Cycles
+        // 5. Cycles (Mango Tree Production Cycles)
         $cycle1 = Cycle::create([
-            'crop_id' => $rice->id,
+            'crop_id' => $mango->id,
             'farmer_id' => $farmer1->id,
-            'total_puhunan' => 52000.00,
+            'tree_count' => 80,
+            'total_puhunan' => 30500.00,
             'status' => 'active',
-            'target_profit' => 35000.00,
+            'target_profit' => 0.00,
             'date_from' => now()->subDays(60)->toDateString(),
-            'date_to' => now()->addDays(40)->toDateString(),
+            'date_to' => now()->addDays(50)->toDateString(),
         ]);
 
         $cycle2 = Cycle::create([
-            'crop_id' => $onion->id,
+            'crop_id' => $mango->id,
             'farmer_id' => $farmer2->id,
+            'tree_count' => 120,
             'total_puhunan' => 85000.00,
             'status' => 'harvested',
             'target_profit' => 60000.00,
-            'date_from' => now()->subDays(110)->toDateString(),
-            'date_to' => now()->subDays(10)->toDateString(),
+            'date_from' => now()->subDays(120)->toDateString(),
+            'date_to' => now()->subDays(5)->toDateString(),
         ]);
 
         // 6. Cycle Calculators
         CycleCalculator::create([
             'cycle_id' => $cycle1->id,
-            'desired_profit' => 35000.00,
-            'expected_yield_kg' => 3500.00,
-            'target_selling_price_per_kg' => 25.00,
-            'projected_roi_percentage' => 67.30,
+            'desired_profit' => 0.00,
+            'expected_yield_kg' => 9600.00, // 80 trees * ~120kg
+            'target_selling_price_per_kg' => null,
+            'projected_roi_percentage' => 0.00,
             'created_at' => now(),
         ]);
 
         CycleCalculator::create([
             'cycle_id' => $cycle2->id,
             'desired_profit' => 60000.00,
-            'expected_yield_kg' => 2500.00,
+            'expected_yield_kg' => 5000.00,
             'target_selling_price_per_kg' => 58.00,
             'projected_roi_percentage' => 70.58,
             'created_at' => now(),
         ]);
 
-        // 7. Expenses
+        // 7. Expenses for Different Things
         Expense::create([
             'cycle_id' => $cycle1->id,
-            'category' => 'Seeds & Seedlings',
+            'category' => 'Flower Inducer & Foliar Stimulant',
             'worker_id' => null,
             'amount' => 9500.00,
             'expense_date' => now()->subDays(60),
@@ -166,7 +164,7 @@ class DatabaseSeeder extends Seeder
 
         Expense::create([
             'cycle_id' => $cycle1->id,
-            'category' => 'Fertilizer & Nutrients',
+            'category' => 'Fertilizer & Soil Nutrients',
             'worker_id' => null,
             'amount' => 15000.00,
             'expense_date' => now()->subDays(45),
@@ -175,29 +173,47 @@ class DatabaseSeeder extends Seeder
 
         Expense::create([
             'cycle_id' => $cycle1->id,
-            'category' => 'Labor - Land Preparation',
+            'category' => 'Pest & Insect Protection',
             'worker_id' => $worker1->id,
             'amount' => 6000.00,
-            'expense_date' => now()->subDays(55),
-            'input_date' => now()->subDays(55),
+            'expense_date' => now()->subDays(30),
+            'input_date' => now()->subDays(30),
         ]);
 
         Expense::create([
             'cycle_id' => $cycle2->id,
-            'category' => 'Seeds & Planting',
+            'category' => 'Flower Inducer & Spraying',
             'worker_id' => null,
             'amount' => 20000.00,
-            'expense_date' => now()->subDays(90),
-            'input_date' => now()->subDays(90),
+            'expense_date' => now()->subDays(115),
+            'input_date' => now()->subDays(115),
         ]);
 
         Expense::create([
             'cycle_id' => $cycle2->id,
-            'category' => 'Labor - Harvesting',
+            'category' => 'Fruit Bagging Materials & Labor',
             'worker_id' => $worker2->id,
-            'amount' => 8500.00,
-            'expense_date' => now()->subDays(10),
-            'input_date' => now()->subDays(10),
+            'amount' => 28000.00,
+            'expense_date' => now()->subDays(70),
+            'input_date' => now()->subDays(70),
+        ]);
+
+        Expense::create([
+            'cycle_id' => $cycle2->id,
+            'category' => 'Pest & Anthracnose Management',
+            'worker_id' => null,
+            'amount' => 18500.00,
+            'expense_date' => now()->subDays(40),
+            'input_date' => now()->subDays(40),
+        ]);
+
+        Expense::create([
+            'cycle_id' => $cycle2->id,
+            'category' => 'Labor - Harvesting & Crates',
+            'worker_id' => $worker3->id,
+            'amount' => 18500.00,
+            'expense_date' => now()->subDays(6),
+            'input_date' => now()->subDays(6),
         ]);
 
         // 8. Results
@@ -208,12 +224,26 @@ class DatabaseSeeder extends Seeder
             'final_net_profit' => 53500.00,
         ]);
 
-        // 9. Stocks
+        // 9. Stocks (Harvested per Grade in this Cycle)
         $stock1 = Stock::create([
             'cycle_id' => $cycle2->id,
             'quantity_harvested_kg' => 2500.00,
             'quantity_remaining_kg' => 1200.00,
-            'quality_grade' => 'Class A',
+            'quality_grade' => 'Class A', // Export / Premium Grade
+        ]);
+
+        $stock2 = Stock::create([
+            'cycle_id' => $cycle2->id,
+            'quantity_harvested_kg' => 1800.00,
+            'quantity_remaining_kg' => 1800.00,
+            'quality_grade' => 'Class B', // Local Commercial Grade
+        ]);
+
+        $stock3 = Stock::create([
+            'cycle_id' => $cycle2->id,
+            'quantity_harvested_kg' => 700.00,
+            'quantity_remaining_kg' => 700.00,
+            'quality_grade' => 'Class C', // Processing Grade
         ]);
 
         // 10. Local Buys

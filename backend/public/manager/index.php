@@ -13,54 +13,42 @@ $user = require_role(['manager'], '../');
 
 // Handle New Cycle Creation
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']) && $_POST['action'] === 'create_cycle') {
-    $cropId = !empty($_POST['crop_id']) ? (int)$_POST['crop_id'] : null;
-    $newCropName = trim($_POST['new_crop_name'] ?? '');
-
-    if (!empty($newCropName)) {
-        $crop = Crop::firstOrCreate(['crop_name' => $newCropName]);
-        $cropId = $crop->id;
-    }
-
-    $totalPuhunan = (float)($_POST['total_puhunan'] ?? 0);
-    $targetProfit = (float)($_POST['target_profit'] ?? 0);
+    $mangoCrop = Crop::firstOrCreate(['crop_name' => 'Mango Tree']);
+    $treeCount = !empty($_POST['tree_count']) ? (int)$_POST['tree_count'] : null;
     $status = trim($_POST['status'] ?? 'active');
     $dateFrom = $_POST['date_from'] ?: date('Y-m-d');
-    $dateTo = $_POST['date_to'] ?: date('Y-m-d', strtotime('+90 days'));
+    $dateTo = $_POST['date_to'] ?: date('Y-m-d', strtotime('+120 days'));
+    $expectedYield = !empty($_POST['expected_yield_kg']) ? (float)$_POST['expected_yield_kg'] : null;
 
-    if (!$cropId) {
-        set_flash('error', "Please select an existing crop or enter a new crop name.");
-    } elseif ($totalPuhunan <= 0) {
-        set_flash('error', "Please enter a valid initial capital (Puhunan).");
+    if (!$treeCount || $treeCount < 1) {
+        set_flash('error', "Please enter the number of mango trees.");
+    } elseif (!$expectedYield || $expectedYield < 1) {
+        set_flash('error', "Please enter the expected harvest yield in kilograms.");
     } elseif (strtotime($dateTo) < strtotime($dateFrom)) {
         set_flash('error', "End date cannot be earlier than start date.");
     } else {
         $cycle = Cycle::create([
-            'crop_id' => $cropId,
+            'crop_id' => $mangoCrop->id,
             'farmer_id' => $user->id,
-            'total_puhunan' => $totalPuhunan,
+            'tree_count' => $treeCount,
+            'total_puhunan' => 0.00,
             'status' => $status,
-            'target_profit' => $targetProfit,
+            'target_profit' => 0.00,
             'date_from' => $dateFrom,
             'date_to' => $dateTo,
         ]);
 
-        $desiredProfit = !empty($_POST['desired_profit']) ? (float)$_POST['desired_profit'] : $targetProfit;
-        $expectedYield = !empty($_POST['expected_yield_kg']) ? (float)$_POST['expected_yield_kg'] : null;
-        $targetPrice = !empty($_POST['target_selling_price_per_kg']) ? (float)$_POST['target_selling_price_per_kg'] : null;
-        $roi = ($totalPuhunan > 0) ? round(($desiredProfit / $totalPuhunan) * 100, 2) : 0;
-
         CycleCalculator::create([
             'cycle_id' => $cycle->id,
-            'desired_profit' => $desiredProfit,
+            'desired_profit' => 0.00,
             'expected_yield_kg' => $expectedYield,
-            'target_selling_price_per_kg' => $targetPrice,
-            'projected_roi_percentage' => $roi,
+            'target_selling_price_per_kg' => null,
+            'projected_roi_percentage' => 0.00,
             'created_at' => now(),
         ]);
 
-        $cName = Crop::find($cropId)->crop_name ?? 'Crop';
-        set_flash('success', "New cycle #{$cycle->id} ({$cName}) created successfully!");
-        header("Location: index.php");
+        set_flash('success', "New Mango Tree Cycle #{$cycle->id} ({$treeCount} trees, {$expectedYield} kg expected yield) created successfully!");
+        header("Location: cycle_details.php?id={$cycle->id}");
         exit;
     }
 }
@@ -116,7 +104,7 @@ $totalPuhunanInvested = $cycles->sum('total_puhunan');
         </thead>
         <tbody>
             <tr>
-                <td><?= $cycles->where('status', 'active')->count(); ?> active / <?= $cycles->count(); ?> total</td>
+                <td><a href="cycles.php"><strong><?= $cycles->where('status', 'active')->count(); ?> active / <?= $cycles->count(); ?> total</strong></a></td>
                 <td><?= number_format((float)$totalHarvestedKg, 2); ?> kg</td>
                 <td><strong><?= number_format((float)$totalRemainingKg, 2); ?> kg</strong></td>
                 <td><?= $listings->where('status', 'available')->count(); ?></td>
@@ -129,6 +117,7 @@ $totalPuhunanInvested = $cycles->sum('total_puhunan');
     <br>
     <h3>Seller Workflow Navigation:</h3>
     <ul>
+        <li><a href="cycles.php"><strong>14. Farming Cycles &amp; Production Planning:</strong> Manage crop cycles, timeline schedules, and financial targets</a> (<a href="add_cycle.php"><strong>+ Dedicated Add Cycle Form</strong></a>)</li>
         <li><a href="log_puhunan.php"><strong>15. Log Puhunan (Cost Log):</strong> Record seeds, fertilizer, labor wages, machinery, and production expenses</a></li>
         <li><a href="harvest_breakdown.php"><strong>16. Seasonal Harvest Breakdown:</strong> Break harvest lots into Class A, B, and C stock lots</a></li>
         <li><a href="post_listing.php"><strong>17. Post Listing:</strong> Create marketplace listings with asking prices and transportation terms</a></li>
@@ -141,58 +130,57 @@ $totalPuhunanInvested = $cycles->sum('total_puhunan');
     </ul>
 
     <hr>
-    <h2>Start a New Farming Cycle</h2>
+    <h2>Start a New Farming Cycle (Mango Tree)</h2>
+    <p>
+        <a href="add_cycle.php" style="font-weight: bold; font-size: 1.05em;">&rarr; Open Dedicated Mango Add Cycle Form &rarr;</a>
+    </p>
     <form method="POST" action="index.php">
         <input type="hidden" name="action" value="create_cycle">
 
         <fieldset>
-            <legend><strong>Cycle Details & Projections</strong></legend>
+            <legend><strong>Mango Tree Cycle Details</strong></legend>
 
             <p>
-                <label for="crop_id">Select Existing Crop:</label><br>
-                <select id="crop_id" name="crop_id">
-                    <option value="">-- Choose a Crop --</option>
-                    <?php foreach ($allCrops as $cropItem): ?>
-                        <option value="<?= $cropItem->id; ?>"><?= htmlspecialchars($cropItem->crop_name, ENT_QUOTES, 'UTF-8'); ?></option>
-                    <?php endforeach; ?>
-                </select>
-                <br>
-                <small>Or enter new crop name:</small><br>
-                <input type="text" name="new_crop_name" placeholder="e.g. Garlic, Squash, Bell Pepper">
+                <label><strong>Focused Crop:</strong></label><br>
+                <input type="text" value="🥭 Mango Tree" readonly style="background-color: #f0f0f0; font-weight: bold;">
             </p>
 
             <p>
-                <label for="date_from">Cycle Start Date:*</label><br>
+                <label for="tree_count"><strong>How many trees are there?*</strong></label><br>
+                <input type="number" id="tree_count" name="tree_count" min="1" step="1" placeholder="e.g. 80 trees" required>
+            </p>
+
+            <p>
+                <label for="status"><strong>Status:*</strong></label><br>
+                <select id="status" name="status" required>
+                    <option value="active">Active (Flowering / Fruiting in Progress)</option>
+                    <option value="planned">Planned (Pre-flower Induction)</option>
+                </select>
+            </p>
+
+            <p>
+                <label for="date_from"><strong>Cycle Start Date:*</strong></label><br>
                 <input type="date" id="date_from" name="date_from" value="<?= date('Y-m-d'); ?>" required>
             </p>
 
             <p>
-                <label for="date_to">Projected Harvest Date:*</label><br>
-                <input type="date" id="date_to" name="date_to" value="<?= date('Y-m-d', strtotime('+90 days')); ?>" required>
+                <label for="date_to"><strong>Projected Harvest Date:*</strong></label><br>
+                <input type="date" id="date_to" name="date_to" value="<?= date('Y-m-d', strtotime('+120 days')); ?>" required>
             </p>
 
             <p>
-                <label for="total_puhunan">Total Capital / Puhunan (PHP):*</label><br>
-                <input type="number" id="total_puhunan" name="total_puhunan" step="0.01" min="1" placeholder="e.g. 50000.00" required>
+                <label for="expected_yield_kg"><strong>Expected Harvest Yield (Kilograms):*</strong></label><br>
+                <input type="number" id="expected_yield_kg" name="expected_yield_kg" step="0.01" min="1" placeholder="e.g. 9600.00" required>
+                <br>
+                <small>Estimated output across all grades (~100-150 kg per mature mango tree).</small>
+            </p>
+
+            <p style="color: #4a5568; font-size: 0.9em;">
+                <em>Note: Operational expenses are logged separately under Log Puhunan. Desired profit is requested when the cycle is near harvest or in the listing area.</em>
             </p>
 
             <p>
-                <label for="target_profit">Target Profit (PHP):*</label><br>
-                <input type="number" id="target_profit" name="target_profit" step="0.01" min="0" placeholder="e.g. 35000.00" required>
-            </p>
-
-            <p>
-                <label for="expected_yield_kg">Expected Harvest Yield (kg):</label><br>
-                <input type="number" id="expected_yield_kg" name="expected_yield_kg" step="0.01" min="1" placeholder="e.g. 3000.00">
-            </p>
-
-            <p>
-                <label for="target_selling_price_per_kg">Target Selling Price / kg (PHP):</label><br>
-                <input type="number" id="target_selling_price_per_kg" name="target_selling_price_per_kg" step="0.01" min="1" placeholder="e.g. 30.00">
-            </p>
-
-            <p>
-                <button type="submit">Create Farming Cycle</button>
+                <button type="submit">+ Create Mango Cycle</button>
             </p>
         </fieldset>
     </form>
@@ -234,6 +222,10 @@ $totalPuhunanInvested = $cycles->sum('total_puhunan');
 
     <hr>
     <h2>Your Farming Cycles</h2>
+    <p>
+        <a href="cycles.php"><strong>Manage All Cycles (<?= $cycles->count(); ?>) &rarr;</strong></a> | 
+        <a href="add_cycle.php"><strong>+ Add New Farming Cycle</strong></a>
+    </p>
     <?php if ($cycles->isEmpty()): ?>
         <p>No farming cycles recorded. Use the form above to add your first cycle.</p>
     <?php else: ?>
@@ -254,15 +246,20 @@ $totalPuhunanInvested = $cycles->sum('total_puhunan');
                 <?php foreach ($cycles as $c): ?>
                     <tr>
                         <td>#<?= $c->id; ?></td>
-                        <td><strong><?= htmlspecialchars($c->crop->crop_name ?? 'Crop', ENT_QUOTES, 'UTF-8'); ?></strong></td>
+                        <td>
+                            <a href="cycle_details.php?id=<?= $c->id; ?>">
+                                <strong><?= htmlspecialchars($c->crop->crop_name ?? 'Crop', ENT_QUOTES, 'UTF-8'); ?></strong>
+                            </a>
+                        </td>
                         <td><?= htmlspecialchars((string)$c->date_from, ENT_QUOTES, 'UTF-8'); ?> to <?= htmlspecialchars((string)$c->date_to, ENT_QUOTES, 'UTF-8'); ?></td>
                         <td>PHP <?= number_format((float)$c->total_puhunan, 2); ?></td>
                         <td>PHP <?= number_format((float)$c->target_profit, 2); ?></td>
                         <td>PHP <?= number_format((float)$c->expenses->sum('amount'), 2); ?></td>
                         <td><?= strtoupper(htmlspecialchars($c->status ?? 'ACTIVE', ENT_QUOTES, 'UTF-8')); ?></td>
                         <td>
+                            <a href="cycle_details.php?id=<?= $c->id; ?>"><strong>View Details</strong></a> | 
                             <a href="log_puhunan.php?cycle_id=<?= $c->id; ?>">Log Costs</a> | 
-                            <a href="harvest_breakdown.php">Harvest Breakdown</a>
+                            <a href="harvest_breakdown.php?cycle_id=<?= $c->id; ?>">Harvest Breakdown</a>
                         </td>
                     </tr>
                 <?php endforeach; ?>

@@ -20,6 +20,7 @@ class Cycle extends Model
     protected $fillable = [
         'crop_id',
         'farmer_id',
+        'tree_count',
         'total_puhunan',
         'status',
         'target_profit',
@@ -30,6 +31,7 @@ class Cycle extends Model
     protected function casts(): array
     {
         return [
+            'tree_count' => 'integer',
             'total_puhunan' => 'decimal:2',
             'target_profit' => 'decimal:2',
             'date_from' => 'date',

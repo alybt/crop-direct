@@ -116,7 +116,7 @@ $totalSoldOrAllocated = max(0, $totalHarvestedAll - $totalRemainingAll);
                     ?>
                     <tr>
                         <td>#<?= $item->id; ?></td>
-                        <td><strong><?= htmlspecialchars($cropName, ENT_QUOTES, 'UTF-8'); ?></strong> (Cycle #<?= $item->cycle_id; ?>)</td>
+                        <td><strong><?= htmlspecialchars($cropName, ENT_QUOTES, 'UTF-8'); ?></strong> (<a href="cycle_details.php?id=<?= $item->cycle_id; ?>">Cycle #<?= $item->cycle_id; ?></a>)</td>
                         <td><?= htmlspecialchars($item->quality_grade ?? 'Standard', ENT_QUOTES, 'UTF-8'); ?></td>
                         <td><?= number_format($harvested, 2); ?> kg</td>
                         <td><strong><?= number_format($remaining, 2); ?> kg</strong></td>
