@@ -9,6 +9,7 @@ use Illuminate\Http\Request;
 
 class CropController extends Controller
 {
+    
     public function index(Request $request): JsonResponse
     {
         $query = Crop::query();
