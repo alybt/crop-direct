@@ -63,7 +63,7 @@ $recentPayments = Payment::orderBy('id', 'desc')->take(10)->get();
 
     <h2>Administration Control Panel</h2>
     <p>
-        System Status: <strong>ONLINE</strong> | 
+        System Status: <strong>ONLINE</strong> |
         Pending Verifications: <strong><a href="verification.php"><?= $pendingDocumentsCount; ?> Document(s) Awaiting Review</a></strong>
     </p>
 

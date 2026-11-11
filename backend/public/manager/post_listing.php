@@ -93,53 +93,199 @@ if ($selectedStock && $selectedStock->cycle) {
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CropDirect - Post Marketplace Listing</title>
+    <style>
+        .page-navigation-bar {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            flex-wrap: wrap;
+            margin-bottom: 24px;
+        }
+        .form-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 16px;
+        }
+        .form-group {
+            margin-bottom: 18px;
+        }
+        .form-group label {
+            display: block;
+            font-weight: 600;
+            color: #0B3C49;
+            margin-bottom: 6px;
+            font-size: 0.95rem;
+        }
+        .form-control {
+            width: 100%;
+            padding: 10px 14px;
+            border: 1px solid rgba(11, 60, 73, 0.25);
+            border-radius: 6px;
+            font-size: 0.95rem;
+            color: #1E2A2E;
+            background-color: #FFFFFF;
+            transition: border-color 0.2s, box-shadow 0.2s;
+        }
+        .form-control:focus {
+            outline: none;
+            border-color: #1B998B;
+            box-shadow: 0 0 0 3px rgba(27, 153, 139, 0.15);
+        }
+        .help-text {
+            font-size: 0.825rem;
+            color: rgba(30, 42, 46, 0.75);
+            margin-top: 5px;
+            display: block;
+        }
+        .info-box {
+            background-color: #FFFFFF;
+            border-left: 4px solid #1B998B;
+            border-radius: 8px;
+            padding: 16px 20px;
+            margin-top: 14px;
+            box-shadow: 0 2px 6px rgba(11, 60, 73, 0.04);
+        }
+        .info-box h4 {
+            color: #0B3C49;
+            font-size: 0.95rem;
+            margin-bottom: 8px;
+        }
+        .info-box ul {
+            margin-left: 18px;
+            color: #1E2A2E;
+            font-size: 0.875rem;
+            line-height: 1.6;
+        }
+        .empty-alert-card {
+            background-color: #FFFFFF;
+            border-left: 5px solid #FFB627;
+            border-radius: 10px;
+            padding: 24px;
+            margin-bottom: 24px;
+            box-shadow: 0 4px 12px rgba(11, 60, 73, 0.05);
+        }
+        .empty-alert-card h3 {
+            color: #0B3C49;
+            margin-bottom: 8px;
+            font-size: 1.2rem;
+        }
+        .empty-alert-card p {
+            color: rgba(30, 42, 46, 0.8);
+            font-size: 0.95rem;
+            margin-bottom: 12px;
+        }
+        .live-derivation-card {
+            background-color: #FFFFFF;
+            border: 1px solid rgba(27, 153, 139, 0.3);
+            border-radius: 8px;
+            padding: 16px 20px;
+            margin: 16px 0;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.02);
+        }
+        .live-derivation-card h4 {
+            color: #0B3C49;
+            margin-bottom: 10px;
+            font-size: 1rem;
+            border-bottom: 1px solid rgba(11, 60, 73, 0.1);
+            padding-bottom: 6px;
+        }
+        .derivation-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 6px;
+            font-size: 0.9rem;
+            color: #1E2A2E;
+        }
+        .derivation-highlight-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-top: 12px;
+            padding-top: 10px;
+            border-top: 2px dashed rgba(27, 153, 139, 0.3);
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+        .radio-option-group {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            margin-top: 8px;
+        }
+        .radio-label {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            cursor: pointer;
+            font-size: 0.925rem;
+            color: #0B3C49;
+            background-color: #FFFFFF;
+            padding: 10px 14px;
+            border-radius: 6px;
+            border: 1px solid rgba(11, 60, 73, 0.15);
+            transition: border-color 0.2s, background-color 0.2s;
+        }
+        .radio-label:hover {
+            border-color: #1B998B;
+            background-color: rgba(207, 239, 233, 0.3);
+        }
+        .radio-label input[type="radio"] {
+            accent-color: #1B998B;
+            width: 18px;
+            height: 18px;
+        }
+    </style>
 </head>
 <body>
-    <h1>Post Marketplace Listing Based on Farming Cycle</h1>
     <?php render_nav('../'); ?>
 
-    <p>
-        <a href="index.php">&larr; Back to Seller Dashboard</a> | 
-        <a href="my_listings.php">Manage My Active Listings</a> | 
-        <a href="cycles.php">View Farming Cycles</a>
-    </p>
+    <div class="dashboard-header">
+        <h1>Post Marketplace Listing</h1>
+        <p class="subtitle">Publish harvested produce to the commercial marketplace with live break-even and profit-based pricing calculators.</p>
+    </div>
 
-    <h2>Create Produce Listing from Cycle Harvest</h2>
-    <p>
-        Publish your harvested mango stock to the commercial marketplace. 
-        Here in the listing area, calculate your <strong>Recommended Asking Price</strong> based on your accumulated cycle expenses and desired profit.
-    </p>
+    <!-- Navigation Bar -->
+    <div class="page-navigation-bar">
+        <a href="index.php" class="btn-sm secondary">&larr; Back to Seller Dashboard</a>
+        <a href="my_listings.php" class="btn-sm">Manage My Active Listings</a>
+        <a href="cycles.php" class="btn-sm">View Farming Cycles</a>
+        <a href="harvest_breakdown.php" class="btn-sm">Harvest Breakdown</a>
+    </div>
 
     <?php if ($availableStocks->isEmpty()): ?>
-        <div style="background-color: #fffaf0; border: 1px solid #ecc94b; padding: 16px; max-width: 700px;">
-            <h3>No Harvested Stock Available for Listing</h3>
-            <p>You need to record harvested mangoes for your cycle before posting a listing.</p>
-            <p>
+        <!-- Empty State Card -->
+        <div class="empty-alert-card">
+            <h3>⚠️ No Harvested Stock Available for Listing</h3>
+            <p>You need to record harvested produce for your cycle before posting a marketplace listing.</p>
+            <div>
                 <?php if ($cycleId > 0): ?>
-                    <a href="cycle_details.php?id=<?= $cycleId; ?>#harvest-section"><strong>&rarr; Go to Cycle #<?= $cycleId; ?> to Record Harvest per Grade &rarr;</strong></a>
+                    <a href="cycle_details.php?id=<?= $cycleId; ?>#harvest-section" class="btn-primary">&rarr; Go to Cycle #<?= $cycleId; ?> to Record Harvest &rarr;</a>
                 <?php else: ?>
-                    <a href="harvest_breakdown.php"><strong>&rarr; Record Seasonal Harvest Breakdown &rarr;</strong></a>
+                    <a href="harvest_breakdown.php" class="btn-primary">&rarr; Record Seasonal Harvest Breakdown &rarr;</a>
                 <?php endif; ?>
-            </p>
+            </div>
         </div>
     <?php else: ?>
         <form method="POST" action="post_listing.php" id="listingForm">
             <input type="hidden" name="action" value="create_listing">
 
-            <fieldset style="max-width: 800px;">
-                <legend><strong>1. Select Harvested Stock Lot (Cycle &amp; Grade)</strong></legend>
+            <!-- Section 1: Stock Selection -->
+            <div class="card">
+                <h3>1. Select Harvested Stock Lot (Cycle &amp; Grade)</h3>
 
-                <p>
-                    <label for="stock_id"><strong>Harvested Stock Lot:*</strong></label><br>
-                    <select id="stock_id" name="stock_id" required onchange="onStockChange(this.value)" style="font-size: 1.05em; padding: 4px; width: 100%; max-width: 700px;">
+                <div class="form-group">
+                    <label for="stock_id">Harvested Stock Lot:*</label>
+                    <select id="stock_id" name="stock_id" class="form-control" required onchange="onStockChange(this.value)">
                         <option value="">-- Choose Stock Lot --</option>
                         <?php foreach ($availableStocks as $stk): ?>
                             <?php
                                 $cName = $stk->cycle->crop->crop_name ?? 'Mango Tree';
                                 $trees = $stk->cycle->tree_count ? $stk->cycle->tree_count . ' trees' : '';
                             ?>
-                            <option value="<?= $stk->id; ?>" 
+                            <option value="<?= $stk->id; ?>"
                                 data-rem="<?= (float)$stk->quantity_remaining_kg; ?>"
                                 data-cycle="<?= $stk->cycle_id; ?>"
                                 data-grade="<?= htmlspecialchars($stk->quality_grade ?? 'Standard', ENT_QUOTES, 'UTF-8'); ?>"
@@ -148,94 +294,99 @@ if ($selectedStock && $selectedStock->cycle) {
                             </option>
                         <?php endforeach; ?>
                     </select>
-                </p>
+                </div>
 
                 <?php if ($selectedStock): ?>
-                    <div id="cycle_info_box" style="background-color: #ebf8fa; border: 1px solid #81e6d9; padding: 12px; margin-top: 10px;">
-                        <strong>Selected Cycle #<?= $selectedStock->cycle_id; ?> Economics:</strong>
-                        <ul style="margin: 6px 0 0 18px; padding: 0;">
+                    <div class="info-box" id="cycle_info_box">
+                        <h4>Selected Cycle #<?= $selectedStock->cycle_id; ?> Economics:</h4>
+                        <ul>
                             <li>Crop: <strong><?= htmlspecialchars($selectedStock->cycle->crop->crop_name ?? 'Mango Tree', ENT_QUOTES, 'UTF-8'); ?></strong> (<?= $selectedStock->cycle->tree_count ? number_format($selectedStock->cycle->tree_count) . ' trees' : 'Tree count not set'; ?>)</li>
-                            <li>Grade: <strong><?= htmlspecialchars($selectedStock->quality_grade ?? 'Standard', ENT_QUOTES, 'UTF-8'); ?></strong></li>
+                            <li>Grade: <span class="badge" style="background-color:#0B3C49;"><?= htmlspecialchars($selectedStock->quality_grade ?? 'Standard', ENT_QUOTES, 'UTF-8'); ?></span></li>
                             <li>Total Logged Expenses for Cycle: <strong>PHP <?= number_format($cycleExpensesTotal, 2); ?></strong></li>
                             <li>Total Harvested Volume across grades: <strong><?= number_format($cycleHarvestedTotal, 2); ?> kg</strong></li>
-                            <li>Breakeven Cost of Production: <strong style="color: #b7791f;">PHP <?= number_format($breakevenCostPerKg, 2); ?> / kg</strong></li>
+                            <li>Breakeven Cost of Production: <strong style="color: #FF7A3D;">PHP <?= number_format($breakevenCostPerKg, 2); ?> / kg</strong></li>
                         </ul>
                     </div>
                 <?php endif; ?>
-            </fieldset>
+            </div>
 
-            <br>
+            <!-- Section 2: Volume & Desired Profit Pricing Calculator -->
+            <div class="card">
+                <h3>2. Desired Profit &amp; Price Derivation</h3>
 
-            <!-- 2. Listing Volume & Desired Profit Pricing Calculator -->
-            <fieldset style="max-width: 800px; background-color: #f7fafc; border: 2px solid #cbd5e0; padding: 16px;">
-                <legend><strong>2. Desired Profit &amp; Price Derivation</strong></legend>
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label for="quantity_kg">Quantity to List for Sale (Kilograms):*</label>
+                        <input type="number" id="quantity_kg" name="quantity_kg" class="form-control" step="0.01" min="1" placeholder="e.g. 500.00" value="<?= $selectedStock ? (float)$selectedStock->quantity_remaining_kg : ''; ?>" required>
+                        <small class="help-text">Maximum available in this lot: <span id="max_kg_display" style="font-weight:700; color:#0B3C49;"><?= $selectedStock ? number_format((float)$selectedStock->quantity_remaining_kg, 2) : '0'; ?></span> kg</small>
+                    </div>
 
-                <p>
-                    <label for="quantity_kg"><strong>Quantity to List for Sale (Kilograms):*</strong></label><br>
-                    <input type="number" id="quantity_kg" name="quantity_kg" step="0.01" min="1" placeholder="e.g. 500.00" value="<?= $selectedStock ? (float)$selectedStock->quantity_remaining_kg : ''; ?>" required style="font-size: 1.1em; padding: 4px;">
-                    <br>
-                    <small>Maximum available in this lot: <span id="max_kg_display"><?= $selectedStock ? number_format((float)$selectedStock->quantity_remaining_kg, 2) : '0'; ?></span> kg</small>
-                </p>
-
-                <p>
-                    <label for="desired_profit"><strong>Desired Net Profit for this Listing (PHP):</strong></label><br>
-                    <input type="number" id="desired_profit" name="desired_profit" step="0.01" min="0" placeholder="e.g. 25000.00" value="<?= $existingCycleTargetProfit > 0 ? $existingCycleTargetProfit : ''; ?>" style="font-size: 1.1em; padding: 4px;">
-                    <br>
-                    <small>Enter the profit you want to make on this sale. Our pricing calculator will derive your recommended asking price per kg.</small>
-                </p>
-
-                <!-- Live Pricing Derivation Box -->
-                <div style="background-color: white; border: 1px solid #cbd5e0; padding: 12px; margin: 12px 0;">
-                    <h4 style="margin: 0 0 8px 0;">Live Price Derivation:</h4>
-                    <p style="margin: 4px 0;">Allocated Cost of Production: <strong id="disp_allocated_cost">PHP 0.00</strong></p>
-                    <p style="margin: 4px 0;">Target Total Gross Return: <strong id="disp_target_return">PHP 0.00</strong></p>
-                    <p style="margin: 6px 0; font-size: 1.1em;">
-                        Recommended Asking Price: 
-                        <strong id="disp_rec_price" style="color: #276749; font-size: 1.15em;">PHP 0.00 / kg</strong>
-                        &nbsp;
-                        <button type="button" onclick="applyRecommendedPrice()" style="cursor: pointer; padding: 4px 10px; font-weight: bold;">
-                            Use This Price &rarr;
-                        </button>
-                    </p>
+                    <div class="form-group">
+                        <label for="desired_profit">Desired Net Profit for this Listing (PHP):</label>
+                        <input type="number" id="desired_profit" name="desired_profit" class="form-control" step="0.01" min="0" placeholder="e.g. 25000.00" value="<?= $existingCycleTargetProfit > 0 ? $existingCycleTargetProfit : ''; ?>">
+                        <small class="help-text">Enter desired profit. Pricing calculator will derive recommended price per kg.</small>
+                    </div>
                 </div>
 
-                <p>
-                    <label for="asking_price_per_kg"><strong>Final Asking Price (PHP per kg):*</strong></label><br>
-                    <input type="number" id="asking_price_per_kg" name="asking_price_per_kg" step="0.01" min="0.01" placeholder="e.g. 65.00" required style="font-size: 1.15em; font-weight: bold; padding: 4px; color: #22543d;">
-                    <br>
-                    <small>This is the public asking price published to wholesale commercial buyers.</small>
-                </p>
-            </fieldset>
+                <!-- Live Pricing Derivation Box -->
+                <div class="live-derivation-card">
+                    <h4>Live Price Derivation Calculator</h4>
+                    <div class="derivation-row">
+                        <span>Allocated Cost of Production:</span>
+                        <strong id="disp_allocated_cost">PHP 0.00</strong>
+                    </div>
+                    <div class="derivation-row">
+                        <span>Target Total Gross Return:</span>
+                        <strong id="disp_target_return">PHP 0.00</strong>
+                    </div>
+                    <div class="derivation-highlight-row">
+                        <div style="font-size: 1rem; color: #0B3C49; font-weight: 700;">
+                            Recommended Asking Price:
+                            <span id="disp_rec_price" style="color: #1B998B; font-weight: 800; font-size: 1.15rem; margin-left: 6px;">PHP 0.00 / kg</span>
+                        </div>
+                        <button type="button" class="btn-sm" onclick="applyRecommendedPrice()" style="background-color: #FFB627; color: #1E2A2E;">
+                            Use This Price &rarr;
+                        </button>
+                    </div>
+                </div>
 
-            <br>
+                <div class="form-group" style="margin-top: 14px;">
+                    <label for="asking_price_per_kg">Final Asking Price (PHP per kg):*</label>
+                    <input type="number" id="asking_price_per_kg" name="asking_price_per_kg" class="form-control" step="0.01" min="0.01" placeholder="e.g. 65.00" required style="font-size: 1.1rem; font-weight: 700; color: #0B3C49; max-width: 320px;">
+                    <small class="help-text">This is the public asking price published to wholesale commercial buyers.</small>
+                </div>
+            </div>
 
-            <!-- 3. Logistics -->
-            <fieldset style="max-width: 800px;">
-                <legend><strong>3. Logistics &amp; Delivery Terms</strong></legend>
-                <p>
-                    <label><strong>Freight / Transportation Option:</strong></label><br>
-                    <label>
-                        <input type="radio" name="is_transportation_avail" value="1" checked> Transportation is provided / arranged by seller
-                    </label>
-                    <br>
-                    <label>
-                        <input type="radio" name="is_transportation_avail" value="0"> Buyer pickup required at farm gate
-                    </label>
-                </p>
-            </fieldset>
+            <!-- Section 3: Logistics & Delivery Terms -->
+            <div class="card">
+                <h3>3. Logistics &amp; Delivery Terms</h3>
+                <div class="form-group">
+                    <label>Freight / Transportation Option:*</label>
+                    <div class="radio-option-group">
+                        <label class="radio-label">
+                            <input type="radio" name="is_transportation_avail" value="1" checked>
+                            <span>Transportation is provided / arranged by seller</span>
+                        </label>
+                        <label class="radio-label">
+                            <input type="radio" name="is_transportation_avail" value="0">
+                            <span>Buyer pickup required at farm gate</span>
+                        </label>
+                    </div>
+                </div>
+            </div>
 
-            <br>
-
-            <p>
-                <button type="submit" style="padding: 10px 24px; font-size: 1.1em; font-weight: bold; background-color: #2f855a; color: white; border: none; border-radius: 4px; cursor: pointer;">
+            <div style="margin-top: 24px; margin-bottom: 40px; display: flex; gap: 16px; align-items: center;">
+                <button type="submit" class="btn-primary" style="padding: 12px 28px; font-size: 1rem;">
                     Publish Listing to Marketplace &rarr;
                 </button>
-            </p>
+                <a href="my_listings.php" class="btn-text">Cancel and Return to My Listings</a>
+            </div>
         </form>
     <?php endif; ?>
 
-    <hr>
-    <p><small>&copy; <?= date('Y'); ?> CropDirect Commercial Sales</small></p>
+    <footer class="site-footer">
+        <p><small>&copy; <?= date('Y'); ?> CropDirect Commercial Sales</small></p>
+    </footer>
 
     <script>
         const breakevenPerKg = <?= json_encode($breakevenCostPerKg); ?>;
@@ -281,5 +432,6 @@ if ($selectedStock && $selectedStock->cycle) {
         // Run once on load
         calculateListingPrice();
     </script>
+    </main></div>
 </body>
 </html>

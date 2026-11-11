@@ -92,7 +92,6 @@ function status_class(?string $s): string {
         }
 
         *, *::before, *::after { box-sizing: border-box; }
-
         html { -webkit-text-size-adjust: 100%; }
 
         body {
@@ -129,7 +128,6 @@ function status_class(?string $s): string {
         .brand-mark { width: 30px; height: 30px; display: grid; place-items: center; background: var(--amber); border-radius: 9px; color: var(--teal); }
         .brand-mark svg { width: 18px; height: 18px; }
 
-        /* render_nav() output is flattened into the bar: user line on the right of the brand, links on a compact second row */
         .nav-slot { display: contents; }
         .nav-slot hr, .nav-slot br { display: none; }
         .nav-slot > *:not(nav):not(ul):not(hr) { order: 2; margin: 0 0 0 auto; font-size: .8rem; line-height: 1.3; color: rgba(255, 244, 224, .82); }
@@ -424,7 +422,7 @@ function status_class(?string $s): string {
 <body>
 
 <?php
-// Small inline icon helper
+// Inline icon helper
 $icons = [
     'leaf'  => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.5 19 2c1 2 2 4.2 2 8 0 5.5-4.8 10-10 10Z"/><path d="M2 21c0-3 1.9-5.5 6-7"/></svg>',
     'list'  => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>',
@@ -472,7 +470,7 @@ $icons = [
             </div>
             <div class="stat">
                 <span class="stat-icon"><?= $icons['coin']; ?></span>
-                <div><div class="stat-value">PHP <?= number_format($totalValue, 0); ?></div><div class="stat-label">Total lot value</div></div>
+                <div><div class="stat-value">PHP <?= number_format($totalValue, 2); ?></div><div class="stat-label">Total lot value</div></div>
             </div>
         </section>
     <?php endif; ?>
