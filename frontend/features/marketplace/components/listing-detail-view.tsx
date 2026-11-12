@@ -1,0 +1,656 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useAuth } from "@/shared/providers/auth-provider";
+import { useToast } from "@/shared/providers/toast-provider";
+import { useAsync } from "@/shared/hooks/use-async";
+import {
+  createOffer,
+  getCycle,
+  getListing,
+  listOffers,
+  updateOffer,
+} from "@/shared/api/resources";
+import { getErrorMessage } from "@/shared/api/client";
+import type { Cycle, Listing, Offer } from "@/shared/types";
+import { OFFER_STATUS_LABELS, OFFER_STATUS_TONES, VERIFICATION_LABELS, VERIFICATION_TONES } from "@/shared/constants";
+import {
+  allocatedPuhunan,
+  breakEvenPrice,
+  cyclePuhunan,
+  cycleYield,
+  grossPayout,
+  listingAvailable,
+  profitMargin,
+  trueNetProfit,
+} from "@/shared/lib/finance";
+import {
+  addDaysInput,
+  dateLabel,
+  displayName,
+  gradeLabel,
+  kg,
+  num,
+  percent,
+  peso,
+  titleCase,
+} from "@/shared/lib/format";
+import { PageHeader } from "@/shared/ui/page-header";
+import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
+import { Badge } from "@/shared/ui/badge";
+import { Button } from "@/shared/ui/button";
+import { LinkButton } from "@/shared/ui/link-button";
+import { Field, Input } from "@/shared/ui/input";
+import { Alert } from "@/shared/ui/alert";
+import { PageLoading } from "@/shared/ui/spinner";
+import { EmptyState } from "@/shared/ui/empty-state";
+import { Progress } from "@/shared/ui/progress";
+import { TBody, TD, TH, THead, TR, TableWrap } from "@/shared/ui/table";
+import {
+  ArrowLeft,
+  Handshake,
+  Info,
+  Lock,
+  MapPin,
+  Package,
+  Send,
+  ShieldCheck,
+  Truck,
+  UserCircle,
+} from "@/shared/ui/icons";
+
+interface ListingDetailData {
+  listing: Listing;
+  offers: Offer[];
+  cycle: Cycle | null;
+}
+
+export function ListingDetailView({ listingId }: { listingId: number }) {
+  const { user } = useAuth();
+  const { toast } = useToast();
+
+  const { data, loading, error, refetch } = useAsync<ListingDetailData>(async () => {
+    const listing = await getListing(listingId);
+    const cycleId = listing.stock?.cycle_id;
+    const [offers, cycle] = await Promise.all([
+      listOffers({ listing_id: listingId }),
+      cycleId ? getCycle(cycleId) : Promise.resolve(null),
+    ]);
+    return { listing, offers, cycle };
+  }, [listingId]);
+
+  if (loading && !data) {
+    return <PageLoading label="Loading listing details…" />;
+  }
+
+  if (error || !data) {
+    return (
+      <div className="space-y-4">
+        <Link
+          href="/marketplace"
+          className="inline-flex items-center gap-1.5 text-sm font-semibold text-stone-500 hover:text-brand-700"
+        >
+          <ArrowLeft size={15} /> Back to marketplace
+        </Link>
+        <Alert tone="error" title="Could not load this listing">
+          {error ?? "The listing may have been removed."}
+        </Alert>
+      </div>
+    );
+  }
+
+  const { listing, offers, cycle } = data;
+  const isOwner = user?.role === "manager" && listing.stock?.cycle?.farmer_id === user.id;
+  const isAdmin = user?.role === "admin";
+  const isBuyer = user?.role === "buyer";
+  const available = listingAvailable(listing);
+  const askingPrice = num(listing.asking_price_per_kg);
+  const lotValue = available * askingPrice;
+  const farmer = listing.stock?.cycle?.farmer;
+  const breakEven = cycle ? breakEvenPrice(cyclePuhunan(cycle), cycleYield(cycle)) : 0;
+  const myOffer = offers.find((offer) => offer.buyer_id === user?.id);
+  const visibleOffers = isOwner || isAdmin ? offers : myOffer ? [myOffer] : [];
+  const verification = farmer?.verification ?? "unverified";
+
+  return (
+    <div className="space-y-6">
+      <Link
+        href="/marketplace"
+        className="inline-flex items-center gap-1.5 text-sm font-semibold text-stone-500 transition hover:text-brand-700"
+      >
+        <ArrowLeft size={15} /> Back to marketplace
+      </Link>
+
+      <PageHeader
+        eyebrow={`Listing #${listing.id}`}
+        title={`${listing.stock?.cycle?.crop?.crop_name ?? "Mango lot"} · ${gradeLabel(listing.stock?.quality_grade)}`}
+        description={`${kg(available)} available at ${peso(askingPrice)} per kilo. ${
+          listing.is_transportation_avail
+            ? "Seller can arrange transport."
+            : "Buyer arranges pickup and transport."
+        }`}
+        actions={
+          isOwner ? (
+            <LinkButton href="/offers" variant="outline" size="sm">
+              <Handshake size={14} /> Manage offers
+            </LinkButton>
+          ) : isBuyer ? (
+            <LinkButton href="/offers" variant="outline" size="sm">
+              My offers
+            </LinkButton>
+          ) : null
+        }
+      />
+
+      {listing.status && listing.status !== "available" ? (
+        <Alert tone="warning" title={`This listing is ${titleCase(listing.status)}`}>
+          It is visible for reference but may no longer accept new offers.
+        </Alert>
+      ) : null}
+
+      <div className="grid gap-6 xl:grid-cols-[1.55fr_1fr]">
+        <div className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle>Lot details</CardTitle>
+              <Badge tone={listing.status === "available" ? "emerald" : "stone"} dot>
+                {titleCase(listing.status ?? "available")}
+              </Badge>
+            </CardHeader>
+            <CardContent className="space-y-5">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className="rounded-xl bg-stone-50 p-3.5">
+                  <p className="text-[10px] uppercase tracking-wide text-stone-400">Grade</p>
+                  <p className="mt-1 text-sm font-semibold text-stone-900">
+                    {gradeLabel(listing.stock?.quality_grade)}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-stone-50 p-3.5">
+                  <p className="text-[10px] uppercase tracking-wide text-stone-400">Available</p>
+                  <p className="mt-1 text-sm font-semibold text-stone-900">{kg(available)}</p>
+                </div>
+                <div className="rounded-xl bg-stone-50 p-3.5">
+                  <p className="text-[10px] uppercase tracking-wide text-stone-400">Asking</p>
+                  <p className="mt-1 text-sm font-semibold text-stone-900">
+                    {peso(askingPrice)}/kg
+                  </p>
+                </div>
+                <div className="rounded-xl bg-brand-50 p-3.5">
+                  <p className="text-[10px] uppercase tracking-wide text-brand-600">Lot value</p>
+                  <p className="mt-1 text-sm font-semibold text-brand-800">{peso(lotValue)}</p>
+                </div>
+              </div>
+
+              <div>
+                <Progress
+                  value={
+                    num(listing.stock?.quantity_harvested_kg) > 0
+                      ? (available / num(listing.stock?.quantity_harvested_kg)) * 100
+                      : 0
+                  }
+                  tone="brand"
+                  label={`Share of harvested stock still available`}
+                  showValue
+                />
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="flex items-start gap-2.5 rounded-xl border border-stone-200 p-3.5">
+                  <Truck size={16} className="mt-0.5 shrink-0 text-brand-700" />
+                  <div>
+                    <p className="text-xs font-semibold text-stone-800">Transportation</p>
+                    <p className="mt-0.5 text-[11px] text-stone-500">
+                      {listing.is_transportation_avail
+                        ? "Seller can arrange delivery. A delivery voucher can record GPS distance and transport cost."
+                        : "Buyer arranges pickup from the farm."}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-start gap-2.5 rounded-xl border border-stone-200 p-3.5">
+                  <MapPin size={16} className="mt-0.5 shrink-0 text-brand-700" />
+                  <div>
+                    <p className="text-xs font-semibold text-stone-800">Pickup area</p>
+                    <p className="mt-0.5 text-[11px] text-stone-500">
+                      Mango Group Sibugay farm, La Paz, Alicia, Zamboanga Sibugay
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          {isBuyer ? (
+            <BuyerOfferCard
+              listing={listing}
+              available={available}
+              askingPrice={askingPrice}
+              myOffer={myOffer}
+              verification={user?.verification ?? "unverified"}
+              buyerId={user?.id ?? 0}
+              onSaved={(message) => {
+                toast({ title: message, variant: "success" });
+                refetch();
+              }}
+            />
+          ) : (
+            <OwnerOffersCard
+              offers={visibleOffers}
+              cycle={cycle}
+              available={available}
+              breakEven={breakEven}
+              isAdmin={isAdmin}
+            />
+          )}
+        </div>
+
+        <div className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle>Seller</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="flex items-center gap-3">
+                <span className="flex h-12 w-12 items-center justify-center rounded-full bg-brand-100 text-sm font-bold text-brand-800">
+                  {farmer
+                    ? `${farmer.first_name?.[0] ?? ""}${farmer.last_name?.[0] ?? ""}`
+                    : "CD"}
+                </span>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold text-stone-900">
+                    {farmer ? displayName(farmer) : "Farmer"}
+                  </p>
+                  <p className="truncate text-xs text-stone-500">{farmer?.email ?? "—"}</p>
+                </div>
+              </div>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Badge tone={VERIFICATION_TONES[verification] ?? "stone"} dot>
+                  {VERIFICATION_LABELS[verification] ?? "Not submitted"}
+                </Badge>
+                {cycle ? <Badge tone="stone">{cycle.tree_count ?? "—"} trees</Badge> : null}
+              </div>
+              <div className="mt-4 space-y-2 border-t border-stone-100 pt-3 text-xs">
+                <div className="flex justify-between gap-2">
+                  <span className="text-stone-500">Cycle</span>
+                  <span className="font-medium text-stone-800">
+                    {cycle ? `${dateLabel(cycle.date_from)} – ${dateLabel(cycle.date_to)}` : "—"}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-stone-500">Listed quantity</span>
+                  <span className="font-medium text-stone-800">{kg(listing.quantity_kg)}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-stone-500">Listing status</span>
+                  <span className="font-medium text-stone-800">
+                    {titleCase(listing.status ?? "available")}
+                  </span>
+                </div>
+              </div>
+              {!isBuyer ? (
+                <LinkButton href="/messages" variant="outline" size="sm" className="mt-4 w-full">
+                  <UserCircle size={14} /> Message seller
+                </LinkButton>
+              ) : null}
+            </CardContent>
+          </Card>
+
+          {isOwner || isAdmin ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>Price insight</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div className="flex items-center justify-between gap-2 text-sm">
+                  <span className="text-stone-500">Break-even price</span>
+                  <span className="font-semibold text-stone-900">{peso(breakEven)}/kg</span>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-sm">
+                  <span className="text-stone-500">Asking price</span>
+                  <span className="font-semibold text-brand-700">{peso(askingPrice)}/kg</span>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-sm">
+                  <span className="text-stone-500">Gap over break-even</span>
+                  <Badge tone={askingPrice >= breakEven ? "emerald" : "red"}>
+                    {peso(askingPrice - breakEven)}/kg
+                  </Badge>
+                </div>
+                <div className="rounded-xl bg-stone-50 p-3 text-[11px] leading-5 text-stone-500">
+                  <span className="flex items-center gap-1.5 font-semibold text-stone-700">
+                    <Info size={13} /> Private offer ranking
+                  </span>
+                  Offers below are ranked by true net profit after allocated puhunan. The highest bid
+                  is not always the best offer.
+                </div>
+              </CardContent>
+            </Card>
+          ) : (
+            <Card>
+              <CardHeader>
+                <CardTitle>How private offers work</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3 text-xs leading-5 text-stone-600">
+                <p className="flex gap-2">
+                  <Lock size={14} className="mt-0.5 shrink-0 text-brand-700" />
+                  Your offer is visible only to you, the seller, and admins. Other buyers cannot see
+                  your bid.
+                </p>
+                <p className="flex gap-2">
+                  <Handshake size={14} className="mt-0.5 shrink-0 text-brand-700" />
+                  The seller compares offers using true net profit, not just the highest price.
+                </p>
+                <p className="flex gap-2">
+                  <ShieldCheck size={14} className="mt-0.5 shrink-0 text-brand-700" />
+                  Verified buyers are trusted for bidding. Pending buyers can browse while documents
+                  are reviewed.
+                </p>
+              </CardContent>
+            </Card>
+          )}
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Delivery</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2 text-xs text-stone-600">
+              <p className="flex items-center gap-2">
+                <Truck size={14} className="text-brand-700" />
+                Optional delivery voucher after deal lock-in
+              </p>
+              <p className="flex items-center gap-2">
+                <MapPin size={14} className="text-brand-700" />
+                GPS + Haversine distance and transport cost
+              </p>
+              <p className="flex items-center gap-2">
+                <Package size={14} className="text-brand-700" />
+                Recorded, not charged in-app
+              </p>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function BuyerOfferCard({
+  listing,
+  available,
+  askingPrice,
+  myOffer,
+  verification,
+  buyerId,
+  onSaved,
+}: {
+  listing: Listing;
+  available: number;
+  askingPrice: number;
+  myOffer: Offer | undefined;
+  verification: string;
+  buyerId: number;
+  onSaved: (message: string) => void;
+}) {
+  const pending = myOffer?.status === "pending";
+  const [price, setPrice] = useState(
+    String(num(myOffer?.offered_price_per_kg ?? listing.asking_price_per_kg)),
+  );
+  const [validUntil, setValidUntil] = useState(
+    myOffer?.valid_until ? myOffer.valid_until.slice(0, 10) : addDaysInput(7),
+  );
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPrice(String(num(myOffer?.offered_price_per_kg ?? listing.asking_price_per_kg)));
+    setValidUntil(myOffer?.valid_until ? myOffer.valid_until.slice(0, 10) : addDaysInput(7));
+    setError(null);
+  }, [listing.asking_price_per_kg, myOffer?.offered_price_per_kg, myOffer?.valid_until]);
+
+  const priceValue = Number(price) || 0;
+  const total = priceValue * available;
+  const verified = verification === "verified";
+  const canEdit = !myOffer || pending;
+
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!verified || !canEdit) return;
+    setSaving(true);
+    setError(null);
+    try {
+      if (pending && myOffer) {
+        await updateOffer(myOffer.id, {
+          offered_price_per_kg: priceValue,
+          valid_until: validUntil || null,
+          status: "pending",
+        });
+        onSaved("Private offer updated");
+      } else {
+        await createOffer({
+          buyer_id: buyerId,
+          listing_id: listing.id,
+          offered_price_per_kg: priceValue,
+          valid_until: validUntil || null,
+          status: "pending",
+          verification,
+        });
+        onSaved("Private offer submitted");
+      }
+    } catch (reason: unknown) {
+      setError(getErrorMessage(reason));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <div>
+          <CardTitle>{pending ? "Your private offer" : "Submit a private offer"}</CardTitle>
+          <p className="mt-1 text-sm text-stone-500">
+            {kg(available)} lot · asking {peso(askingPrice)}/kg
+          </p>
+        </div>
+        {myOffer ? (
+          <Badge tone={OFFER_STATUS_TONES[myOffer.status ?? ""] ?? "stone"} dot>
+            {OFFER_STATUS_LABELS[myOffer.status ?? ""] ?? titleCase(myOffer.status)}
+          </Badge>
+        ) : null}
+      </CardHeader>
+      <CardContent>
+        {!verified ? (
+          <Alert
+            tone={verification === "rejected" ? "error" : "warning"}
+            title={`Buyer verification: ${VERIFICATION_LABELS[verification] ?? "Not submitted"}`}
+            action={
+              <LinkButton href="/profile" size="sm" variant="outline">
+                Manage
+              </LinkButton>
+            }
+          >
+            {verification === "rejected"
+              ? "Your documents were rejected. Update them in your profile before submitting offers."
+              : "An admin must verify your documents before you can submit offers. You can still browse the marketplace."}
+          </Alert>
+        ) : null}
+
+        {myOffer && !pending ? (
+          <Alert tone="info" title="This offer is no longer editable">
+            {myOffer.status === "accepted"
+              ? "The seller accepted your offer. Check your deals page for the next steps."
+              : `Your offer is ${OFFER_STATUS_LABELS[myOffer.status ?? ""] ?? myOffer.status}. You can submit a new offer only if the listing is still available.`}
+            {myOffer.status === "accepted" ? (
+              <div className="mt-2">
+                <LinkButton href="/deals" size="sm">
+                  Open deals
+                </LinkButton>
+              </div>
+            ) : null}
+          </Alert>
+        ) : null}
+
+        {canEdit && verified ? (
+          <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+            {error ? <Alert tone="error">{error}</Alert> : null}
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Your price (₱/kg)" required>
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  required
+                  value={price}
+                  onChange={(event) => setPrice(event.target.value)}
+                />
+              </Field>
+              <Field label="Valid until" required>
+                <Input
+                  type="date"
+                  required
+                  value={validUntil}
+                  onChange={(event) => setValidUntil(event.target.value)}
+                />
+              </Field>
+            </div>
+
+            <div className="rounded-xl bg-stone-50 p-4">
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-stone-500">Offer value</span>
+                <span className="font-semibold text-stone-900">{peso(total)}</span>
+              </div>
+              <div className="mt-1.5 flex items-center justify-between text-xs">
+                <span className="text-stone-500">Compared with asking</span>
+                <span
+                  className={
+                    priceValue >= askingPrice
+                      ? "font-semibold text-emerald-700"
+                      : "font-semibold text-amber-700"
+                  }
+                >
+                  {priceValue >= askingPrice ? "+" : ""}
+                  {peso(priceValue - askingPrice)}/kg
+                </span>
+              </div>
+            </div>
+
+            <Button type="submit" loading={saving} className="w-full">
+              <Send size={15} /> {pending ? "Update private offer" : "Submit private offer"}
+            </Button>
+            <p className="flex items-center justify-center gap-1.5 text-[11px] text-stone-400">
+              <Lock size={12} /> Only the seller and admins can see this offer.
+            </p>
+          </form>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}
+
+function OwnerOffersCard({
+  offers,
+  cycle,
+  available,
+  breakEven,
+  isAdmin,
+}: {
+  offers: Offer[];
+  cycle: Cycle | null;
+  available: number;
+  breakEven: number;
+  isAdmin: boolean;
+}) {
+  const ranked = offers
+    .map((offer) => {
+      const quantity = num(offer.listing?.quantity_kg) || available;
+      const gross = grossPayout(offer.offered_price_per_kg, quantity);
+      const allocated = allocatedPuhunan(cycle ?? undefined, quantity);
+      const net = trueNetProfit(gross, allocated, 0);
+      return {
+        offer,
+        quantity,
+        gross,
+        net,
+        margin: profitMargin(net, gross),
+        below: breakEven > 0 && num(offer.offered_price_per_kg) < breakEven,
+      };
+    })
+    .sort((a, b) => b.net - a.net);
+
+  return (
+    <Card>
+      <CardHeader>
+        <div>
+          <CardTitle>{isAdmin ? "Offers on this listing" : "Received offers"}</CardTitle>
+          <p className="mt-1 text-sm text-stone-500">
+            Ranked by true net profit after allocated puhunan.
+          </p>
+        </div>
+        <Badge tone="stone">{offers.length} offer{offers.length === 1 ? "" : "s"}</Badge>
+      </CardHeader>
+      <CardContent className="px-0 pb-0 pt-3">
+        {ranked.length === 0 ? (
+          <div className="px-5 pb-5 sm:px-6">
+            <EmptyState
+              icon={<Handshake size={22} />}
+              title="No offers yet"
+              description="Buyers will submit private offers here. You can compare them by true net profit."
+            />
+          </div>
+        ) : (
+          <TableWrap>
+            <THead>
+              <TR>
+                <TH>#</TH>
+                <TH>Buyer</TH>
+                <TH>Price</TH>
+                <TH>True net</TH>
+                <TH>Status</TH>
+              </TR>
+            </THead>
+            <TBody>
+              {ranked.map((entry, index) => (
+                <TR key={entry.offer.id}>
+                  <TD>
+                    <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-brand-700 text-[11px] font-bold text-white">
+                      {index + 1}
+                    </span>
+                  </TD>
+                  <TD>
+                    <p className="font-semibold text-stone-900">
+                      {displayName(entry.offer.buyer)}
+                    </p>
+                    <p className="text-[11px] text-stone-400">
+                      {kg(entry.quantity)} · {percent(entry.margin)} margin
+                    </p>
+                  </TD>
+                  <TD>
+                    <p className="font-medium">{peso(entry.offer.offered_price_per_kg)}/kg</p>
+                    {entry.below ? (
+                      <Badge tone="red" className="mt-1">
+                        Below break-even
+                      </Badge>
+                    ) : null}
+                  </TD>
+                  <TD className="font-semibold text-stone-900">{peso(entry.net)}</TD>
+                  <TD>
+                    <Badge tone={OFFER_STATUS_TONES[entry.offer.status ?? ""] ?? "stone"} dot>
+                      {OFFER_STATUS_LABELS[entry.offer.status ?? ""] ??
+                        titleCase(entry.offer.status)}
+                    </Badge>
+                  </TD>
+                </TR>
+              ))}
+            </TBody>
+          </TableWrap>
+        )}
+        {offers.length > 0 ? (
+          <div className="border-t border-stone-100 px-5 py-3 sm:px-6">
+            <LinkButton href="/offers" size="sm" variant="outline">
+              <Handshake size={14} /> Accept or reject offers
+            </LinkButton>
+          </div>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}

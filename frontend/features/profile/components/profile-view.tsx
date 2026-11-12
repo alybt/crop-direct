@@ -1,0 +1,438 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useAuth } from "@/shared/providers/auth-provider";
+import { useToast } from "@/shared/providers/toast-provider";
+import { useAsync } from "@/shared/hooks/use-async";
+import { createDocument, listDocuments, updateUser } from "@/shared/api/resources";
+import { getErrorMessage } from "@/shared/api/client";
+import type { DocumentRecord } from "@/shared/types";
+import { DOCUMENT_TYPES, ROLE_LABELS, VERIFICATION_LABELS, VERIFICATION_TONES } from "@/shared/constants";
+import { dateLabel, displayName, titleCase } from "@/shared/lib/format";
+import { PageHeader } from "@/shared/ui/page-header";
+import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
+import { Badge } from "@/shared/ui/badge";
+import { Button } from "@/shared/ui/button";
+import { Avatar } from "@/shared/ui/avatar";
+import { Field, Input, Select } from "@/shared/ui/input";
+import { Modal } from "@/shared/ui/modal";
+import { Alert } from "@/shared/ui/alert";
+import { PageLoading } from "@/shared/ui/spinner";
+import { EmptyState } from "@/shared/ui/empty-state";
+import {
+  CheckCircle,
+  FileText,
+  Lock,
+  Mail,
+  Pencil,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  UserCircle,
+} from "@/shared/ui/icons";
+
+export function ProfileView() {
+  const { user, refresh } = useAuth();
+  const { toast } = useToast();
+  const [editing, setEditing] = useState(false);
+  const [docOpen, setDocOpen] = useState(false);
+
+  const { data: documents, loading, error, refetch } = useAsync<DocumentRecord[]>(
+    () => (user ? listDocuments({ user_id: user.id }) : Promise.resolve([])),
+    [user?.id],
+  );
+
+  const [firstName, setFirstName] = useState(user?.first_name ?? "");
+  const [middleName, setMiddleName] = useState(user?.middle_name ?? "");
+  const [lastName, setLastName] = useState(user?.last_name ?? "");
+  const [email, setEmail] = useState(user?.email ?? "");
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
+
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [savingPassword, setSavingPassword] = useState(false);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+
+  const [documentType, setDocumentType] = useState<string>(DOCUMENT_TYPES[0]);
+  const [savingDocument, setSavingDocument] = useState(false);
+  const [documentError, setDocumentError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setFirstName(user?.first_name ?? "");
+    setMiddleName(user?.middle_name ?? "");
+    setLastName(user?.last_name ?? "");
+    setEmail(user?.email ?? "");
+  }, [user]);
+
+  if (!user) return null;
+
+  const verification = user.verification ?? "unverified";
+  const currentUser = user;
+
+  async function saveProfile() {
+    if (!firstName.trim() || !lastName.trim() || !email.trim()) {
+      setProfileError("First name, last name, and email are required.");
+      return;
+    }
+    setSavingProfile(true);
+    setProfileError(null);
+    try {
+      await updateUser(currentUser.id, {
+        first_name: firstName.trim(),
+        middle_name: middleName.trim() || null,
+        last_name: lastName.trim(),
+        email: email.trim(),
+      });
+      await refresh();
+      setEditing(false);
+      toast({ title: "Profile updated", variant: "success" });
+    } catch (reason: unknown) {
+      setProfileError(getErrorMessage(reason));
+    } finally {
+      setSavingProfile(false);
+    }
+  }
+
+  async function savePassword() {
+    if (password.length < 6) {
+      setPasswordError("Use at least 6 characters.");
+      return;
+    }
+    if (password !== confirmPassword) {
+      setPasswordError("The passwords do not match.");
+      return;
+    }
+    setSavingPassword(true);
+    setPasswordError(null);
+    try {
+      await updateUser(currentUser.id, { password });
+      setPassword("");
+      setConfirmPassword("");
+      toast({ title: "Password updated", variant: "success" });
+    } catch (reason: unknown) {
+      setPasswordError(getErrorMessage(reason));
+    } finally {
+      setSavingPassword(false);
+    }
+  }
+
+  async function submitDocument() {
+    setSavingDocument(true);
+    setDocumentError(null);
+    try {
+      await createDocument({
+        user_id: currentUser.id,
+        document_type: documentType,
+        status: "pending",
+      });
+      if (verification !== "verified") {
+        await updateUser(currentUser.id, { verification: "pending" });
+        await refresh();
+      }
+      setDocOpen(false);
+      refetch();
+      toast({
+        title: "Document submitted",
+        description: "An administrator will review it shortly.",
+        variant: "success",
+      });
+    } catch (reason: unknown) {
+      setDocumentError(getErrorMessage(reason));
+    } finally {
+      setSavingDocument(false);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow="Account"
+        title="Your profile"
+        description="Keep your contact details accurate and submit verification documents for marketplace trust."
+        actions={
+          <>
+            <Button variant="outline" size="sm" onClick={refetch}>
+              <RefreshCw size={14} /> Refresh
+            </Button>
+            <Button size="sm" onClick={() => setEditing(true)}>
+              <Pencil size={14} /> Edit profile
+            </Button>
+          </>
+        }
+      />
+
+      {error ? (
+        <Alert tone="error" title="Could not load documents">
+          {error}
+        </Alert>
+      ) : null}
+
+      <div className="grid gap-6 xl:grid-cols-[1fr_1.35fr]">
+        <div className="space-y-6">
+          <Card>
+            <CardContent className="flex flex-col items-center py-8 text-center">
+              <Avatar
+                first={user.first_name}
+                last={user.last_name}
+                size="lg"
+                className="h-20 w-20 text-2xl"
+              />
+              <h2 className="mt-4 text-xl font-semibold text-stone-900">{displayName(user)}</h2>
+              <p className="mt-1 text-sm text-stone-500">{user.email}</p>
+              <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                <Badge tone={user.role === "admin" ? "violet" : user.role === "buyer" ? "blue" : "mango"}>
+                  {ROLE_LABELS[user.role]}
+                </Badge>
+                <Badge tone={VERIFICATION_TONES[verification] ?? "stone"} dot>
+                  {VERIFICATION_LABELS[verification] ?? "Not submitted"}
+                </Badge>
+              </div>
+              <p className="mt-4 text-xs text-stone-400">Account #{user.id}</p>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Account details</CardTitle>
+              <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
+                <Pencil size={13} /> Edit
+              </Button>
+            </CardHeader>
+            <CardContent className="space-y-3 text-sm">
+              <Detail icon={<UserCircle size={14} />} label="Full name" value={displayName(user)} />
+              <Detail icon={<Mail size={14} />} label="Email" value={user.email} />
+              <Detail icon={<ShieldCheck size={14} />} label="Role" value={ROLE_LABELS[user.role]} />
+              <Detail
+                icon={<CheckCircle size={14} />}
+                label="Verification"
+                value={VERIFICATION_LABELS[verification] ?? "Not submitted"}
+              />
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Change password</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {passwordError ? <Alert tone="error">{passwordError}</Alert> : null}
+              <Field label="New password" required>
+                <Input
+                  type="password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  placeholder="At least 6 characters"
+                />
+              </Field>
+              <Field label="Confirm new password" required>
+                <Input
+                  type="password"
+                  value={confirmPassword}
+                  onChange={(event) => setConfirmPassword(event.target.value)}
+                  placeholder="Repeat the password"
+                />
+              </Field>
+              <Button
+                size="sm"
+                onClick={savePassword}
+                loading={savingPassword}
+                disabled={!password || !confirmPassword}
+              >
+                <Lock size={14} /> Update password
+              </Button>
+            </CardContent>
+          </Card>
+        </div>
+
+        <div className="space-y-6">
+          <Card>
+            <CardHeader>
+              <div>
+                <CardTitle>Verification documents</CardTitle>
+                <p className="mt-1 text-sm text-stone-500">
+                  Buyers need an approved document before submitting private offers.
+                </p>
+              </div>
+              <Button size="sm" onClick={() => setDocOpen(true)}>
+                <Plus size={14} /> Submit document
+              </Button>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {loading && !documents ? (
+                <PageLoading label="Loading documents…" />
+              ) : (documents ?? []).length === 0 ? (
+                <EmptyState
+                  icon={<FileText size={22} />}
+                  title="No documents submitted"
+                  description="Add a government ID, business permit, or other supporting document."
+                  action={
+                    <Button size="sm" onClick={() => setDocOpen(true)}>
+                      <Plus size={14} /> Submit document
+                    </Button>
+                  }
+                />
+              ) : (
+                (documents ?? []).map((document) => (
+                  <div
+                    key={document.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-200 p-3.5"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-700 ring-1 ring-brand-100">
+                        <FileText size={16} />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-stone-900">
+                          {document.document_type}
+                        </p>
+                        <p className="text-[11px] text-stone-400">
+                          {document.verified_at
+                            ? `Verified ${dateLabel(document.verified_at)}`
+                            : "Awaiting review"}
+                        </p>
+                      </div>
+                    </div>
+                    <Badge
+                      tone={
+                        document.status === "approved"
+                          ? "emerald"
+                          : document.status === "rejected"
+                            ? "red"
+                            : "amber"
+                      }
+                      dot
+                    >
+                      {titleCase(document.status ?? "pending")}
+                    </Badge>
+                  </div>
+                ))
+              )}
+            </CardContent>
+          </Card>
+
+          <Alert tone={verification === "verified" ? "success" : "info"} title={`Verification: ${VERIFICATION_LABELS[verification] ?? "Not submitted"}`}>
+            {verification === "verified"
+              ? "Your account is verified. Buyers can bid with confidence, and sellers can accept your offers."
+              : "An administrator reviews each document. You can still browse the marketplace while waiting."}
+          </Alert>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>How verification works</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {[
+                { title: "Submit", text: "Upload a document type that proves your identity or business." },
+                { title: "Review", text: "An administrator checks the document and approves or rejects it." },
+                { title: "Bid or sell", text: "Verified buyers can submit private offers; sellers build trust." },
+              ].map((step, index) => (
+                <div key={step.title} className="flex gap-3">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-700 text-[11px] font-bold text-white">
+                    {index + 1}
+                  </span>
+                  <div>
+                    <p className="text-sm font-semibold text-stone-900">{step.title}</p>
+                    <p className="text-xs leading-5 text-stone-500">{step.text}</p>
+                  </div>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+
+      <Modal
+        open={editing}
+        onClose={() => setEditing(false)}
+        title="Edit profile"
+        description="Update the name and email attached to your account."
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setEditing(false)} disabled={savingProfile}>
+              Cancel
+            </Button>
+            <Button onClick={saveProfile} loading={savingProfile}>
+              <CheckCircle size={15} /> Save changes
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          {profileError ? <Alert tone="error">{profileError}</Alert> : null}
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field label="First name" required>
+              <Input value={firstName} onChange={(event) => setFirstName(event.target.value)} />
+            </Field>
+            <Field label="Middle name">
+              <Input value={middleName} onChange={(event) => setMiddleName(event.target.value)} />
+            </Field>
+            <Field label="Last name" required>
+              <Input value={lastName} onChange={(event) => setLastName(event.target.value)} />
+            </Field>
+          </div>
+          <Field label="Email" required>
+            <Input type="email" value={email} onChange={(event) => setEmail(event.target.value)} />
+          </Field>
+        </div>
+      </Modal>
+
+      <Modal
+        open={docOpen}
+        onClose={() => setDocOpen(false)}
+        title="Submit a verification document"
+        description="Choose the document type you are submitting. An administrator will review it."
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setDocOpen(false)} disabled={savingDocument}>
+              Cancel
+            </Button>
+            <Button onClick={submitDocument} loading={savingDocument}>
+              <Plus size={15} /> Submit for review
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          {documentError ? <Alert tone="error">{documentError}</Alert> : null}
+          <Field label="Document type" required>
+            <Select
+              value={documentType}
+              onChange={(event) => setDocumentType(event.target.value)}
+            >
+              {DOCUMENT_TYPES.map((type) => (
+                <option key={type} value={type}>
+                  {type}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Alert tone="info" title="No file upload in this demo">
+            This records the document type for administrator review. The Laravel API stores document
+            metadata only, not file attachments.
+          </Alert>
+        </div>
+      </Modal>
+    </div>
+  );
+}
+
+function Detail({
+  icon,
+  label,
+  value,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  value: string;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <span className="inline-flex items-center gap-2 text-stone-500">
+        {icon}
+        {label}
+      </span>
+      <span className="text-right font-medium text-stone-900">{value}</span>
+    </div>
+  );
+}

@@ -1,11 +1,17 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { isAxiosError } from 'axios';
 import api from '@/components/utils/axios';
+
+interface Crop {
+    id: number;
+    name: string;
+}
 
 export default function TestConnectionPage() {
     const [status, setStatus] = useState<string>('Connecting...');
-    const [crops, setCrops] = useState<any[]>([]);
+    const [crops, setCrops] = useState<Crop[]>([]);
     const [error, setError] = useState<string | null>(null);
 
     useEffect(() => {
@@ -13,16 +19,19 @@ export default function TestConnectionPage() {
             try {
                 await api.get('/sanctum/csrf-cookie');
 
-                const response = await api.get('/api/crops');
+                const response = await api.get<Crop[]>('/api/crops');
                 
                 setStatus('Successfully connected to Laravel backend! 🎉');
                 setCrops(response.data);
-            } catch (err: any) {
+            } catch (err: unknown) {
                 console.error('Connection error:', err);
                 setStatus('Failed to connect to backend ❌');
                 
-                // Safely extract error message with TypeScript type checking
-                const errorMessage = err.response?.data?.message || err.message || 'Unknown error occurred';
+                const errorMessage = isAxiosError<{ message?: string }>(err)
+                    ? err.response?.data?.message ?? err.message
+                    : err instanceof Error
+                        ? err.message
+                        : 'Unknown error occurred';
                 setError(errorMessage);
             }
         }
@@ -43,7 +52,7 @@ export default function TestConnectionPage() {
                 <h3>Crops fetched from Laravel (`/api/crops`):</h3>
                 {crops.length > 0 ? (
                     <ul>
-                        {crops.map((crop: any) => (
+                        {crops.map((crop) => (
                             <li key={crop.id}>{crop.name}</li>
                         ))}
                     </ul>

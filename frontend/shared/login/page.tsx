@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { isAxiosError } from 'axios';
 import api from '@/components/utils/axios'; 
 import { useRouter } from 'next/navigation';
 
@@ -23,9 +24,13 @@ export default function LoginPage() {
             await api.post('/api/login', { email, password });
 
             router.push('/test-connection');
-        } catch (err: any) {
+        } catch (err: unknown) {
             console.error('Login error:', err);
-            const errorMessage = err.response?.data?.message || err.response?.data?.errors?.email?.[0] || 'Login failed. Please check your credentials.';
+            const errorMessage = isAxiosError<{ message?: string; errors?: { email?: string[] } }>(err)
+                ? err.response?.data?.errors?.email?.[0] ?? err.response?.data?.message ?? err.message
+                : err instanceof Error
+                    ? err.message
+                    : 'Login failed. Please check your credentials.';
             setError(errorMessage);
         } finally {
             setLoading(false);
