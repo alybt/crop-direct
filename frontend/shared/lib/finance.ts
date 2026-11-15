@@ -1,0 +1,245 @@
+import type {
+  Adjustment,
+  Cycle,
+  Deal,
+  Listing,
+  Numeric,
+  Offer,
+  RankedOffer,
+  Stock,
+} from "@/shared/types";
+import { num, round } from "@/shared/lib/format";
+
+const TRANSPORT_REASON_PREFIX = "[transport]";
+
+export function isTransportAdjustment(adjustment: Adjustment): boolean {
+  return (adjustment.reason ?? "").trim().toLowerCase().startsWith(TRANSPORT_REASON_PREFIX);
+}
+
+export function totalExpenses(expenses?: { amount: Numeric }[] | null): number {
+  return round((expenses ?? []).reduce((total, expense) => total + num(expense.amount), 0));
+}
+
+export function cyclePuhunan(cycle?: Cycle | null): number {
+  if (!cycle) return 0;
+  const fromExpenses = totalExpenses(cycle.expenses);
+  return fromExpenses > 0 ? fromExpenses : num(cycle.total_puhunan);
+}
+
+export function totalHarvested(stocks?: Stock[] | null): number {
+  return round((stocks ?? []).reduce((total, stock) => total + num(stock.quantity_harvested_kg), 0));
+}
+
+export function totalRemaining(stocks?: Stock[] | null): number {
+  return round((stocks ?? []).reduce((total, stock) => total + num(stock.quantity_remaining_kg), 0));
+}
+
+export function cycleYield(cycle?: Cycle | null): number {
+  if (!cycle) return 0;
+  const harvested = totalHarvested(cycle.stocks);
+  if (harvested > 0) return harvested;
+  return num(cycle.calculator?.expected_yield_kg);
+}
+
+export function breakEvenPrice(puhunan: Numeric, yieldKg: Numeric): number {
+  const quantity = num(yieldKg);
+  if (quantity <= 0) return 0;
+  return round(num(puhunan) / quantity);
+}
+
+export function targetSellingPrice(
+  puhunan: Numeric,
+  desiredProfit: Numeric,
+  yieldKg: Numeric,
+): number {
+  const quantity = num(yieldKg);
+  if (quantity <= 0) return 0;
+  return round((num(puhunan) + num(desiredProfit)) / quantity);
+}
+
+export function grossPayout(price: Numeric, quantity: Numeric): number {
+  return round(num(price) * num(quantity));
+}
+
+export function trueNetProfit(
+  gross: Numeric,
+  puhunan: Numeric,
+  transportCost: Numeric = 0,
+): number {
+  return round(num(gross) - num(puhunan) - num(transportCost));
+}
+
+export function roi(netProfit: Numeric, puhunan: Numeric): number {
+  const investment = num(puhunan);
+  if (investment <= 0) return 0;
+  return round((num(netProfit) / investment) * 100);
+}
+
+export function profitMargin(netProfit: Numeric, gross: Numeric): number {
+  const revenue = num(gross);
+  if (revenue <= 0) return 0;
+  return round((num(netProfit) / revenue) * 100);
+}
+
+export function puhunanPerKg(cycle?: Cycle | null): number {
+  const yieldKg = cycleYield(cycle);
+  if (yieldKg <= 0) return 0;
+  return round(cyclePuhunan(cycle) / yieldKg);
+}
+
+export function allocatedPuhunan(cycle: Cycle | undefined, quantity: Numeric): number {
+  const perKg = puhunanPerKg(cycle);
+  return round(perKg * num(quantity));
+}
+
+export function offerQuantity(offer: Offer): number {
+  return num(offer.listing?.quantity_kg);
+}
+
+export function offerCycle(offer: Offer): Cycle | undefined {
+  return offer.listing?.stock?.cycle;
+}
+
+export function offerBreakEven(offer: Offer): number {
+  return breakEvenPrice(cyclePuhunan(offerCycle(offer)), cycleYield(offerCycle(offer)));
+}
+
+export function rankOffers(offers: Offer[], transportByListing?: Record<number, number>): RankedOffer[] {
+  const ranked = offers.map((offer) => {
+    const cycle = offerCycle(offer);
+    const quantity = offerQuantity(offer);
+    const gross = grossPayout(offer.offered_price_per_kg, quantity);
+    const allocated = allocatedPuhunan(cycle, quantity);
+    const transport = num(transportByListing?.[offer.listing_id] ?? 0);
+    const net = trueNetProfit(gross, allocated, transport);
+    const breakEven = offerBreakEven(offer);
+    const price = num(offer.offered_price_per_kg);
+
+    return {
+      offer,
+      quantity,
+      grossPayout: gross,
+      allocatedPuhunan: allocated,
+      transportCost: transport,
+      trueNetProfit: net,
+      margin: profitMargin(net, gross),
+      breakEvenPrice: breakEven,
+      priceGap: round(price - breakEven),
+      belowBreakEven: breakEven > 0 && price < breakEven,
+      rank: 0,
+    } satisfies RankedOffer;
+  });
+
+  ranked.sort((a, b) => b.trueNetProfit - a.trueNetProfit);
+  return ranked.map((entry, index) => ({ ...entry, rank: index + 1 }));
+}
+
+export function dealQuantity(deal: Deal): number {
+  return num(deal.offer?.listing?.quantity_kg);
+}
+
+export function dealAgreedPrice(deal: Deal): number {
+  return num(deal.agreed_price_per_kg ?? deal.agree_price_per_kg ?? deal.offer?.offered_price_per_kg);
+}
+
+export function dealGrossValue(deal: Deal): number {
+  return grossPayout(dealAgreedPrice(deal), dealQuantity(deal));
+}
+
+export function dealCycle(deal: Deal): Cycle | undefined {
+  return deal.offer?.listing?.stock?.cycle;
+}
+
+export function dealPuhunan(deal: Deal): number {
+  return allocatedPuhunan(dealCycle(deal), dealQuantity(deal));
+}
+
+export function dealTransport(deal: Deal): number {
+  return round(
+    (deal.adjustments ?? [])
+      .filter(isTransportAdjustment)
+      .reduce((total, adjustment) => total + num(adjustment.revised_price), 0),
+  );
+}
+
+export function dealNetProfit(deal: Deal): number {
+  return trueNetProfit(dealGrossValue(deal), dealPuhunan(deal), dealTransport(deal));
+}
+
+export function dealDownpayment(deal: Deal): number {
+  return round(
+    (deal.payments ?? [])
+      .filter((payment) => (payment.payment_type ?? "").toLowerCase().includes("down"))
+      .reduce((total, payment) => total + num(payment.amount), 0),
+  );
+}
+
+export function dealTotalPaid(deal: Deal): number {
+  return round((deal.payments ?? []).reduce((total, payment) => total + num(payment.amount), 0));
+}
+
+export function dealOutstanding(deal: Deal): number {
+  return round(Math.max(0, dealGrossValue(deal) - dealTotalPaid(deal)));
+}
+
+export function suggestedDownpayment(deal: Deal, rate = 0.2): number {
+  return round(dealGrossValue(deal) * rate);
+}
+
+export function listingAvailable(listing: Listing): number {
+  const remaining = num(listing.stock?.quantity_remaining_kg);
+  if (remaining > 0) return Math.min(num(listing.quantity_kg), remaining);
+  return num(listing.quantity_kg);
+}
+
+export function discountImpact(
+  originalPrice: Numeric,
+  revisedPrice: Numeric,
+  quantity: Numeric,
+): { discountPerKg: number; totalDiscount: number; percent: number } {
+  const original = num(originalPrice);
+  const revised = num(revisedPrice);
+  const discountPerKg = round(original - revised);
+  return {
+    discountPerKg,
+    totalDiscount: round(discountPerKg * num(quantity)),
+    percent: original > 0 ? round((discountPerKg / original) * 100) : 0,
+  };
+}
+
+export interface Coordinate {
+  lat: number;
+  lng: number;
+}
+
+export function haversineKm(from: Coordinate, to: Coordinate): number {
+  const earthRadiusKm = 6371;
+  const toRadians = (degrees: number) => (degrees * Math.PI) / 180;
+  const deltaLat = toRadians(to.lat - from.lat);
+  const deltaLng = toRadians(to.lng - from.lng);
+  const a =
+    Math.sin(deltaLat / 2) ** 2 +
+    Math.cos(toRadians(from.lat)) *
+      Math.cos(toRadians(to.lat)) *
+      Math.sin(deltaLng / 2) ** 2;
+  return round(earthRadiusKm * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)), 2);
+}
+
+export function sumBy<T>(items: T[], selector: (item: T) => number): number {
+  return round(items.reduce((total, item) => total + selector(item), 0));
+}
+
+export function groupSum<T>(
+  items: T[],
+  key: (item: T) => string,
+  value: (item: T) => number,
+): { label: string; value: number }[] {
+  const groups = new Map<string, number>();
+  for (const item of items) {
+    const label = key(item) || "Uncategorized";
+    groups.set(label, (groups.get(label) ?? 0) + value(item));
+  }
+  return [...groups.entries()]
+    .map(([label, total]) => ({ label, value: round(total) }))
+    .sort((a, b) => b.value - a.value);
+}
