@@ -8,7 +8,7 @@ export const metadata: Metadata = {
     template: "%s · CropDirect",
   },
   description:
-    "CropDirect helps mango farmers track puhunan, compare true net profit, and lock in fair deals with verified buyers.",
+    "CropDirect helps mango managers track puhunan, compare true net profit, and lock in fair deals with verified buyers.",
   applicationName: "CropDirect",
 };
 

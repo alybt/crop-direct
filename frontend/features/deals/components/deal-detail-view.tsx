@@ -57,13 +57,13 @@ import {
   ClipboardCheck,
   Handshake,
   Lock,
+  MapPin,
   MessageCircle,
   Percent,
   RefreshCw,
   ShieldCheck,
   Truck,
   Wallet,
-  X,
 } from "@/shared/ui/icons";
 import { DEAL_STEPS, dealStatus, latestAdjustment, loadDealDetail, stepIndex } from "@/features/deals/lib";
 import {
@@ -126,15 +126,42 @@ export function DealDetailView({ dealId }: { dealId: number }) {
   const investmentReturn = roi(net, dealPuhunan(deal));
   const quantity = dealQuantity(deal);
   const adjustment = latestAdjustment(deal);
+  const adjustmentImpact = adjustment
+    ? discountImpact(adjustment.original_price, adjustment.revised_price, quantity)
+    : null;
+  const currentDealPrice = adjustment ? num(adjustment.original_price) : dealAgreedPrice(deal);
+  const discountPrice = adjustment ? num(adjustment.revised_price) : null;
+  const adjustmentApplied = adjustment
+    ? Math.abs(dealAgreedPrice(deal) - num(adjustment.revised_price)) < 0.005
+    : false;
   const counterpart = isBuyer ? seller : buyer;
   const canPay = (isBuyer || isAdmin) && !["completed", "cancelled"].includes(status);
-  const canInspect = (isBuyer || isSeller || isAdmin) && status === "in_transit";
+  const canConfirmArrival = (isBuyer || isAdmin) && status === "in_transit";
+  const canStartChecking = (isBuyer || isAdmin) && status === "at_center";
+  const canInspect = (isBuyer || isAdmin) && status === "checking";
   const canMarkTransit =
     (isSeller || isAdmin) &&
     ["buyer_confirmed", "locked", "discount_approved", "discount_rejected"].includes(status);
+  const canDiscuss =
+    (isBuyer || isSeller) &&
+    Boolean(counterpart) &&
+    ["at_center", "checking", "inspected", "discount_pending", "discount_approved", "discount_rejected"].includes(
+      status,
+    );
   const canRequestDiscount =
-    (isSeller || isAdmin) && ["buyer_confirmed", "locked", "in_transit"].includes(status);
-  const canReviewDiscount = isAdmin && status === "discount_pending" && Boolean(adjustment);
+    (isBuyer &&
+      ["inspected", "discount_pending", "discount_rejected"].includes(status)) ||
+    (isSeller &&
+      [
+        "buyer_confirmed",
+        "locked",
+        "in_transit",
+        "at_center",
+        "checking",
+        "inspected",
+        "discount_pending",
+        "discount_rejected",
+      ].includes(status));
   const canCancel = (isSeller || isAdmin) && !["completed", "cancelled"].includes(status);
   const currentDeal = deal;
 
@@ -146,29 +173,6 @@ export function DealDetailView({ dealId }: { dealId: number }) {
       refetch();
     } catch (reason: unknown) {
       toast({ title: "Could not update deal", description: getErrorMessage(reason), variant: "error" });
-    } finally {
-      setUpdating(false);
-    }
-  }
-
-  async function approveDiscount() {
-    if (!adjustment) return;
-    const revised = num(adjustment.revised_price);
-    setUpdating(true);
-    try {
-      await updateDeal(currentDeal.id, {
-        agreed_price_per_kg: revised,
-        agree_price_per_kg: revised,
-        status: "discount_approved",
-      });
-      toast({
-        title: "Discount approved",
-        description: `New agreed price is ${peso(revised)}/kg.`,
-        variant: "success",
-      });
-      refetch();
-    } catch (reason: unknown) {
-      toast({ title: "Could not approve discount", description: getErrorMessage(reason), variant: "error" });
     } finally {
       setUpdating(false);
     }
@@ -212,7 +216,7 @@ export function DealDetailView({ dealId }: { dealId: number }) {
 
       {!isParticipant ? (
         <Alert tone="warning" title="Restricted deal">
-          Only the buyer, the farmer who owns the listing, and administrators can view this deal.
+          Only the buyer, the manager who owns the listing, and administrators can view this deal.
         </Alert>
       ) : (
         <>
@@ -229,7 +233,7 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                     </Badge>
                     {status === "discount_pending" ? (
                       <Badge tone="violet" dot>
-                        Admin review required
+                        Price change recorded
                       </Badge>
                     ) : null}
                   </div>
@@ -237,16 +241,26 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                     {status === "pending_downpayment"
                       ? `Buyer should record at least ${peso(suggestedDownpayment(deal))} to lock the deal.`
                       : status === "locked"
-                        ? "Downpayment is recorded. The farmer can now prepare the harvest for transit."
+                        ? "Downpayment is recorded. The manager can now prepare the harvest for transit."
                         : status === "in_transit"
-                          ? "The lot is on the way. Record the inspection when it arrives."
-                          : status === "discount_pending"
-                            ? "The farmer requested a price change. An administrator must approve it."
-                            : status === "completed"
-                              ? "All payments are recorded. This deal is complete."
-                              : status === "cancelled"
-                                ? "This deal was cancelled. Its history is kept for reference."
-                                : "Keep the payment ledger and inspection record up to date."}
+                          ? "The lot is on the way. Confirm when the goods arrive at the center."
+                          : status === "at_center"
+                            ? "The goods are at the center. Start checking them when you are ready."
+                            : status === "checking"
+                              ? "The bidder is checking the goods. Confirm when the grade and condition have been verified."
+                              : status === "inspected"
+                              ? "The bidder has checked the goods. Discuss the price, request a lower amount, or proceed to payment."
+                              : status === "discount_pending"
+                                ? "A price change has been recorded for this deal."
+                                : status === "discount_approved"
+                                  ? "The revised price applies to this deal. Proceed with payment or keep discussing."
+                                  : status === "discount_rejected"
+                                    ? "The last price change was withdrawn. The previous agreed price still applies."
+                                    : status === "completed"
+                                  ? "All payments are recorded. This deal is complete."
+                                  : status === "cancelled"
+                                    ? "This deal was cancelled. Its history is kept for reference."
+                                    : "Keep the payment ledger and inspection record up to date."}
                   </p>
                 </div>
                 <div className="text-right">
@@ -302,37 +316,49 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                   {adjustment ? (
                     <div className="mt-3 rounded-xl border border-violet-200 bg-violet-50 p-3.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="text-sm font-semibold text-violet-900">
-                          Discount request · {peso(adjustment.original_price)} →{" "}
-                          {peso(adjustment.revised_price)}/kg
-                        </p>
+                        <p className="text-sm font-semibold text-violet-900">Price change</p>
                         <Badge
-                          tone={
-                            status === "discount_approved"
-                              ? "emerald"
-                              : status === "discount_rejected"
-                                ? "red"
-                                : "violet"
-                          }
+                          tone={adjustmentApplied ? "emerald" : status === "discount_pending" ? "violet" : "red"}
                           dot
                         >
-                          {status === "discount_approved"
-                            ? "Approved"
-                            : status === "discount_rejected"
-                              ? "Rejected"
-                              : "Pending admin"}
+                          {adjustmentApplied ? "Applied" : status === "discount_pending" ? "Recorded" : "Not applied"}
                         </Badge>
                       </div>
-                      <p className="mt-1 text-xs leading-5 text-violet-800">{adjustment.reason}</p>
-                      <p className="mt-1 text-[11px] text-violet-600">
-                        {peso(
-                          discountImpact(
-                            adjustment.original_price,
-                            adjustment.revised_price,
-                            quantity,
-                          ).totalDiscount,
-                        )}{" "}
-                        total reduction for this lot
+                      <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                        <div className="rounded-lg bg-white/70 p-2.5 ring-1 ring-inset ring-violet-100">
+                          <p className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
+                            Previous deal price
+                          </p>
+                          <p className="mt-0.5 text-sm font-semibold text-stone-900">
+                            {peso(currentDealPrice)}/kg
+                          </p>
+                          <p className="text-[11px] text-stone-500">
+                            {kg(quantity)} · {peso(currentDealPrice * quantity)} lot total
+                          </p>
+                        </div>
+                        <div className="rounded-lg bg-white/70 p-2.5 ring-1 ring-inset ring-violet-100">
+                          <p className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
+                            New agreed price
+                          </p>
+                          <p className="mt-0.5 text-sm font-semibold text-violet-700">
+                            {peso(discountPrice)}/kg
+                          </p>
+                          <p className="text-[11px] text-stone-500">
+                            {kg(quantity)} · {peso((discountPrice ?? 0) * quantity)} lot total
+                          </p>
+                        </div>
+                      </div>
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-1 text-[11px] text-violet-700">
+                        <span>
+                          {peso(adjustmentImpact?.discountPerKg)}/kg lower
+                          {adjustmentImpact ? ` (${percent(adjustmentImpact.percent)} off)` : ""}
+                        </span>
+                        <span className="font-semibold">
+                          {peso(adjustmentImpact?.totalDiscount)} total reduction
+                        </span>
+                      </div>
+                      <p className="mt-2 border-t border-violet-100 pt-2 text-xs leading-5 text-violet-800">
+                        {adjustment.reason}
                       </p>
                     </div>
                   ) : null}
@@ -405,7 +431,7 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                   </div>
                   {canInspect ? (
                     <Button size="sm" variant="outline" onClick={() => setInspectionOpen(true)}>
-                      <ClipboardCheck size={14} /> Record inspection
+                      <ClipboardCheck size={14} /> Checked the goods
                     </Button>
                   ) : null}
                 </CardHeader>
@@ -443,10 +469,59 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                   <CardTitle>Next actions</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-2.5">
+                  {adjustment ? (
+                    <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
+                        Latest price change
+                      </p>
+                      <div className="mt-2 space-y-1.5 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-stone-500">Previous deal price</span>
+                          <span className="font-semibold text-stone-900">
+                            {peso(currentDealPrice)}/kg
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-stone-500">
+                            {adjustmentApplied ? "New agreed price" : "Proposed price"}
+                          </span>
+                          <span className="font-semibold text-violet-700">
+                            {peso(discountPrice)}/kg
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2 border-t border-stone-200 pt-1.5">
+                          <span className="text-stone-500">Reduction</span>
+                          <span className="font-semibold text-red-600">
+                            {peso(adjustmentImpact?.discountPerKg)}/kg ·{" "}
+                            {peso(adjustmentImpact?.totalDiscount)}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-stone-500">New lot value</span>
+                          <span className="font-semibold text-stone-900">
+                            {peso((discountPrice ?? 0) * quantity)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  ) : canRequestDiscount ? (
+                    <div className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-stone-500">Current deal price</span>
+                        <span className="font-semibold text-stone-900">
+                          {peso(dealAgreedPrice(deal))}/kg · {peso(gross)}
+                        </span>
+                      </div>
+                    </div>
+                  ) : null}
                   {canPay ? (
                     <Button className="w-full" onClick={() => setPaymentOpen(true)}>
                       <Wallet size={15} />
-                      {status === "pending_downpayment" ? "Record downpayment" : "Record payment"}
+                      {status === "inspected"
+                        ? "Accept price & record payment"
+                        : status === "pending_downpayment"
+                          ? "Record downpayment"
+                          : "Record payment"}
                     </Button>
                   ) : null}
                   {canMarkTransit ? (
@@ -459,14 +534,46 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                       <Truck size={15} /> Mark in transit
                     </Button>
                   ) : null}
+                  {canConfirmArrival ? (
+                    <Button
+                      className="w-full"
+                      variant="outline"
+                      loading={updating}
+                      onClick={() =>
+                        changeStatus("at_center", "Goods marked as arrived at the center")
+                      }
+                    >
+                      <MapPin size={15} /> Goods arrived at the center
+                    </Button>
+                  ) : null}
+                  {canStartChecking ? (
+                    <Button
+                      className="w-full"
+                      variant="outline"
+                      loading={updating}
+                      onClick={() => changeStatus("checking", "Buyer is checking the goods")}
+                    >
+                      <ClipboardCheck size={15} /> Checking the goods
+                    </Button>
+                  ) : null}
                   {canInspect ? (
                     <Button
                       className="w-full"
                       variant="outline"
                       onClick={() => setInspectionOpen(true)}
                     >
-                      <ClipboardCheck size={15} /> Record inspection
+                      <ClipboardCheck size={15} /> Checked the goods
                     </Button>
+                  ) : null}
+                  {canDiscuss && counterpart ? (
+                    <LinkButton
+                      href={`/messages?with=${counterpart.id}`}
+                      variant="outline"
+                      className="w-full"
+                    >
+                      <MessageCircle size={15} /> Discuss price with{" "}
+                      {isBuyer ? "manager" : "buyer"}
+                    </LinkButton>
                   ) : null}
                   {canRequestDiscount ? (
                     <Button
@@ -474,31 +581,10 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                       variant="outline"
                       onClick={() => setDiscountOpen(true)}
                     >
-                      <Percent size={15} /> Request discount
+                      <Percent size={15} /> {isBuyer ? "Request lower price" : "Adjust price"}
                     </Button>
                   ) : null}
-                  {canReviewDiscount ? (
-                    <div className="rounded-xl border border-violet-200 bg-violet-50 p-3">
-                      <p className="text-xs font-semibold text-violet-900">Admin discount review</p>
-                      <p className="mt-1 text-[11px] leading-5 text-violet-700">
-                        Approving applies {peso(adjustment?.revised_price)}/kg to the deal.
-                      </p>
-                      <div className="mt-2 flex gap-2">
-                        <Button size="sm" loading={updating} onClick={approveDiscount}>
-                          <CheckCircle size={13} /> Approve
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          loading={updating}
-                          onClick={() => changeStatus("discount_rejected", "Discount rejected")}
-                        >
-                          <X size={13} /> Reject
-                        </Button>
-                      </div>
-                    </div>
-                  ) : null}
-                  {!canPay && !canMarkTransit && !canInspect && !canRequestDiscount && !canReviewDiscount ? (
+                  {!canPay && !canConfirmArrival && !canStartChecking && !canMarkTransit && !canInspect && !canDiscuss && !canRequestDiscount ? (
                     <p className="rounded-xl bg-stone-50 p-3 text-sm text-stone-500">
                       No workflow action is required from you right now.
                     </p>
@@ -527,7 +613,7 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                     active={isBuyer}
                   />
                   <Party
-                    role="Farmer / Seller"
+                    role="Manager / Seller"
                     user={seller}
                     active={isSeller}
                   />
@@ -607,11 +693,12 @@ export function DealDetailView({ dealId }: { dealId: number }) {
           <DiscountModal
             deal={deal}
             open={discountOpen}
+            showFloor={isSeller || isAdmin}
             onClose={() => setDiscountOpen(false)}
             onSaved={() => {
               toast({
-                title: "Discount sent for approval",
-                description: "An administrator will review the revised price.",
+                title: "Deal price updated",
+                description: "The new price applies immediately for both sides.",
                 variant: "success",
               });
               refetch();
@@ -626,7 +713,7 @@ export function DealDetailView({ dealId }: { dealId: number }) {
 function DealStepper({ status }: { status: string }) {
   const current = stepIndex(status);
   return (
-    <div className="grid gap-2 sm:grid-cols-5">
+    <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-7">
       {DEAL_STEPS.map((step, index) => {
         const done = current >= index;
         const active = current === index;

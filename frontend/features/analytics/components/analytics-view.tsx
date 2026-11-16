@@ -44,7 +44,6 @@ import {
   Calendar,
   CheckCircle,
   Handshake,
-  Percent,
   RefreshCw,
   ShieldCheck,
   TrendingUp,
@@ -187,7 +186,7 @@ export function AnalyticsView() {
     return (
       <div className="space-y-4">
         <PageHeader eyebrow="Financial analytics" title="Seller analytics" />
-        <Alert tone="info" title="This workspace is for farmers and administrators">
+        <Alert tone="info" title="This workspace is for managers and administrators">
           Buyers can track offers and deals from the marketplace and deals pages.
         </Alert>
         <LinkButton href="/deals" size="sm">
@@ -217,8 +216,8 @@ export function AnalyticsView() {
               <RefreshCw size={14} /> Refresh
             </Button>
             {user.role === "admin" ? (
-              <LinkButton href="/admin/discounts" size="sm">
-                <Percent size={14} /> Discount queue
+              <LinkButton href="/admin/users" size="sm">
+                <Users size={14} /> Manage users
               </LinkButton>
             ) : (
               <LinkButton href="/break-even" size="sm">
@@ -423,7 +422,6 @@ function AdminOverview({ data }: { data: AnalyticsData }) {
   const buyers = data.users.filter((user) => user.role === "buyer");
   const verifiedBuyers = buyers.filter((user) => user.verification === "verified");
   const pendingDocuments = data.documents.filter((document) => document.status !== "approved");
-  const pendingDiscounts = data.deals.filter((deal) => deal.status === "discount_pending");
   const completed = data.deals.filter((deal) => deal.status === "completed");
 
   return (
@@ -442,10 +440,10 @@ function AdminOverview({ data }: { data: AnalyticsData }) {
         tone="mango"
       />
       <StatCard
-        label="Discounts pending"
-        value={String(pendingDiscounts.length)}
-        hint="Seller price changes"
-        icon={<Percent size={17} />}
+        label="Registered users"
+        value={String(data.users.length)}
+        hint="Managers and buyers"
+        icon={<Users size={17} />}
         tone="violet"
       />
       <StatCard

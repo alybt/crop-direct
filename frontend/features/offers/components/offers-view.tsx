@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { useToast } from "@/shared/providers/toast-provider";
 import { useAsync } from "@/shared/hooks/use-async";
-import { loadFarmerListings, loadFullCycles } from "@/shared/api/aggregate";
+import { loadManagerListings, loadFullCycles } from "@/shared/api/aggregate";
 import { createDeal, listOffers, updateOffer } from "@/shared/api/resources";
 import { getErrorMessage } from "@/shared/api/client";
 import type { Cycle, Listing, Offer } from "@/shared/types";
@@ -31,6 +31,7 @@ import { Button } from "@/shared/ui/button";
 import { LinkButton } from "@/shared/ui/link-button";
 import { Field, Input } from "@/shared/ui/input";
 import { Modal } from "@/shared/ui/modal";
+import { OfferDetailModal } from "@/shared/ui/offer-detail-modal";
 import { Alert } from "@/shared/ui/alert";
 import { PageLoading } from "@/shared/ui/spinner";
 import { EmptyState } from "@/shared/ui/empty-state";
@@ -40,6 +41,7 @@ import {
   ArrowRight,
   CheckCircle,
   Clock,
+  Eye,
   Handshake,
   Leaf,
   RefreshCw,
@@ -75,7 +77,7 @@ export function OffersView() {
     if (user.role === "manager") {
       const [cycles, listings, offers] = await Promise.all([
         loadFullCycles(user.id),
-        loadFarmerListings(user.id),
+        loadManagerListings(user.id),
         listOffers(),
       ]);
       const listingIds = new Set(listings.map((listing) => listing.id));
@@ -104,6 +106,11 @@ export function OffersView() {
 
   const [tab, setTab] = useState<OfferTab>("all");
   const [acceptTarget, setAcceptTarget] = useState<Offer | null>(null);
+  const [detailTarget, setDetailTarget] = useState<{
+    offer: Offer;
+    rank: number;
+    total: number;
+  } | null>(null);
   const [rejectingId, setRejectingId] = useState<number | null>(null);
   const [withdrawingId, setWithdrawingId] = useState<number | null>(null);
 
@@ -132,6 +139,7 @@ export function OffersView() {
   const filteredGroups = groups
     .map((group) => ({
       ...group,
+      totalRanked: group.ranked.length,
       ranked:
         tab === "all"
           ? group.ranked
@@ -444,7 +452,151 @@ export function OffersView() {
                       </LinkButton>
                     </CardHeader>
                     <CardContent className="px-0 pb-0 pt-3">
-                      <TableWrap>
+                      <div className="grid gap-3 px-4 pb-4 sm:grid-cols-2 sm:px-6 xl:hidden">
+                        {group.ranked.map((entry, index) => {
+                          const best = index === 0 && entry.offer.status === "pending";
+                          return (
+                            <div
+                              key={entry.offer.id}
+                              onClick={() =>
+                                setDetailTarget({
+                                  offer: entry.offer,
+                                  rank: entry.rank,
+                                  total: group.totalRanked,
+                                })
+                              }
+                              className={`flex cursor-pointer flex-col rounded-2xl border p-4 transition ${
+                                best
+                                  ? "border-brand-200 bg-brand-50/50"
+                                  : "border-stone-200 bg-white hover:border-brand-300"
+                              }`}
+                            >
+                              <div className="flex flex-wrap items-start justify-between gap-2">
+                                <div className="flex min-w-0 items-center gap-2.5">
+                                  <span
+                                    className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold ${
+                                      best
+                                        ? "bg-brand-700 text-white"
+                                        : "bg-stone-100 text-stone-500"
+                                    }`}
+                                  >
+                                    {entry.rank}
+                                  </span>
+                                  <div className="min-w-0">
+                                    <p className="truncate text-sm font-semibold text-stone-900">
+                                      {displayName(entry.offer.buyer)}
+                                    </p>
+                                    <p className="truncate text-[11px] text-stone-400">
+                                      {entry.offer.buyer?.verification === "verified" ? (
+                                        <span className="inline-flex items-center gap-1 text-emerald-600">
+                                          <ShieldCheck size={11} /> Verified buyer
+                                        </span>
+                                      ) : (
+                                        "Verification pending"
+                                      )}
+                                    </p>
+                                  </div>
+                                </div>
+                                <Badge
+                                  tone={OFFER_STATUS_TONES[entry.offer.status ?? ""] ?? "stone"}
+                                  dot
+                                  className="shrink-0"
+                                >
+                                  {OFFER_STATUS_LABELS[entry.offer.status ?? ""] ??
+                                    titleCase(entry.offer.status)}
+                                </Badge>
+                              </div>
+
+                              <div className="mt-3 grid grid-cols-2 gap-2">
+                                <div className="rounded-xl bg-stone-50 p-3">
+                                  <p className="text-[10px] uppercase tracking-wide text-stone-400">
+                                    Offer
+                                  </p>
+                                  <p className="mt-0.5 break-words text-sm font-semibold text-stone-900">
+                                    {peso(entry.offer.offered_price_per_kg)}/kg
+                                  </p>
+                                  {entry.belowBreakEven ? (
+                                    <Badge tone="red" className="mt-1.5">
+                                      Below break-even
+                                    </Badge>
+                                  ) : (
+                                    <p className="mt-0.5 text-[10px] text-stone-500">
+                                      {peso(entry.priceGap)}/kg over floor
+                                    </p>
+                                  )}
+                                </div>
+                                <div className="rounded-xl bg-brand-50 p-3">
+                                  <p className="text-[10px] uppercase tracking-wide text-brand-600">
+                                    True net profit
+                                  </p>
+                                  <p
+                                    className={`mt-0.5 break-words text-sm font-semibold ${
+                                      entry.trueNetProfit >= 0
+                                        ? "text-emerald-700"
+                                        : "text-red-600"
+                                    }`}
+                                  >
+                                    {peso(entry.trueNetProfit)}
+                                  </p>
+                                  <p className="mt-0.5 text-[10px] text-stone-500">
+                                    {percent(entry.margin)} margin
+                                  </p>
+                                </div>
+                              </div>
+
+                              <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-stone-500">
+                                <span>{kg(entry.quantity)} lot</span>
+                                <span>Gross {peso(entry.grossPayout)}</span>
+                                <span>Puhunan {peso(entry.allocatedPuhunan)}</span>
+                                <span>Valid until {dateLabel(entry.offer.valid_until)}</span>
+                              </div>
+
+                              <div
+                                className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 pt-3"
+                                onClick={(event) => event.stopPropagation()}
+                              >
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  aria-label={`View details for ${displayName(entry.offer.buyer)}'s offer`}
+                                  onClick={() =>
+                                    setDetailTarget({
+                                      offer: entry.offer,
+                                      rank: entry.rank,
+                                      total: group.totalRanked,
+                                    })
+                                  }
+                                >
+                                  <Eye size={14} /> Details
+                                </Button>
+                                {entry.offer.status === "pending" ? (
+                                  <div className="ml-auto flex items-center gap-1.5">
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      loading={rejectingId === entry.offer.id}
+                                      onClick={() => handleReject(entry.offer)}
+                                      className="text-stone-500 hover:text-red-600"
+                                    >
+                                      {rejectingId !== entry.offer.id ? <X size={14} /> : null}
+                                      Reject
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      onClick={() => setAcceptTarget(entry.offer)}
+                                    >
+                                      <CheckCircle size={13} /> Accept
+                                    </Button>
+                                  </div>
+                                ) : null}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      <div className="hidden xl:block">
+                        <TableWrap>
                         <THead>
                           <TR>
                             <TH>#</TH>
@@ -463,7 +615,14 @@ export function OffersView() {
                             return (
                               <TR
                                 key={entry.offer.id}
-                                className={best ? "bg-brand-50/60" : undefined}
+                                className={`cursor-pointer ${best ? "bg-brand-50/60" : ""}`}
+                                onClick={() =>
+                                  setDetailTarget({
+                                    offer: entry.offer,
+                                    rank: entry.rank,
+                                    total: group.totalRanked,
+                                  })
+                                }
                               >
                                 <TD>
                                   <span
@@ -529,35 +688,52 @@ export function OffersView() {
                                       titleCase(entry.offer.status)}
                                   </Badge>
                                 </TD>
-                                <TD>
-                                  {entry.offer.status === "pending" ? (
-                                    <div className="flex items-center gap-1.5">
-                                      <Button
-                                        size="sm"
-                                        onClick={() => setAcceptTarget(entry.offer)}
-                                      >
-                                        <CheckCircle size={13} /> Accept
-                                      </Button>
-                                      <Button
-                                        variant="ghost"
-                                        size="sm"
-                                        loading={rejectingId === entry.offer.id}
-                                        onClick={() => handleReject(entry.offer)}
-                                        className="text-stone-400 hover:text-red-600"
-                                        aria-label="Reject offer"
-                                      >
-                                        {rejectingId !== entry.offer.id ? <X size={14} /> : null}
-                                      </Button>
-                                    </div>
-                                  ) : (
-                                    <span className="text-[11px] text-stone-400">—</span>
-                                  )}
+                                <TD onClick={(event) => event.stopPropagation()}>
+                                  <div className="flex items-center gap-1.5">
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      aria-label={`View details for ${displayName(entry.offer.buyer)}'s offer`}
+                                      onClick={() =>
+                                        setDetailTarget({
+                                          offer: entry.offer,
+                                          rank: entry.rank,
+                                          total: group.totalRanked,
+                                        })
+                                      }
+                                    >
+                                      <Eye size={14} />
+                                    </Button>
+                                    {entry.offer.status === "pending" ? (
+                                      <>
+                                        <Button
+                                          size="sm"
+                                          onClick={() => setAcceptTarget(entry.offer)}
+                                        >
+                                          <CheckCircle size={13} /> Accept
+                                        </Button>
+                                        <Button
+                                          variant="ghost"
+                                          size="sm"
+                                          loading={rejectingId === entry.offer.id}
+                                          onClick={() => handleReject(entry.offer)}
+                                          className="text-stone-400 hover:text-red-600"
+                                          aria-label="Reject offer"
+                                        >
+                                          {rejectingId !== entry.offer.id ? <X size={14} /> : null}
+                                        </Button>
+                                      </>
+                                    ) : (
+                                      <span className="text-[11px] text-stone-400">—</span>
+                                    )}
+                                  </div>
                                 </TD>
                               </TR>
                             );
                           })}
-                        </TBody>
-                      </TableWrap>
+                          </TBody>
+                        </TableWrap>
+                      </div>
                     </CardContent>
                   </Card>
                 );
@@ -588,6 +764,42 @@ export function OffersView() {
         }}
         onError={(message) =>
           toast({ title: "Could not create deal", description: message, variant: "error" })
+        }
+      />
+
+      <OfferDetailModal
+        offer={detailTarget?.offer ?? null}
+        onClose={() => setDetailTarget(null)}
+        rank={detailTarget?.rank}
+        totalOffers={detailTarget?.total}
+        footer={
+          detailTarget?.offer.status === "pending" ? (
+            <>
+              <Button variant="outline" onClick={() => setDetailTarget(null)}>
+                Close
+              </Button>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  const target = detailTarget.offer;
+                  setDetailTarget(null);
+                  handleReject(target);
+                }}
+                className="text-stone-500 hover:text-red-600"
+              >
+                <X size={14} /> Reject
+              </Button>
+              <Button
+                onClick={() => {
+                  const target = detailTarget.offer;
+                  setDetailTarget(null);
+                  setAcceptTarget(target);
+                }}
+              >
+                <CheckCircle size={15} /> Accept offer
+              </Button>
+            </>
+          ) : undefined
         }
       />
     </div>

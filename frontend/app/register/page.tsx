@@ -9,7 +9,7 @@ export default function RegisterPage() {
   return (
     <AuthShell
       title="Create your account"
-      subtitle="Join as a mango farmer or a verified buyer. Set up takes less than two minutes."
+      subtitle="Join as a mango manager or a verified buyer. Set up takes less than two minutes."
     >
       <RegisterForm />
     </AuthShell>

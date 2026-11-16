@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { useMemo, useState } from "react";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { useAsync } from "@/shared/hooks/use-async";
-import { loadFarmerListings, loadFullCycles } from "@/shared/api/aggregate";
+import { loadManagerListings, loadFullCycles } from "@/shared/api/aggregate";
 import {
   listDeals,
   listDocuments,
@@ -26,10 +27,22 @@ import {
   dateLabel,
   displayName,
   gradeLabel,
+  gradeTone,
   kg,
+  num,
   peso,
   titleCase,
 } from "@/shared/lib/format";
+import {
+  currentCycle,
+  cycleDaysRemaining,
+  cycleProgress,
+  cycleSeasonLabel,
+  cycleSeasonYear,
+  cycleStatusKey,
+  cycleStatusLabel,
+  cycleStatusTone,
+} from "@/shared/lib/cycles";
 import {
   DEAL_STATUS_LABELS,
   DEAL_STATUS_TONES,
@@ -48,6 +61,7 @@ import { Alert } from "@/shared/ui/alert";
 import { PageLoading } from "@/shared/ui/spinner";
 import { EmptyState } from "@/shared/ui/empty-state";
 import { Progress } from "@/shared/ui/progress";
+import { Select } from "@/shared/ui/input";
 import { TBody, TD, TH, THead, TR, TableWrap } from "@/shared/ui/table";
 import {
   ArrowRight,
@@ -59,7 +73,6 @@ import {
   Handshake,
   Leaf,
   Package,
-  Percent,
   Plus,
   RefreshCw,
   ShieldCheck,
@@ -95,7 +108,7 @@ export function DashboardView() {
     if (user.role === "manager") {
       const [cycles, listings, deals, offers] = await Promise.all([
         loadFullCycles(user.id),
-        loadFarmerListings(user.id),
+        loadManagerListings(user.id),
         listDeals(),
         listOffers(),
       ]);
@@ -174,7 +187,7 @@ export function DashboardView() {
 
       {data ? (
         user.role === "manager" ? (
-          <FarmerDashboard data={data} />
+          <ManagerDashboard data={data} />
         ) : user.role === "buyer" ? (
           <BuyerDashboard data={data} user={user} />
         ) : (
@@ -203,13 +216,66 @@ function roleDescription(role: User["role"]): string {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Farmer                                                                     */
+/* Manager                                                                    */
 /* -------------------------------------------------------------------------- */
 
-function FarmerDashboard({ data }: { data: DashboardData }) {
-  const cycles = [...data.cycles].sort((a, b) =>
-    (b.date_from ?? "").localeCompare(a.date_from ?? ""),
+function ManagerDashboard({ data }: { data: DashboardData }) {
+  const cycles = useMemo(
+    () =>
+      [...data.cycles].sort((a, b) => (b.date_from ?? "").localeCompare(a.date_from ?? "")),
+    [data.cycles],
   );
+  const [selectedSeason, setSelectedSeason] = useState<number | null>(null);
+
+  const seasons = useMemo(
+    () =>
+      [
+        ...new Set(
+          cycles
+            .map(cycleSeasonYear)
+            .filter((year): year is number => year !== null),
+        ),
+      ].sort((a, b) => b - a),
+    [cycles],
+  );
+  const activeCycle = useMemo(() => currentCycle(cycles), [cycles]);
+  const activeSeason =
+    selectedSeason ?? (activeCycle ? cycleSeasonYear(activeCycle) : seasons[0] ?? null);
+  const seasonCycles = useMemo(
+    () =>
+      activeSeason === null
+        ? []
+        : cycles.filter((cycle) => cycleSeasonYear(cycle) === activeSeason),
+    [cycles, activeSeason],
+  );
+  const seasonStatuses = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const cycle of seasonCycles) {
+      const key = cycleStatusKey(cycle.status);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    const order = ["planning", "ongoing", "harvested", "ended", "archived"];
+    return [...counts.entries()]
+      .sort(([a], [b]) => {
+        const aIndex = order.indexOf(a);
+        const bIndex = order.indexOf(b);
+        return (aIndex === -1 ? order.length : aIndex) - (bIndex === -1 ? order.length : bIndex);
+      })
+      .map(([status, count]) => ({ status, count }));
+  }, [seasonCycles]);
+
+  const currentStocks = activeCycle?.stocks ?? [];
+  const currentStockHarvested = totalHarvested(currentStocks);
+  const currentStockRemaining = totalRemaining(currentStocks);
+  const currentPuhunan = activeCycle ? cyclePuhunan(activeCycle) : 0;
+  const currentYield = activeCycle ? cycleYield(activeCycle) : 0;
+  const currentBreakEven = breakEvenPrice(currentPuhunan, currentYield);
+  const currentProgress = activeCycle ? cycleProgress(activeCycle) : 0;
+  const daysRemaining = activeCycle ? cycleDaysRemaining(activeCycle) : null;
+  const activeCycleOngoing = activeCycle
+    ? cycleStatusKey(activeCycle.status) === "ongoing"
+    : false;
+
   const totalPuhunan = cycles.reduce((total, cycle) => total + cyclePuhunan(cycle), 0);
   const totalYield = cycles.reduce((total, cycle) => total + cycleYield(cycle), 0);
   const avgBreakEven = breakEvenPrice(totalPuhunan, totalYield);
@@ -254,13 +320,156 @@ function FarmerDashboard({ data }: { data: DashboardData }) {
         />
       </div>
 
+      {activeCycle ? (
+        <Card>
+          <CardHeader>
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-brand-700">
+                {activeCycleOngoing ? "Current cycle" : "Latest cycle"}
+              </p>
+              <CardTitle className="mt-1">
+                {activeCycleOngoing ? "You're in: " : "Most recent: "}
+                {activeCycle.crop?.crop_name ?? "Mango cycle"}
+              </CardTitle>
+              <p className="mt-1 flex flex-wrap items-center gap-1.5 text-sm text-stone-500">
+                <Calendar size={13} />
+                {dateLabel(activeCycle.date_from)} – {dateLabel(activeCycle.date_to)}
+                <span className="text-stone-300">·</span>
+                {cycleSeasonLabel(activeSeason, cycles)}
+              </p>
+            </div>
+            <div className="flex flex-col items-end gap-2">
+              <Badge tone={cycleStatusTone(activeCycle.status)} dot>
+                {cycleStatusLabel(activeCycle.status)}
+              </Badge>
+              <span className="text-[11px] text-stone-400">
+                {activeCycle.tree_count
+                  ? `${activeCycle.tree_count} trees`
+                  : "Tree count not set"}
+              </span>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-5">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="rounded-xl bg-stone-50 p-3">
+                <p className="text-[10px] uppercase tracking-wide text-stone-400">Puhunan</p>
+                <p className="mt-1 text-sm font-semibold text-stone-900">{peso(currentPuhunan)}</p>
+              </div>
+              <div className="rounded-xl bg-stone-50 p-3">
+                <p className="text-[10px] uppercase tracking-wide text-stone-400">Break-even</p>
+                <p className="mt-1 text-sm font-semibold text-brand-700">
+                  {peso(currentBreakEven)}/kg
+                </p>
+              </div>
+              <div className="rounded-xl bg-stone-50 p-3">
+                <p className="text-[10px] uppercase tracking-wide text-stone-400">Harvested</p>
+                <p className="mt-1 text-sm font-semibold text-stone-900">
+                  {kg(currentStockHarvested)}
+                </p>
+              </div>
+              <div className="rounded-xl bg-stone-50 p-3">
+                <p className="text-[10px] uppercase tracking-wide text-stone-400">Stock on hand</p>
+                <p className="mt-1 text-sm font-semibold text-stone-900">
+                  {kg(currentStockRemaining)}
+                </p>
+              </div>
+            </div>
+
+            <Progress
+              value={currentProgress}
+              tone={cycleStatusKey(activeCycle.status) === "ended" ? "mango" : "brand"}
+              label={
+                daysRemaining === null
+                  ? "Cycle progress"
+                  : daysRemaining >= 0
+                    ? `${daysRemaining} day${daysRemaining === 1 ? "" : "s"} left in this cycle`
+                    : `Cycle ended ${Math.abs(daysRemaining)} day${Math.abs(daysRemaining) === 1 ? "" : "s"} ago`
+              }
+              showValue
+            />
+
+            <div className="rounded-xl border border-stone-200 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-stone-400">
+                  Stock by grade
+                </p>
+                <p className="text-xs text-stone-500">
+                  <span className="font-semibold text-stone-900">
+                    {kg(currentStockRemaining)}
+                  </span>{" "}
+                  remaining of {kg(currentStockHarvested)} harvested
+                </p>
+              </div>
+              {currentStocks.length === 0 ? (
+                <p className="mt-3 rounded-lg bg-stone-50 p-3 text-xs text-stone-500">
+                  No harvest logged for this cycle yet.{" "}
+                  <Link
+                    href="/harvest"
+                    className="font-semibold text-brand-700 hover:text-brand-800"
+                  >
+                    Record harvest →
+                  </Link>
+                </p>
+              ) : (
+                <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                  {currentStocks.map((stock) => {
+                    const stockHarvested = num(stock.quantity_harvested_kg);
+                    const stockRemaining = num(stock.quantity_remaining_kg);
+                    const moved = Math.max(0, stockHarvested - stockRemaining);
+                    return (
+                      <div
+                        key={stock.id}
+                        className="rounded-lg border border-stone-100 bg-stone-50/70 p-3"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <Badge tone={gradeTone(stock.quality_grade)}>
+                            {gradeLabel(stock.quality_grade)}
+                          </Badge>
+                          <span className="text-xs font-semibold text-stone-900">
+                            {kg(stockRemaining)}
+                          </span>
+                        </div>
+                        <p className="mt-2 text-[11px] text-stone-500">
+                          {kg(stockHarvested)} harvested · {kg(moved)} moved
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 pt-3">
+              <span className="text-[11px] text-stone-500">
+                {currentStocks.length} grade lot{currentStocks.length === 1 ? "" : "s"} ·{" "}
+                {cycleSeasonLabel(activeSeason, cycles)}
+              </span>
+              <div className="flex items-center gap-3">
+                <Link
+                  href="/harvest"
+                  className="text-[11px] font-semibold text-brand-700 hover:text-brand-800"
+                >
+                  Open harvest →
+                </Link>
+                <Link
+                  href="/puhunan"
+                  className="text-[11px] font-semibold text-brand-700 hover:text-brand-800"
+                >
+                  View puhunan →
+                </Link>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
+
       <div className="grid gap-6 xl:grid-cols-[1.6fr_1fr]">
         <Card>
           <CardHeader>
             <div>
-              <CardTitle>Production cycles</CardTitle>
+              <CardTitle>Cycles this season</CardTitle>
               <p className="mt-1 text-sm text-stone-500">
-                Puhunan, yield, and break-even per cycle.
+                Every cycle in the selected season, with its current status and stock.
               </p>
             </div>
             <LinkButton href="/puhunan" variant="outline" size="sm">
@@ -280,78 +489,134 @@ function FarmerDashboard({ data }: { data: DashboardData }) {
                 }
               />
             ) : (
-              cycles.slice(0, 4).map((cycle) => {
-                const puhunan = cyclePuhunan(cycle);
-                const yieldKg = cycleYield(cycle);
-                const breakEven = breakEvenPrice(puhunan, yieldKg);
-                const cycleHarvested = totalHarvested(cycle.stocks);
-                const cycleRemaining = totalRemaining(cycle.stocks);
-                const soldRatio =
-                  cycleHarvested > 0
-                    ? ((cycleHarvested - cycleRemaining) / cycleHarvested) * 100
-                    : 0;
-
-                return (
-                  <div
-                    key={cycle.id}
-                    className="rounded-xl border border-stone-200 bg-stone-50/50 p-4 transition hover:border-brand-200 hover:bg-white"
+              <>
+                <div className="flex flex-col gap-2 rounded-xl border border-stone-200 bg-stone-50/50 p-3 sm:flex-row sm:items-center sm:justify-between">
+                  <Select
+                    value={activeSeason ?? ""}
+                    onChange={(event) => setSelectedSeason(Number(event.target.value))}
+                    className="sm:max-w-xs"
+                    aria-label="Select season"
                   >
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div>
-                        <p className="text-sm font-semibold text-stone-900">
-                          {cycle.crop?.crop_name ?? "Mango cycle"}
-                        </p>
-                        <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-stone-500">
-                          <Calendar size={12} />
-                          {dateLabel(cycle.date_from)} – {dateLabel(cycle.date_to)}
-                        </p>
-                      </div>
-                      <Badge tone={cycle.status === "active" ? "emerald" : "stone"} dot>
-                        {titleCase(cycle.status ?? "active")}
+                    {seasons.map((year) => (
+                      <option key={year} value={year}>
+                        {cycleSeasonLabel(year, cycles)}
+                      </option>
+                    ))}
+                  </Select>
+                  <div className="flex flex-wrap gap-1.5">
+                    {seasonStatuses.map((entry) => (
+                      <Badge key={entry.status} tone={cycleStatusTone(entry.status)} dot>
+                        {cycleStatusLabel(entry.status)} · {entry.count}
                       </Badge>
-                    </div>
-
-                    <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
-                      <div>
-                        <p className="text-[10px] uppercase tracking-wide text-stone-400">Puhunan</p>
-                        <p className="mt-0.5 font-semibold text-stone-900">{peso(puhunan)}</p>
-                      </div>
-                      <div>
-                        <p className="text-[10px] uppercase tracking-wide text-stone-400">Yield</p>
-                        <p className="mt-0.5 font-semibold text-stone-900">{kg(yieldKg)}</p>
-                      </div>
-                      <div>
-                        <p className="text-[10px] uppercase tracking-wide text-stone-400">
-                          Break-even
-                        </p>
-                        <p className="mt-0.5 font-semibold text-brand-700">
-                          {peso(breakEven)}/kg
-                        </p>
-                      </div>
-                    </div>
-
-                    <Progress
-                      className="mt-3"
-                      value={soldRatio}
-                      tone="brand"
-                      label={`${kg(cycleHarvested - cycleRemaining)} moved · ${kg(cycleRemaining)} remaining`}
-                      showValue
-                    />
-
-                    <div className="mt-3 flex items-center justify-between">
-                      <span className="text-[11px] text-stone-500">
-                        {cycle.tree_count ? `${cycle.tree_count} trees` : "Tree count not set"}
-                      </span>
-                      <Link
-                        href="/harvest"
-                        className="text-[11px] font-semibold text-brand-700 hover:text-brand-800"
-                      >
-                        Open harvest →
-                      </Link>
-                    </div>
+                    ))}
                   </div>
-                );
-              })
+                </div>
+
+                {seasonCycles.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-stone-200 p-4 text-center">
+                    <p className="text-xs font-medium text-stone-600">
+                      No cycles recorded for this season
+                    </p>
+                  </div>
+                ) : (
+                  seasonCycles.map((cycle) => {
+                    const puhunan = cyclePuhunan(cycle);
+                    const yieldKg = cycleYield(cycle);
+                    const breakEven = breakEvenPrice(puhunan, yieldKg);
+                    const cycleHarvested = totalHarvested(cycle.stocks);
+                    const cycleRemaining = totalRemaining(cycle.stocks);
+                    const soldRatio =
+                      cycleHarvested > 0
+                        ? ((cycleHarvested - cycleRemaining) / cycleHarvested) * 100
+                        : 0;
+                    const isCurrent = activeCycle?.id === cycle.id;
+
+                    return (
+                      <div
+                        key={cycle.id}
+                        className={`rounded-xl border p-4 transition ${
+                          isCurrent
+                            ? "border-brand-300 bg-brand-50/30"
+                            : "border-stone-200 bg-stone-50/50 hover:border-brand-200 hover:bg-white"
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="text-sm font-semibold text-stone-900">
+                                {cycle.crop?.crop_name ?? "Mango cycle"}
+                              </p>
+                              {isCurrent ? <Badge tone="blue">Current</Badge> : null}
+                            </div>
+                            <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-stone-500">
+                              <Calendar size={12} />
+                              {dateLabel(cycle.date_from)} – {dateLabel(cycle.date_to)}
+                            </p>
+                          </div>
+                          <Badge tone={cycleStatusTone(cycle.status)} dot>
+                            {cycleStatusLabel(cycle.status)}
+                          </Badge>
+                        </div>
+
+                        <div className="mt-3 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+                          <div>
+                            <p className="text-[10px] uppercase tracking-wide text-stone-400">
+                              Puhunan
+                            </p>
+                            <p className="mt-0.5 font-semibold text-stone-900">{peso(puhunan)}</p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] uppercase tracking-wide text-stone-400">
+                              Break-even
+                            </p>
+                            <p className="mt-0.5 font-semibold text-brand-700">
+                              {peso(breakEven)}/kg
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] uppercase tracking-wide text-stone-400">
+                              Harvested
+                            </p>
+                            <p className="mt-0.5 font-semibold text-stone-900">
+                              {kg(cycleHarvested)}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] uppercase tracking-wide text-stone-400">
+                              Stock left
+                            </p>
+                            <p className="mt-0.5 font-semibold text-stone-900">
+                              {kg(cycleRemaining)}
+                            </p>
+                          </div>
+                        </div>
+
+                        <Progress
+                          className="mt-3"
+                          value={soldRatio}
+                          tone="brand"
+                          label={`${kg(cycleHarvested - cycleRemaining)} moved · ${kg(cycleRemaining)} remaining`}
+                          showValue
+                        />
+
+                        <div className="mt-3 flex items-center justify-between">
+                          <span className="text-[11px] text-stone-500">
+                            {cycle.tree_count
+                              ? `${cycle.tree_count} trees`
+                              : "Tree count not set"}
+                          </span>
+                          <Link
+                            href="/harvest"
+                            className="text-[11px] font-semibold text-brand-700 hover:text-brand-800"
+                          >
+                            Open harvest →
+                          </Link>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </>
             )}
           </CardContent>
         </Card>
@@ -600,7 +865,7 @@ function BuyerDashboard({ data, user }: { data: DashboardData; user: User }) {
             <div>
               <CardTitle>Recommended lots</CardTitle>
               <p className="mt-1 text-sm text-stone-500">
-                Available listings from verified farmers.
+                Available listings from verified managers.
               </p>
             </div>
             <LinkButton href="/marketplace" variant="outline" size="sm">
@@ -613,7 +878,7 @@ function BuyerDashboard({ data, user }: { data: DashboardData; user: User }) {
                 <EmptyState
                   icon={<Store size={22} />}
                   title="No listings available"
-                  description="New mango lots will appear here as soon as farmers publish them."
+                  description="New mango lots will appear here as soon as managers publish them."
                 />
               </div>
             ) : (
@@ -635,8 +900,8 @@ function BuyerDashboard({ data, user }: { data: DashboardData; user: User }) {
                   <p className="mt-0.5 text-xs text-stone-500">{kg(listing.quantity_kg)} available</p>
                   <p className="mt-2 text-[11px] text-stone-400">
                     {listing.stock?.cycle?.farmer
-                      ? `Farmer: ${displayName(listing.stock.cycle.farmer)}`
-                      : "Farmer details on listing"}
+                      ? `Manager: ${displayName(listing.stock.cycle.farmer)}`
+                      : "Manager details on listing"}
                   </p>
                 </Link>
               ))
@@ -749,7 +1014,6 @@ function AdminDashboard({ data }: { data: DashboardData }) {
   const buyers = data.users.filter((user) => user.role === "buyer");
   const pendingBuyers = buyers.filter((user) => user.verification === "pending");
   const pendingDocs = data.documents.filter((doc) => doc.status === "pending");
-  const pendingDiscounts = data.deals.filter((deal) => deal.status === "discount_pending");
   const activeListings = data.listings.filter((listing) => listing.status === "available");
   const openDeals = data.deals.filter(
     (deal) => deal.status !== "cancelled" && deal.status !== "completed",
@@ -761,7 +1025,7 @@ function AdminDashboard({ data }: { data: DashboardData }) {
         <StatCard
           label="Registered users"
           value={String(data.users.length)}
-          hint={`${buyers.length} buyers · ${data.users.filter((u) => u.role === "manager").length} farmers`}
+          hint={`${buyers.length} buyers · ${data.users.filter((u) => u.role === "manager").length} managers`}
           icon={<Users size={17} />}
         />
         <StatCard
@@ -772,10 +1036,10 @@ function AdminDashboard({ data }: { data: DashboardData }) {
           tone="mango"
         />
         <StatCard
-          label="Discount approvals"
-          value={String(pendingDiscounts.length)}
-          hint="Seller price changes awaiting review"
-          icon={<Percent size={17} />}
+          label="Open deals"
+          value={String(openDeals.length)}
+          hint="Active negotiations and deliveries"
+          icon={<Handshake size={17} />}
           tone="violet"
         />
         <StatCard
@@ -787,7 +1051,7 @@ function AdminDashboard({ data }: { data: DashboardData }) {
         />
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2">
         {[
           {
             href: "/admin/verifications",
@@ -796,14 +1060,6 @@ function AdminDashboard({ data }: { data: DashboardData }) {
             count: pendingBuyers.length,
             icon: ShieldCheck,
             tone: "amber" as const,
-          },
-          {
-            href: "/admin/discounts",
-            title: "Approve discounts",
-            description: "Validate seller-chosen price reductions on deals.",
-            count: pendingDiscounts.length,
-            icon: Percent,
-            tone: "violet" as const,
           },
           {
             href: "/admin/users",

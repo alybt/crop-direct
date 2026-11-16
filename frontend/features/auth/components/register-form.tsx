@@ -24,7 +24,7 @@ const roleOptions: {
 }[] = [
   {
     value: "manager",
-    title: "Farmer / Seller",
+    title: "Manager / Seller",
     description: "I grow and sell mangoes.",
     icon: Leaf,
     bullets: ["Track puhunan & break-even", "List harvest by grade", "Compare true net profit"],

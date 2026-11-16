@@ -158,7 +158,7 @@ export function UsersView() {
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Total accounts" value={String(users.length)} icon={<Users size={17} />} />
         <StatCard
-          label="Farmers / sellers"
+          label="Managers / sellers"
           value={String(counts.manager)}
           hint="Production and listing accounts"
           icon={<ShieldCheck size={17} />}
@@ -188,7 +188,7 @@ export function UsersView() {
               onChange={(value) => setTab(value as RoleTab)}
               items={[
                 { value: "all", label: "All", count: users.length },
-                { value: "manager", label: "Farmers", count: counts.manager },
+                { value: "manager", label: "Managers", count: counts.manager },
                 { value: "buyer", label: "Buyers", count: counts.buyer },
                 { value: "admin", label: "Admins", count: counts.admin },
               ]}

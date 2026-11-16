@@ -24,6 +24,7 @@ import {
   totalExpenses,
 } from "@/shared/lib/finance";
 import { addDaysInput, dateLabel, kg, peso, todayInput } from "@/shared/lib/format";
+import { cycleStatusLabel, cycleStatusTone } from "@/shared/lib/cycles";
 import { PageHeader } from "@/shared/ui/page-header";
 import { StatCard } from "@/shared/ui/stat-card";
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
@@ -156,8 +157,8 @@ export function PuhunanView() {
                 </Field>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <Badge tone={selectedCycle.status === "active" ? "emerald" : "stone"} dot>
-                  {selectedCycle.status ?? "active"}
+                <Badge tone={cycleStatusTone(selectedCycle.status)} dot>
+                  {cycleStatusLabel(selectedCycle.status)}
                 </Badge>
                 <Badge tone="stone">
                   <Calendar size={12} /> {dateLabel(selectedCycle.date_from)} –{" "}
@@ -380,7 +381,7 @@ export function PuhunanView() {
         open={cycleOpen}
         onClose={() => setCycleOpen(false)}
         crops={crops ?? []}
-        farmerId={user?.id ?? 0}
+        managerId={user?.id ?? 0}
         onSaved={(cycle) => {
           setCycleOpen(false);
           setSelectedId(cycle.id);
@@ -624,13 +625,13 @@ function CycleModal({
   open,
   onClose,
   crops,
-  farmerId,
+  managerId,
   onSaved,
 }: {
   open: boolean;
   onClose: () => void;
   crops: { id: number; crop_name: string }[];
-  farmerId: number;
+  managerId: number;
   onSaved: (cycle: Cycle) => void;
 }) {
   const [cropId, setCropId] = useState("");
@@ -638,7 +639,7 @@ function CycleModal({
   const [totalPuhunan, setTotalPuhunan] = useState("");
   const [dateFrom, setDateFrom] = useState(todayInput());
   const [dateTo, setDateTo] = useState(addDaysInput(120));
-  const [status, setStatus] = useState("active");
+  const [status, setStatus] = useState("ongoing");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -649,7 +650,7 @@ function CycleModal({
       setTotalPuhunan("");
       setDateFrom(todayInput());
       setDateTo(addDaysInput(120));
-      setStatus("active");
+      setStatus("ongoing");
       setError(null);
     }
   }, [open, crops]);
@@ -661,7 +662,7 @@ function CycleModal({
     try {
       const cycle = await createCycle({
         crop_id: Number(cropId),
-        farmer_id: farmerId,
+        farmer_id: managerId,
         tree_count: treeCount ? Number(treeCount) : null,
         total_puhunan: totalPuhunan ? Number(totalPuhunan) : null,
         status,
@@ -750,10 +751,11 @@ function CycleModal({
         </div>
         <Field label="Status">
           <Select value={status} onChange={(event) => setStatus(event.target.value)}>
-            <option value="active">Active</option>
-            <option value="harvested">Harvested</option>
-            <option value="completed">Completed</option>
             <option value="planning">Planning</option>
+            <option value="ongoing">Ongoing</option>
+            <option value="harvested">Harvested</option>
+            <option value="ended">Ended</option>
+            <option value="archived">Archived</option>
           </Select>
         </Field>
       </form>

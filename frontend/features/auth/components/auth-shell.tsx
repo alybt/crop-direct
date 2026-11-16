@@ -51,7 +51,7 @@ export function AuthShell({
             From puhunan to payout, every kilo accounted for.
           </h1>
           <p className="mt-4 text-sm leading-6 text-brand-100/90">
-            CropDirect gives mango farmers a clear view of production costs, break-even price, and
+            CropDirect gives mango managers a clear view of production costs, break-even price, and
             the real profit behind each buyer offer.
           </p>
 

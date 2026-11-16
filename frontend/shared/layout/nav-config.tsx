@@ -6,7 +6,6 @@ import {
   LayoutDashboard,
   MessageCircle,
   Package,
-  Percent,
   ShieldCheck,
   Store,
   UserCircle,
@@ -108,13 +107,6 @@ export const NAV_SECTIONS: NavSection[] = [
         icon: ShieldCheck,
         roles: ["admin"],
         hint: "Review documents",
-      },
-      {
-        href: "/admin/discounts",
-        label: "Discount approvals",
-        icon: Percent,
-        roles: ["admin"],
-        hint: "Seller price changes",
       },
       {
         href: "/admin/users",

@@ -39,6 +39,7 @@ import {
   ArrowRight,
   Calendar,
   CheckCircle,
+  ClipboardCheck,
   Clock,
   Handshake,
   MapPin,
@@ -54,7 +55,7 @@ type DealTab = "all" | "action" | "locked" | "transit" | "closed";
 
 const ACTION_STATUSES = new Set(["pending_downpayment", "buyer_confirmed", "discount_pending"]);
 const LOCKED_STATUSES = new Set(["locked", "discount_approved", "discount_rejected"]);
-const TRANSIT_STATUSES = new Set(["in_transit", "inspected"]);
+const TRANSIT_STATUSES = new Set(["in_transit", "at_center", "checking", "inspected"]);
 const CLOSED_STATUSES = new Set(["completed", "cancelled"]);
 
 export function DealsView() {
@@ -110,7 +111,7 @@ export function DealsView() {
       <PageHeader
         eyebrow="Deal lock-in"
         title="Deals in progress"
-        description="Track downpayments, discounts, inspections, and final payments. CropDirect records payments for transparency but never moves money."
+        description="Track downpayments, price changes, inspections, and final payments. CropDirect records payments for transparency but never moves money."
         actions={
           <>
             <Button variant="outline" size="sm" onClick={refetch}>
@@ -125,8 +126,8 @@ export function DealsView() {
                 <Handshake size={14} /> Compare offers
               </LinkButton>
             ) : (
-              <LinkButton href="/admin/discounts" size="sm">
-                <ShieldCheck size={14} /> Discount queue
+              <LinkButton href="/admin/users" size="sm">
+                <ShieldCheck size={14} /> Manage users
               </LinkButton>
             )}
           </>
@@ -176,7 +177,7 @@ export function DealsView() {
           { value: "all", label: "All", count: allDeals.length },
           { value: "action", label: "Needs action", count: counts.action },
           { value: "locked", label: "Locked", count: counts.locked },
-          { value: "transit", label: "In transit", count: counts.transit },
+          { value: "transit", label: "Delivery", count: counts.transit },
           { value: "closed", label: "Closed", count: counts.closed },
         ]}
       />
@@ -187,7 +188,7 @@ export function DealsView() {
           title={allDeals.length === 0 ? "No deals yet" : "No deals in this stage"}
           description={
             user?.role === "buyer"
-              ? "When a farmer accepts your private offer, the deal appears here so you can record the downpayment."
+              ? "When a manager accepts your private offer, the deal appears here so you can record the downpayment."
               : "Accept a buyer offer to create a deal and start the lock-in workflow."
           }
           action={
@@ -287,17 +288,27 @@ function DealCard({ deal, role }: { deal: Deal; role?: string }) {
           ) : null}
           {status === "in_transit" ? (
             <Badge tone="blue" dot>
-              <Truck size={11} /> Inspect on arrival
+              <Truck size={11} /> Buyer to confirm arrival
+            </Badge>
+          ) : null}
+          {status === "at_center" ? (
+            <Badge tone="amber" dot>
+              <MapPin size={11} /> Goods arrived at the center
+            </Badge>
+          ) : null}
+          {status === "checking" ? (
+            <Badge tone="blue" dot>
+              <ClipboardCheck size={11} /> Buyer checking the goods
+            </Badge>
+          ) : null}
+          {status === "inspected" ? (
+            <Badge tone="violet" dot>
+              <CheckCircle size={11} /> Checked by bidder · discuss or pay
             </Badge>
           ) : null}
           {status === "completed" ? (
             <Badge tone="emerald" dot>
               <CheckCircle size={11} /> Settled
-            </Badge>
-          ) : null}
-          {status === "discount_pending" ? (
-            <Badge tone="violet" dot>
-              <MapPin size={11} /> Awaiting admin discount review
             </Badge>
           ) : null}
           <span className="ml-auto text-[11px] text-stone-400">

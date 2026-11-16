@@ -60,7 +60,7 @@ const features = [
     icon: ShieldCheck,
     title: "Deal lock-in",
     description:
-      "Record downpayments, discounts, and inspections. Buyer documents are verified by an admin.",
+      "Record downpayments, price changes, and inspections. Buyer documents are verified by an admin.",
   },
 ];
 
@@ -124,7 +124,7 @@ export default function LandingPage() {
               How it works
             </a>
             <a href="#roles" className="transition hover:text-brand-700">
-              For farmers & buyers
+              For managers & buyers
             </a>
           </nav>
           <div className="flex items-center gap-2">
@@ -154,7 +154,7 @@ export default function LandingPage() {
           <div className="relative mx-auto grid max-w-6xl gap-12 px-4 pb-16 pt-14 sm:px-6 sm:pt-20 lg:grid-cols-[1.05fr_0.95fr] lg:items-center lg:px-8 lg:pb-24">
             <div>
               <Badge tone="mango" dot>
-                Built for Zamboanga Sibugay mango farmers
+                Built for Zamboanga Sibugay mango managers
               </Badge>
               <h1 className="mt-5 text-balance text-4xl font-semibold leading-[1.08] tracking-tight text-stone-900 sm:text-5xl lg:text-[3.4rem]">
                 Mango selling,
@@ -357,7 +357,7 @@ export default function LandingPage() {
             {[
               {
                 icon: Leaf,
-                title: "For farmers",
+                title: "For managers",
                 tone: "brand" as const,
                 points: [
                   "Track puhunan per cycle and per kilo",
@@ -383,8 +383,8 @@ export default function LandingPage() {
                 tone: "violet" as const,
                 points: [
                   "Review buyer documents and verification",
-                  "Approve seller-chosen discounts",
-                  "Monitor users, roles, and accounts",
+                  "Manage users, roles, and accounts",
+                  "Monitor marketplace activity and technical settings",
                   "Keep marketplace trust accountable",
                 ],
               },
@@ -455,7 +455,7 @@ export default function LandingPage() {
                     className="flex items-center gap-3 rounded-xl border border-stone-200 bg-white/80 p-4 backdrop-blur"
                   >
                     <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-100 text-brand-800">
-                      {account.role === "Farmer" ? (
+                      {account.role === "Manager" ? (
                         <Leaf size={17} />
                       ) : account.role === "Buyer" ? (
                         <Store size={17} />

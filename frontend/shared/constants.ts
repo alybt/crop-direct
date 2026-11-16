@@ -1,13 +1,13 @@
 import type { Role } from "@/shared/types";
 
 export const ROLE_LABELS: Record<Role, string> = {
-  manager: "Farmer / Seller",
+  manager: "Manager / Seller",
   buyer: "Buyer / Bidder",
   admin: "Administrator",
 };
 
 export const ROLE_SHORT_LABELS: Record<Role, string> = {
-  manager: "Farmer",
+  manager: "Manager",
   buyer: "Buyer",
   admin: "Admin",
 };
@@ -56,12 +56,14 @@ export const OFFER_STATUS_LABELS: Record<string, string> = {
 export const DEAL_STATUS_LABELS: Record<string, string> = {
   pending_downpayment: "Awaiting downpayment",
   buyer_confirmed: "Buyer confirmed",
-  discount_pending: "Discount for admin review",
-  discount_approved: "Discount approved",
-  discount_rejected: "Discount rejected",
+  discount_pending: "Price change recorded",
+  discount_approved: "New price applied",
+  discount_rejected: "Price change declined",
   locked: "Locked · Downpayment settled",
-  in_transit: "In transit / inspection",
-  inspected: "Inspected",
+  in_transit: "In transit",
+  at_center: "Arrived at the center",
+  checking: "Checking the goods",
+  inspected: "Checked by the bidder",
   completed: "Completed",
   cancelled: "Cancelled",
 };
@@ -74,11 +76,26 @@ export const VERIFICATION_LABELS: Record<string, string> = {
 };
 
 export const CYCLE_STATUS_LABELS: Record<string, string> = {
-  active: "Active",
-  harvested: "Harvested",
-  completed: "Completed",
   planning: "Planning",
+  ongoing: "Ongoing",
+  active: "Ongoing",
+  harvested: "Harvested",
+  ended: "Ended",
+  completed: "Ended",
   archived: "Archived",
+};
+
+export const CYCLE_STATUS_TONES: Record<
+  string,
+  "emerald" | "amber" | "stone" | "red" | "blue" | "violet"
+> = {
+  planning: "blue",
+  ongoing: "emerald",
+  active: "emerald",
+  harvested: "amber",
+  ended: "stone",
+  completed: "stone",
+  archived: "stone",
 };
 
 export const DEAL_STATUS_TONES: Record<
@@ -92,6 +109,8 @@ export const DEAL_STATUS_TONES: Record<
   discount_rejected: "red",
   locked: "emerald",
   in_transit: "blue",
+  at_center: "amber",
+  checking: "blue",
   inspected: "violet",
   completed: "emerald",
   cancelled: "stone",
@@ -120,16 +139,10 @@ export const VERIFICATION_TONES: Record<
 
 export const DEMO_ACCOUNTS = [
   {
-    role: "Farmer",
-    email: "elena@cropdirect.ph",
-    password: "password123",
-    note: "Seeded mango cycle, harvest, offers and deals",
-  },
-  {
-    role: "Farmer",
+    role: "Manager",
     email: "manager@cropdirect.ph",
     password: "password123",
-    note: "Fresh account for empty-state checks",
+    note: "Seeded mango cycle, harvest, offers and deals",
   },
   {
     role: "Buyer",
