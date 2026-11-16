@@ -12,6 +12,13 @@ class ChatController extends Controller
     {
         $query = Chat::with(['sender', 'receiver']);
 
+        if ($request->filled('user_id')) {
+            $userId = (int) $request->user_id;
+            $query->where(function ($q) use ($userId) {
+                $q->where('from_id', $userId)->orWhere('to_id', $userId);
+            });
+        }
+
         if ($request->filled('from_id')) {
             $query->where('from_id', $request->from_id);
         }

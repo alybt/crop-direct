@@ -142,7 +142,7 @@ export function MarketplaceView() {
         <CardContent className="grid gap-3 lg:grid-cols-[1.4fr_1fr_1fr_auto] lg:items-end">
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-stone-500">
-              Search crop, farmer, grade
+              Search crop, manager, grade
             </label>
             <div className="relative">
               <Search
@@ -197,7 +197,7 @@ export function MarketplaceView() {
           title={listings.length === 0 ? "No live listings yet" : "No lots match your filters"}
           description={
             listings.length === 0
-              ? "Farmers publish lots from their harvest page. Check back shortly."
+              ? "Managers publish lots from their harvest page. Check back shortly."
               : "Try clearing the search, grade, or transport filter."
           }
           action={
@@ -220,7 +220,7 @@ export function MarketplaceView() {
           {filtered.map((listing) => {
             const available = listingAvailable(listing);
             const value = available * num(listing.asking_price_per_kg);
-            const farmer = listing.stock?.cycle?.farmer;
+            const manager = listing.stock?.cycle?.farmer;
             return (
               <Link
                 key={listing.id}
@@ -265,7 +265,7 @@ export function MarketplaceView() {
                 <div className="mt-3 flex items-center justify-between gap-2 border-t border-stone-100 pt-3">
                   <div className="min-w-0">
                     <p className="truncate text-[11px] font-medium text-stone-600">
-                      {farmer ? displayName(farmer) : "Farmer"}
+                      {manager ? displayName(manager) : "Manager"}
                     </p>
                     <p className="text-[10px] text-stone-400">Lot value {peso(value)}</p>
                   </div>

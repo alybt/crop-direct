@@ -46,9 +46,11 @@ import { Alert } from "@/shared/ui/alert";
 import { PageLoading } from "@/shared/ui/spinner";
 import { EmptyState } from "@/shared/ui/empty-state";
 import { Progress } from "@/shared/ui/progress";
+import { OfferDetailModal } from "@/shared/ui/offer-detail-modal";
 import { TBody, TD, TH, THead, TR, TableWrap } from "@/shared/ui/table";
 import {
   ArrowLeft,
+  Eye,
   Handshake,
   Info,
   Lock,
@@ -107,11 +109,11 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
   const available = listingAvailable(listing);
   const askingPrice = num(listing.asking_price_per_kg);
   const lotValue = available * askingPrice;
-  const farmer = listing.stock?.cycle?.farmer;
+  const manager = listing.stock?.cycle?.farmer;
   const breakEven = cycle ? breakEvenPrice(cyclePuhunan(cycle), cycleYield(cycle)) : 0;
   const myOffer = offers.find((offer) => offer.buyer_id === user?.id);
   const visibleOffers = isOwner || isAdmin ? offers : myOffer ? [myOffer] : [];
-  const verification = farmer?.verification ?? "unverified";
+  const verification = manager?.verification ?? "unverified";
 
   return (
     <div className="space-y-6">
@@ -235,6 +237,7 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
             />
           ) : (
             <OwnerOffersCard
+              listing={listing}
               offers={visibleOffers}
               cycle={cycle}
               available={available}
@@ -252,15 +255,15 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
             <CardContent>
               <div className="flex items-center gap-3">
                 <span className="flex h-12 w-12 items-center justify-center rounded-full bg-brand-100 text-sm font-bold text-brand-800">
-                  {farmer
-                    ? `${farmer.first_name?.[0] ?? ""}${farmer.last_name?.[0] ?? ""}`
+                  {manager
+                    ? `${manager.first_name?.[0] ?? ""}${manager.last_name?.[0] ?? ""}`
                     : "CD"}
                 </span>
                 <div className="min-w-0">
                   <p className="truncate text-sm font-semibold text-stone-900">
-                    {farmer ? displayName(farmer) : "Farmer"}
+                    {manager ? displayName(manager) : "Manager"}
                   </p>
-                  <p className="truncate text-xs text-stone-500">{farmer?.email ?? "—"}</p>
+                  <p className="truncate text-xs text-stone-500">{manager?.email ?? "—"}</p>
                 </div>
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
@@ -547,18 +550,26 @@ function BuyerOfferCard({
 }
 
 function OwnerOffersCard({
+  listing,
   offers,
   cycle,
   available,
   breakEven,
   isAdmin,
 }: {
+  listing: Listing;
   offers: Offer[];
   cycle: Cycle | null;
   available: number;
   breakEven: number;
   isAdmin: boolean;
 }) {
+  const [selected, setSelected] = useState<{
+    offer: Offer;
+    rank: number;
+    total: number;
+  } | null>(null);
+
   const ranked = offers
     .map((offer) => {
       const quantity = num(offer.listing?.quantity_kg) || available;
@@ -582,7 +593,8 @@ function OwnerOffersCard({
         <div>
           <CardTitle>{isAdmin ? "Offers on this listing" : "Received offers"}</CardTitle>
           <p className="mt-1 text-sm text-stone-500">
-            Ranked by true net profit after allocated puhunan.
+            Ranked by true net profit after allocated puhunan. Select an offer for the full
+            breakdown.
           </p>
         </div>
         <Badge tone="stone">{offers.length} offer{offers.length === 1 ? "" : "s"}</Badge>
@@ -597,51 +609,171 @@ function OwnerOffersCard({
             />
           </div>
         ) : (
-          <TableWrap>
-            <THead>
-              <TR>
-                <TH>#</TH>
-                <TH>Buyer</TH>
-                <TH>Price</TH>
-                <TH>True net</TH>
-                <TH>Status</TH>
-              </TR>
-            </THead>
-            <TBody>
+          <>
+            <div className="grid gap-3 px-4 pb-4 sm:grid-cols-2 sm:px-6 lg:hidden">
               {ranked.map((entry, index) => (
-                <TR key={entry.offer.id}>
-                  <TD>
-                    <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-brand-700 text-[11px] font-bold text-white">
-                      {index + 1}
-                    </span>
-                  </TD>
-                  <TD>
-                    <p className="font-semibold text-stone-900">
-                      {displayName(entry.offer.buyer)}
-                    </p>
-                    <p className="text-[11px] text-stone-400">
-                      {kg(entry.quantity)} · {percent(entry.margin)} margin
-                    </p>
-                  </TD>
-                  <TD>
-                    <p className="font-medium">{peso(entry.offer.offered_price_per_kg)}/kg</p>
-                    {entry.below ? (
-                      <Badge tone="red" className="mt-1">
-                        Below break-even
-                      </Badge>
-                    ) : null}
-                  </TD>
-                  <TD className="font-semibold text-stone-900">{peso(entry.net)}</TD>
-                  <TD>
-                    <Badge tone={OFFER_STATUS_TONES[entry.offer.status ?? ""] ?? "stone"} dot>
+                <div
+                  key={entry.offer.id}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`View details for ${displayName(entry.offer.buyer)}'s offer`}
+                  onClick={() =>
+                    setSelected({ offer: entry.offer, rank: index + 1, total: ranked.length })
+                  }
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      setSelected({
+                        offer: entry.offer,
+                        rank: index + 1,
+                        total: ranked.length,
+                      });
+                    }
+                  }}
+                  className="flex w-full cursor-pointer flex-col rounded-2xl border border-stone-200 bg-white p-4 text-left transition hover:border-brand-300 hover:shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600/40"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-brand-700 text-[11px] font-bold text-white">
+                        {index + 1}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-stone-900">
+                          {displayName(entry.offer.buyer)}
+                        </p>
+                        <p className="truncate text-[11px] text-stone-400">
+                          {kg(entry.quantity)} lot
+                        </p>
+                      </div>
+                    </div>
+                    <Badge
+                      tone={OFFER_STATUS_TONES[entry.offer.status ?? ""] ?? "stone"}
+                      dot
+                      className="shrink-0"
+                    >
                       {OFFER_STATUS_LABELS[entry.offer.status ?? ""] ??
                         titleCase(entry.offer.status)}
                     </Badge>
-                  </TD>
-                </TR>
+                  </div>
+
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    <div className="rounded-xl bg-stone-50 p-3">
+                      <p className="text-[10px] uppercase tracking-wide text-stone-400">
+                        Offer price
+                      </p>
+                      <p className="mt-0.5 break-words text-sm font-semibold text-stone-900">
+                        {peso(entry.offer.offered_price_per_kg)}/kg
+                      </p>
+                      {entry.below ? (
+                        <Badge tone="red" className="mt-1.5">
+                          Below break-even
+                        </Badge>
+                      ) : null}
+                    </div>
+                    <div className="rounded-xl bg-brand-50 p-3">
+                      <p className="text-[10px] uppercase tracking-wide text-brand-600">
+                        True net
+                      </p>
+                      <p
+                        className={`mt-0.5 break-words text-sm font-semibold ${
+                          entry.net >= 0 ? "text-emerald-700" : "text-red-600"
+                        }`}
+                      >
+                        {peso(entry.net)}
+                      </p>
+                      <p className="mt-0.5 text-[10px] text-stone-500">
+                        {percent(entry.margin)} margin
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="mt-3 flex items-center justify-between gap-2 border-t border-stone-100 pt-3">
+                    <span className="min-w-0 truncate text-[11px] text-stone-400">
+                      Valid until {dateLabel(entry.offer.valid_until)}
+                    </span>
+                    <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-brand-700">
+                      Details <Eye size={13} />
+                    </span>
+                  </div>
+                </div>
               ))}
-            </TBody>
-          </TableWrap>
+            </div>
+
+            <div className="hidden lg:block">
+              <TableWrap>
+                <THead>
+                  <TR>
+                    <TH>#</TH>
+                    <TH>Buyer</TH>
+                    <TH>Price</TH>
+                    <TH>True net</TH>
+                    <TH>Status</TH>
+                    <TH className="text-right">Details</TH>
+                  </TR>
+                </THead>
+                <TBody>
+                  {ranked.map((entry, index) => (
+                    <TR
+                      key={entry.offer.id}
+                      className="cursor-pointer"
+                      onClick={() =>
+                        setSelected({ offer: entry.offer, rank: index + 1, total: ranked.length })
+                      }
+                    >
+                      <TD>
+                        <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-brand-700 text-[11px] font-bold text-white">
+                          {index + 1}
+                        </span>
+                      </TD>
+                      <TD>
+                        <p className="font-semibold text-stone-900">
+                          {displayName(entry.offer.buyer)}
+                        </p>
+                        <p className="text-[11px] text-stone-400">
+                          {kg(entry.quantity)} · {percent(entry.margin)} margin
+                        </p>
+                      </TD>
+                      <TD>
+                        <p className="font-medium">{peso(entry.offer.offered_price_per_kg)}/kg</p>
+                        {entry.below ? (
+                          <Badge tone="red" className="mt-1">
+                            Below break-even
+                          </Badge>
+                        ) : null}
+                      </TD>
+                      <TD className="font-semibold text-stone-900">{peso(entry.net)}</TD>
+                      <TD>
+                        <Badge
+                          tone={OFFER_STATUS_TONES[entry.offer.status ?? ""] ?? "stone"}
+                          dot
+                        >
+                          {OFFER_STATUS_LABELS[entry.offer.status ?? ""] ??
+                            titleCase(entry.offer.status)}
+                        </Badge>
+                      </TD>
+                      <TD className="text-right">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          aria-label={`View details for ${displayName(entry.offer.buyer)}'s offer`}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setSelected({
+                              offer: entry.offer,
+                              rank: index + 1,
+                              total: ranked.length,
+                            });
+                          }}
+                        >
+                          <Eye size={14} /> Details
+                        </Button>
+                      </TD>
+                    </TR>
+                  ))}
+                </TBody>
+              </TableWrap>
+            </div>
+          </>
         )}
         {offers.length > 0 ? (
           <div className="border-t border-stone-100 px-5 py-3 sm:px-6">
@@ -651,6 +783,15 @@ function OwnerOffersCard({
           </div>
         ) : null}
       </CardContent>
+      <OfferDetailModal
+        offer={selected?.offer ?? null}
+        onClose={() => setSelected(null)}
+        listing={listing}
+        cycle={cycle}
+        rank={selected?.rank}
+        totalOffers={selected?.total}
+        breakEven={breakEven}
+      />
     </Card>
   );
 }

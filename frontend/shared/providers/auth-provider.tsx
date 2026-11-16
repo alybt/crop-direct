@@ -16,7 +16,7 @@ interface AuthContextValue {
   user: User | null;
   loading: boolean;
   isAuthenticated: boolean;
-  isFarmer: boolean;
+  isManager: boolean;
   isBuyer: boolean;
   isAdmin: boolean;
   hasRole: (roles: Role | Role[]) => boolean;
@@ -82,7 +82,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       user,
       loading,
       isAuthenticated: Boolean(user),
-      isFarmer: user?.role === "manager",
+      isManager: user?.role === "manager",
       isBuyer: user?.role === "buyer",
       isAdmin: user?.role === "admin",
       hasRole: (roles) => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { useToast } from "@/shared/providers/toast-provider";
 import { useAsync } from "@/shared/hooks/use-async";
@@ -53,10 +53,12 @@ export function MessagesView() {
   const [composeSending, setComposeSending] = useState(false);
   const [composeError, setComposeError] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
+  const markingSeenRef = useRef<string | null>(null);
+  const pollingRef = useRef(false);
 
-  const { data, loading, error, refetch } = useAsync<MessagesData>(async () => {
+  const { data, setData, loading, error, refetch } = useAsync<MessagesData>(async () => {
     if (!user) return { messages: [], users: [] };
-    const [allMessages, users] = await Promise.all([listChats(), listUsers()]);
+    const [allMessages, users] = await Promise.all([listChats({ user_id: user.id }), listUsers()]);
     return {
       messages: allMessages.filter(
         (message) => message.from_id === user.id || message.to_id === user.id,
@@ -70,6 +72,37 @@ export function MessagesView() {
     const withId = Number(params.get("with"));
     if (Number.isFinite(withId) && withId > 0) setSelectedId(withId);
   }, []);
+
+  /**
+   * Background refresh for near-real-time chat. It updates the loaded data in
+   * place so the page does not flash a loading state on every poll.
+   */
+  const loadLatest = useCallback(async () => {
+    if (!user || pollingRef.current) return;
+    pollingRef.current = true;
+    try {
+      const allMessages = await listChats({ user_id: user.id });
+      setData((current) => {
+        if (!current) return current;
+        // Never resurrect an unread badge for a message already read here.
+        const seenIds = new Set(
+          current.messages.filter((message) => message.seen).map((message) => message.id),
+        );
+        return {
+          ...current,
+          messages: allMessages
+            .filter((message) => message.from_id === user.id || message.to_id === user.id)
+            .map((message) =>
+              seenIds.has(message.id) ? { ...message, seen: true } : message,
+            ),
+        };
+      });
+    } catch {
+      // Keep the last good conversation list when a background refresh fails.
+    } finally {
+      pollingRef.current = false;
+    }
+  }, [user, setData]);
 
   const conversations = useMemo<Conversation[]>(() => {
     if (!user || !data) return [];
@@ -133,23 +166,56 @@ export function MessagesView() {
   }, [conversations, selectedId]);
 
   useEffect(() => {
-    if (!user || !selectedId) return;
-    const unread = data?.messages.some(
-      (message) => message.from_id === selectedId && message.to_id === user.id && !message.seen,
+    if (!user || !selectedId || !data) return;
+    const unreadIds = data.messages
+      .filter(
+        (message) =>
+          message.from_id === selectedId && message.to_id === user.id && !message.seen,
+      )
+      .map((message) => message.id);
+    if (unreadIds.length === 0) return;
+
+    // Clear the badge immediately instead of waiting for the next fetch.
+    setData((current) =>
+      current
+        ? {
+            ...current,
+            messages: current.messages.map((message) =>
+              unreadIds.includes(message.id) ? { ...message, seen: true } : message,
+            ),
+          }
+        : current,
     );
-    if (!unread) return;
-    void markChatsSeen(selectedId, user.id).then(() => refetch());
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedId, user?.id]);
+
+    const key = `${selectedId}:${user.id}:${unreadIds.join(",")}`;
+    if (markingSeenRef.current === key) return;
+    markingSeenRef.current = key;
+    void markChatsSeen(selectedId, user.id)
+      .then(() => refetch())
+      .catch(() => refetch())
+      .finally(() => {
+        if (markingSeenRef.current === key) markingSeenRef.current = null;
+      });
+  }, [data, selectedId, user, setData, refetch]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [active?.messages.length, selectedId]);
 
   useEffect(() => {
-    const interval = window.setInterval(() => refetch(), 20000);
-    return () => window.clearInterval(interval);
-  }, [refetch]);
+    if (!user) return;
+    const refreshIfVisible = () => {
+      if (document.visibilityState === "visible") void loadLatest();
+    };
+    const interval = window.setInterval(refreshIfVisible, 4000);
+    document.addEventListener("visibilitychange", refreshIfVisible);
+    window.addEventListener("focus", refreshIfVisible);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", refreshIfVisible);
+      window.removeEventListener("focus", refreshIfVisible);
+    };
+  }, [user, loadLatest]);
 
   async function handleSend() {
     if (!user || !selectedId || !draft.trim()) return;
@@ -210,9 +276,12 @@ export function MessagesView() {
       <PageHeader
         eyebrow="Counterparty chat"
         title="Messages"
-        description="Coordinate delivery, inspections, and payment details with buyers and farmers."
+        description="Coordinate delivery, inspections, and payment details with buyers and managers. New messages load automatically while this page is open."
         actions={
           <>
+            <Badge tone="emerald" dot>
+              Live
+            </Badge>
             <Button variant="outline" size="sm" onClick={refetch}>
               <RefreshCw size={14} /> Refresh
             </Button>
@@ -248,7 +317,7 @@ export function MessagesView() {
                 <EmptyState
                   icon={<MessageCircle size={22} />}
                   title="No conversations yet"
-                  description="Start a message with a buyer or farmer."
+                  description="Start a message with a buyer or manager."
                   action={
                     <Button size="sm" onClick={() => setComposeOpen(true)}>
                       <Plus size={14} /> New message
@@ -385,7 +454,7 @@ export function MessagesView() {
               <EmptyState
                 icon={<MessageCircle size={22} />}
                 title="Select a conversation"
-                description="Pick a buyer or farmer from the list, or start a new message."
+                description="Pick a buyer or manager from the list, or start a new message."
                 action={
                   <Button size="sm" onClick={() => setComposeOpen(true)}>
                     <Plus size={14} /> New message

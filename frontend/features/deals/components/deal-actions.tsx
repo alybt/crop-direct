@@ -10,12 +10,16 @@ import {
 } from "@/shared/api/resources";
 import { getErrorMessage } from "@/shared/api/client";
 import {
+  breakEvenPrice,
   dealAgreedPrice,
   dealGrossValue,
   dealOutstanding,
+  dealPuhunan,
   dealQuantity,
   dealTotalPaid,
+  dealTransport,
   suggestedDownpayment,
+  trueNetProfit,
 } from "@/shared/lib/finance";
 import { num, peso, todayInput } from "@/shared/lib/format";
 import { PAYMENT_CHANNELS, PAYMENT_TYPES } from "@/shared/constants";
@@ -31,6 +35,11 @@ interface ActionModalProps {
   open: boolean;
   onClose: () => void;
   onSaved: () => void;
+}
+
+interface DiscountModalProps extends ActionModalProps {
+  /** Break-even and profit details are manager-only information. */
+  showFloor?: boolean;
 }
 
 export function PaymentModal({ deal, open, onClose, onSaved }: ActionModalProps) {
@@ -167,7 +176,7 @@ export function PaymentModal({ deal, open, onClose, onSaved }: ActionModalProps)
 
         {type === "Downpayment" ? (
           <Alert tone="info" title={`Suggested downpayment: ${peso(suggestedDownpayment(deal))}`}>
-            A recorded downpayment locks the deal so the farmer can prepare the harvest for transit.
+            A recorded downpayment locks the deal so the manager can prepare the harvest for transit.
           </Alert>
         ) : null}
       </div>
@@ -214,15 +223,15 @@ export function InspectionModal({ deal, open, onClose, onSaved }: ActionModalPro
     <Modal
       open={open}
       onClose={onClose}
-      title="Record delivery inspection"
-      description="Confirm the mangoes arrived in the agreed grade and condition."
+      title="Confirm goods have been checked"
+      description="Confirm the mangoes arrived at the center in the agreed grade and condition."
       footer={
         <>
           <Button variant="outline" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
           <Button onClick={handleSave} loading={saving}>
-            <CheckCircle size={15} /> Save inspection
+            <CheckCircle size={15} /> Confirm goods checked
           </Button>
         </>
       }
@@ -249,8 +258,8 @@ export function InspectionModal({ deal, open, onClose, onSaved }: ActionModalPro
           </Field>
           <Field label="Inspection result">
             <Select value={passed} onChange={(event) => setPassed(event.target.value)}>
-              <option value="passed">Passed · accept delivery</option>
-              <option value="failed">Failed · cancel deal</option>
+              <option value="passed">Passed · accept goods</option>
+              <option value="failed">Failed · reject goods</option>
             </Select>
           </Field>
         </div>
@@ -264,8 +273,19 @@ export function InspectionModal({ deal, open, onClose, onSaved }: ActionModalPro
   );
 }
 
-export function DiscountModal({ deal, open, onClose, onSaved }: ActionModalProps) {
+function statusAfterPriceChange(deal: Deal): string | undefined {
+  const current = deal.status ?? undefined;
+  if (!["discount_pending", "discount_approved", "discount_rejected"].includes(current ?? "")) {
+    return current;
+  }
+  return (deal.deal_inspections ?? []).some((inspection) => inspection.accepted)
+    ? "inspected"
+    : "locked";
+}
+
+export function DiscountModal({ deal, open, onClose, onSaved, showFloor = false }: DiscountModalProps) {
   const original = dealAgreedPrice(deal);
+  const quantity = dealQuantity(deal);
   const [revised, setRevised] = useState("");
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
@@ -279,7 +299,14 @@ export function DiscountModal({ deal, open, onClose, onSaved }: ActionModalProps
   }, [open, original]);
 
   const revisedValue = num(revised);
-  const impact = Math.max(0, (original - revisedValue) * dealQuantity(deal));
+  const impact = Math.max(0, (original - revisedValue) * quantity);
+  const listedPrice = num(deal.offer?.listing?.asking_price_per_kg);
+  const allocatedCost = dealPuhunan(deal);
+  const transportCost = dealTransport(deal);
+  const breakEven = breakEvenPrice(allocatedCost + transportCost, quantity);
+  const netAtRevised =
+    revisedValue > 0 ? trueNetProfit(revisedValue * quantity, allocatedCost, transportCost) : 0;
+  const belowBreakEven = breakEven > 0 && revisedValue > 0 && revisedValue < breakEven;
 
   async function handleSave() {
     if (revisedValue <= 0) {
@@ -304,7 +331,11 @@ export function DiscountModal({ deal, open, onClose, onSaved }: ActionModalProps
         revised_price: revisedValue,
         reason: reason.trim(),
       });
-      await updateDeal(deal.id, { status: "discount_pending" });
+      await updateDeal(deal.id, {
+        agreed_price_per_kg: revisedValue,
+        agree_price_per_kg: revisedValue,
+        status: statusAfterPriceChange(deal),
+      });
       onSaved();
       onClose();
     } catch (reasonValue: unknown) {
@@ -318,31 +349,92 @@ export function DiscountModal({ deal, open, onClose, onSaved }: ActionModalProps
     <Modal
       open={open}
       onClose={onClose}
-      title="Request a seller discount"
-      description="Admin approval is required before the revised price is applied to the deal."
+      title="Change the deal price"
+      description="Buyers and managers can agree a new price after checking the goods. The new price applies immediately and is saved in the deal history."
       footer={
         <>
           <Button variant="outline" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
           <Button onClick={handleSave} loading={saving}>
-            <Percent size={15} /> Send for approval
+            <Percent size={15} /> Apply new price
           </Button>
         </>
       }
     >
       <div className="space-y-4">
         {error ? <Alert tone="error">{error}</Alert> : null}
-        <div className="rounded-xl bg-stone-50 p-3 text-sm">
-          <div className="flex justify-between">
-            <span className="text-stone-500">Current price</span>
-            <span className="font-semibold text-stone-900">{peso(original)}/kg</span>
+        <div className="grid grid-cols-3 gap-2 rounded-xl border border-stone-200 bg-stone-50 p-3 text-center">
+          <div>
+            <p className="text-[10px] uppercase tracking-wide text-stone-400">Listed price</p>
+            <p className="mt-0.5 text-sm font-semibold text-stone-900">
+              {listedPrice > 0 ? `${peso(listedPrice)}/kg` : "—"}
+            </p>
+            <p className="text-[11px] text-stone-500">
+              {listedPrice > 0 ? `${peso(listedPrice * quantity)} lot` : "Not set"}
+            </p>
           </div>
-          <div className="mt-1 flex justify-between">
-            <span className="text-stone-500">Quantity</span>
-            <span className="font-semibold text-stone-900">{dealQuantity(deal)} kg</span>
+          <div>
+            <p className="text-[10px] uppercase tracking-wide text-stone-400">Current deal price</p>
+            <p className="mt-0.5 text-sm font-semibold text-stone-900">{peso(original)}/kg</p>
+            <p className="text-[11px] text-stone-500">
+              {quantity} kg · {peso(original * quantity)}
+            </p>
+          </div>
+          <div>
+            <p className="text-[10px] uppercase tracking-wide text-stone-400">Discount price</p>
+            <p className="mt-0.5 text-sm font-semibold text-violet-700">
+              {revisedValue > 0 ? `${peso(revisedValue)}/kg` : "—"}
+            </p>
+            <p className="text-[11px] text-stone-500">
+              {quantity} kg · {peso(revisedValue * quantity)}
+            </p>
           </div>
         </div>
+        {showFloor ? (
+          <>
+            <div className="rounded-xl border border-stone-200 bg-white p-3">
+              <div className="flex items-center justify-between gap-2 text-sm">
+                <span className="text-stone-500">Break-even (bottom) price</span>
+                <span className="font-semibold text-stone-900">
+                  {breakEven > 0 ? `${peso(breakEven)}/kg` : "—"}
+                </span>
+              </div>
+              <p className="mt-1 text-[11px] text-stone-400">
+                Allocated puhunan + transport ÷ {quantity} kg
+              </p>
+              {revisedValue > 0 && breakEven > 0 ? (
+                <div
+                  className={`mt-2 flex items-center justify-between gap-2 border-t border-stone-100 pt-2 text-sm ${
+                    belowBreakEven ? "text-red-600" : "text-emerald-700"
+                  }`}
+                >
+                  <span className="font-medium">
+                    {belowBreakEven
+                      ? "Below break-even by"
+                      : "Estimated profit at discount price"}
+                  </span>
+                  <span className="font-semibold">
+                    {belowBreakEven
+                      ? `${peso(breakEven - revisedValue)}/kg · ${peso(Math.abs(netAtRevised))} loss`
+                      : peso(netAtRevised)}
+                  </span>
+                </div>
+              ) : breakEven <= 0 ? (
+                <p className="mt-2 border-t border-stone-100 pt-2 text-[11px] text-stone-400">
+                  Add cycle expenses and harvested yield to compute the bottom price.
+                </p>
+              ) : null}
+            </div>
+            {belowBreakEven ? (
+              <Alert tone="error" title="This discount is below the bottom price">
+                At {peso(revisedValue)}/kg this lot would lose about {peso(Math.abs(netAtRevised))}{" "}
+                against puhunan and transport. Raise the revised price or confirm the manager can
+                absorb the loss.
+              </Alert>
+            ) : null}
+          </>
+        ) : null}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Revised price (₱/kg)" required>
             <Input
@@ -351,21 +443,26 @@ export function DiscountModal({ deal, open, onClose, onSaved }: ActionModalProps
               onChange={(event) => setRevised(event.target.value)}
             />
           </Field>
-          <Field label="Total reduction">
+          <Field label="Reduction per kg">
             <div className="rounded-xl bg-white px-3.5 py-2.5 text-sm font-semibold text-red-600 ring-1 ring-inset ring-stone-200">
-              {peso(impact)}
+              {peso(Math.max(0, original - revisedValue))}/kg
             </div>
           </Field>
         </div>
-        <Field label="Reason for discount" required>
+        <div className="flex items-center justify-between rounded-xl bg-white px-3.5 py-2.5 text-sm ring-1 ring-inset ring-stone-200">
+          <span className="text-stone-500">Total reduction for this lot</span>
+          <span className="font-semibold text-red-600">{peso(impact)}</span>
+        </div>
+        <Field label="Reason for price change" required>
           <Textarea
             value={reason}
             onChange={(event) => setReason(event.target.value)}
-            placeholder="e.g. Minor skin marks found during sorting, agreed with buyer before delivery."
+            placeholder="e.g. Minor skin marks found while checking the goods, agreed with the other party."
           />
         </Field>
-        <Alert tone="warning" title="Admin verification required">
-          The deal is marked “discount pending” until an administrator approves or rejects it.
+        <Alert tone="info" title="Applies immediately">
+          No admin approval is required. The new price is applied to this deal and shown to both
+          sides.
         </Alert>
       </div>
     </Modal>
