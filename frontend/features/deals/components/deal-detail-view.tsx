@@ -1,14 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { useToast } from "@/shared/providers/toast-provider";
 import { useAsync } from "@/shared/hooks/use-async";
-import { updateDeal } from "@/shared/api/resources";
+import { confirmPayrexCheckout, updateDeal } from "@/shared/api/resources";
 import { getErrorMessage } from "@/shared/api/client";
 import type { Deal } from "@/shared/types";
 import {
   dealAgreedPrice,
+  dealDownpayment,
   dealGrossValue,
   dealNetProfit,
   dealOutstanding,
@@ -36,6 +37,10 @@ import {
 import {
   DEAL_STATUS_LABELS,
   DEAL_STATUS_TONES,
+  PAYMENT_STATUS_LABELS,
+  PAYMENT_STATUS_TONES,
+  REFUND_STATUS_LABELS,
+  REFUND_STATUS_TONES,
   VERIFICATION_LABELS,
   VERIFICATION_TONES,
 } from "@/shared/constants";
@@ -55,6 +60,7 @@ import {
   Calendar,
   CheckCircle,
   ClipboardCheck,
+  ExternalLink,
   Handshake,
   Lock,
   MapPin,
@@ -65,11 +71,20 @@ import {
   Truck,
   Wallet,
 } from "@/shared/ui/icons";
-import { DEAL_STEPS, dealStatus, latestAdjustment, loadDealDetail, stepIndex } from "@/features/deals/lib";
+import {
+  DEAL_STEPS,
+  dealInspections,
+  dealStatus,
+  latestAdjustment,
+  loadDealDetail,
+  stepIndex,
+} from "@/features/deals/lib";
 import {
   DiscountModal,
   InspectionModal,
   PaymentModal,
+  RefundModal,
+  ResolutionModal,
 } from "@/features/deals/components/deal-actions";
 import { DeliveryVoucher } from "@/features/deals/components/delivery-voucher";
 
@@ -84,7 +99,57 @@ export function DealDetailView({ dealId }: { dealId: number }) {
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [inspectionOpen, setInspectionOpen] = useState(false);
   const [discountOpen, setDiscountOpen] = useState(false);
+  const [resolutionMode, setResolutionMode] = useState<"cancel" | "reject" | null>(null);
+  const [rejectArrivalDate, setRejectArrivalDate] = useState("");
+  const [refundMode, setRefundMode] = useState<"request" | "refund" | null>(null);
+  const [refundViaPayrex, setRefundViaPayrex] = useState(false);
   const [updating, setUpdating] = useState(false);
+  const payrexReturnHandled = useRef(false);
+
+  // PayRex Checkout returns the buyer to this page with the local payment id.
+  // Confirm it here so the ledger updates even if the webhook arrives later.
+  useEffect(() => {
+    if (payrexReturnHandled.current || typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const payrexStatus = params.get("payrex");
+    if (!payrexStatus) return;
+    payrexReturnHandled.current = true;
+
+    const clearParams = () => {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("payrex");
+      url.searchParams.delete("payment_id");
+      window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
+    };
+
+    const paymentId = Number(params.get("payment_id"));
+    if (payrexStatus === "success" && paymentId > 0) {
+      confirmPayrexCheckout(paymentId)
+        .then(() => {
+          toast({
+            title: "Payment confirmed",
+            description: "Your PayRex payment is now in the ledger.",
+            variant: "success",
+          });
+          refetch();
+        })
+        .catch((reason: unknown) => {
+          toast({
+            title: "Could not confirm the payment",
+            description: getErrorMessage(reason),
+            variant: "error",
+          });
+        })
+        .finally(clearParams);
+    } else {
+      toast({
+        title: "Checkout cancelled",
+        description: "No payment was made. You can try again anytime.",
+        variant: "info",
+      });
+      clearParams();
+    }
+  }, [refetch, toast]);
 
   if (loading && !deal) {
     return <PageLoading label="Loading deal…" />;
@@ -163,6 +228,17 @@ export function DealDetailView({ dealId }: { dealId: number }) {
         "discount_rejected",
       ].includes(status));
   const canCancel = (isSeller || isAdmin) && !["completed", "cancelled"].includes(status);
+  const refund = deal.refund ?? null;
+  const downpayment = dealDownpayment(deal);
+  const hasPayrexPayment = (deal.payments ?? []).some(
+    (payment) => payment.payment_status === "succeeded" && payment.payrex_payment_id,
+  );
+  const hasPendingPayrexPayment = (deal.payments ?? []).some(
+    (payment) => payment.payment_status === "pending",
+  );
+  const canRequestRefund = (isBuyer || isAdmin) && status === "cancelled" && !refund;
+  const canRecordRefund =
+    (isSeller || isAdmin) && status === "cancelled" && refund?.status !== "refunded";
   const currentDeal = deal;
 
   async function changeStatus(next: string, message: string) {
@@ -178,9 +254,9 @@ export function DealDetailView({ dealId }: { dealId: number }) {
     }
   }
 
-  function cancelDeal() {
-    if (!window.confirm("Cancel this deal? This cannot be undone from the app.")) return;
-    void changeStatus("cancelled", "Deal cancelled");
+  function openResolution(mode: "cancel" | "reject", arrivalDate = "") {
+    setRejectArrivalDate(arrivalDate);
+    setResolutionMode(mode);
   }
 
   return (
@@ -274,12 +350,23 @@ export function DealDetailView({ dealId }: { dealId: number }) {
 
               {status === "cancelled" ? (
                 <Alert tone="error" title="Deal cancelled">
-                  No further workflow actions are available. Contact the counterparty to start a new
-                  offer if needed.
+                  The deal workflow is closed. The buyer can request a downpayment refund and the
+                  manager can record it below.
                 </Alert>
               ) : (
                 <DealStepper status={status} />
               )}
+
+              {status === "cancelled" && deal.cancellation_reason ? (
+                <div className="rounded-xl border border-red-200 bg-red-50 p-3.5">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-red-700">
+                    Reason for cancellation
+                  </p>
+                  <p className="mt-1 text-sm leading-6 text-red-900">
+                    {deal.cancellation_reason}
+                  </p>
+                </div>
+              ) : null}
 
               <Progress
                 value={gross > 0 ? (paid / gross) * 100 : 0}
@@ -370,7 +457,8 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                   <div>
                     <CardTitle>Payment ledger</CardTitle>
                     <p className="mt-1 text-sm text-stone-500">
-                      Recorded against deal #{deal.id}. No money moves through CropDirect.
+                      Deal #{deal.id}. PayRex payments are processed securely; other channels are
+                      logged for reference only.
                     </p>
                   </div>
                   {canPay ? (
@@ -380,6 +468,12 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                   ) : null}
                 </CardHeader>
                 <CardContent className="px-0 pb-0 pt-3">
+                  {hasPendingPayrexPayment ? (
+                    <p className="mx-5 mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs leading-5 text-amber-800 sm:mx-6">
+                      A PayRex checkout is still pending. The ledger will update automatically when
+                      the payment completes.
+                    </p>
+                  ) : null}
                   {gross > 0 && paid > gross ? (
                     <p className="mx-5 mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs leading-5 text-amber-800 sm:mx-6">
                       Recorded payments exceed the deal value. The payments table shares one
@@ -401,6 +495,7 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                           <TH>Date</TH>
                           <TH>Type</TH>
                           <TH>Channel</TH>
+                          <TH>Status</TH>
                           <TH className="text-right">Amount</TH>
                         </TR>
                       </THead>
@@ -412,6 +507,17 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                               <Badge tone="blue">{payment.payment_type ?? "Payment"}</Badge>
                             </TD>
                             <TD>{payment.paid_in ?? "—"}</TD>
+                            <TD>
+                              <Badge
+                                tone={
+                                  PAYMENT_STATUS_TONES[payment.payment_status ?? "recorded"] ?? "stone"
+                                }
+                                dot
+                              >
+                                {PAYMENT_STATUS_LABELS[payment.payment_status ?? "recorded"] ??
+                                  titleCase(payment.payment_status ?? "")}
+                              </Badge>
+                            </TD>
                             <TD className="text-right font-semibold">{peso(payment.amount)}</TD>
                           </TR>
                         ))}
@@ -420,6 +526,104 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                   )}
                 </CardContent>
               </Card>
+
+              {status === "cancelled" ? (
+                <Card>
+                  <CardHeader>
+                    <div>
+                      <CardTitle>Downpayment refund</CardTitle>
+                      <p className="mt-1 text-sm text-stone-500">
+                        Refunds are tracked separately, so the payment ledger stays accurate.
+                      </p>
+                    </div>
+                    <Badge
+                      tone={
+                        refund ? (REFUND_STATUS_TONES[refund.status ?? ""] ?? "stone") : "stone"
+                      }
+                      dot
+                    >
+                      {refund
+                        ? (REFUND_STATUS_LABELS[refund.status ?? ""] ?? titleCase(refund.status ?? ""))
+                        : "Not requested"}
+                    </Badge>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    <div className="flex items-center justify-between rounded-xl bg-stone-50 p-3 text-sm">
+                      <span className="text-stone-500">Recorded downpayment</span>
+                      <span className="font-semibold text-stone-900">{peso(downpayment)}</span>
+                    </div>
+
+                    {refund ? (
+                      <div className="space-y-2 rounded-xl border border-stone-200 p-3 text-sm">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-stone-500">Refund amount</span>
+                          <span className="font-semibold text-stone-900">{peso(refund.amount)}</span>
+                        </div>
+                        {refund.reason ? (
+                          <p className="border-t border-stone-100 pt-2 text-xs leading-5 text-stone-600">
+                            <span className="font-semibold text-stone-700">Buyer reason: </span>
+                            {refund.reason}
+                          </p>
+                        ) : null}
+                        {refund.requested_at ? (
+                          <p className="text-xs text-stone-500">
+                            Requested {dateTimeLabel(refund.requested_at)}
+                          </p>
+                        ) : null}
+                        {refund.refunded_at ? (
+                          <p className="text-xs font-medium text-emerald-700">
+                            Refunded {dateTimeLabel(refund.refunded_at)}
+                          </p>
+                        ) : null}
+                        {refund.payrex_refund_id ? (
+                          <p className="text-xs text-violet-700">
+                            PayRex refund · {titleCase(refund.payrex_status ?? "pending")}
+                          </p>
+                        ) : null}
+                        {refund.refund_note ? (
+                          <p className="border-t border-stone-100 pt-2 text-xs leading-5 text-stone-600">
+                            {refund.refund_note}
+                          </p>
+                        ) : null}
+                      </div>
+                    ) : (
+                      <p className="text-sm text-stone-500">No refund requested yet.</p>
+                    )}
+
+                    <div className="flex flex-wrap gap-2">
+                      {canRequestRefund ? (
+                        <Button size="sm" onClick={() => setRefundMode("request")}>
+                          <Wallet size={14} /> Request refund
+                        </Button>
+                      ) : null}
+                      {canRecordRefund && hasPayrexPayment ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            setRefundViaPayrex(true);
+                            setRefundMode("refund");
+                          }}
+                        >
+                          <ExternalLink size={14} /> Refund via PayRex
+                        </Button>
+                      ) : null}
+                      {canRecordRefund ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            setRefundViaPayrex(false);
+                            setRefundMode("refund");
+                          }}
+                        >
+                          <Wallet size={14} /> Record refund
+                        </Button>
+                      ) : null}
+                    </div>
+                  </CardContent>
+                </Card>
+              ) : null}
 
               <Card>
                 <CardHeader>
@@ -436,15 +640,15 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                   ) : null}
                 </CardHeader>
                 <CardContent className="space-y-3">
-                  {(deal.deal_inspections ?? []).length === 0 ? (
+                  {dealInspections(deal).length === 0 ? (
                     <p className="text-sm text-stone-500">No inspection recorded yet.</p>
                   ) : (
-                    (deal.deal_inspections ?? []).map((inspection) => (
+                    dealInspections(deal).map((inspection) => (
                       <div
                         key={inspection.id}
                         className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-stone-50 p-3"
                       >
-                        <div>
+                        <div className="min-w-0 flex-1">
                           <p className="text-sm font-semibold text-stone-900">
                             Arrived {dateLabel(inspection.arrival_date)}
                           </p>
@@ -452,6 +656,11 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                             {titleCase(inspection.inspection_status)} ·{" "}
                             {inspection.accepted ? "accepted by buyer" : "not accepted"}
                           </p>
+                          {inspection.reason ? (
+                            <p className="mt-1.5 border-t border-stone-200 pt-1.5 text-xs leading-5 text-stone-600">
+                              {inspection.reason}
+                            </p>
+                          ) : null}
                         </div>
                         <Badge tone={inspection.accepted ? "emerald" : "red"} dot>
                           {inspection.accepted ? "Passed" : "Failed"}
@@ -586,14 +795,16 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                   ) : null}
                   {!canPay && !canConfirmArrival && !canStartChecking && !canMarkTransit && !canInspect && !canDiscuss && !canRequestDiscount ? (
                     <p className="rounded-xl bg-stone-50 p-3 text-sm text-stone-500">
-                      No workflow action is required from you right now.
+                      {status === "cancelled"
+                        ? "Deal workflow is closed. Refund actions are in the refund card."
+                        : "No workflow action is required from you right now."}
                     </p>
                   ) : null}
                   {canCancel ? (
                     <Button
                       className="w-full text-red-600 hover:bg-red-50"
                       variant="ghost"
-                      onClick={cancelDeal}
+                      onClick={() => openResolution("cancel")}
                       disabled={updating}
                     >
                       <AlertTriangle size={15} /> Cancel deal
@@ -644,13 +855,7 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                   <DetailRow
                     icon={<Lock size={14} />}
                     label="Downpayment"
-                    value={peso(
-                      (deal.payments ?? [])
-                        .filter((payment) =>
-                          (payment.payment_type ?? "").toLowerCase().includes("down"),
-                        )
-                        .reduce((total, payment) => total + num(payment.amount), 0),
-                    )}
+                    value={peso(downpayment)}
                   />
                   <DetailRow
                     icon={<ShieldCheck size={14} />}
@@ -685,6 +890,7 @@ export function DealDetailView({ dealId }: { dealId: number }) {
             deal={deal}
             open={inspectionOpen}
             onClose={() => setInspectionOpen(false)}
+            onReject={(arrivalDate) => openResolution("reject", arrivalDate)}
             onSaved={() => {
               toast({ title: "Inspection recorded", variant: "success" });
               refetch();
@@ -702,6 +908,39 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                 variant: "success",
               });
               refetch();
+            }}
+          />
+          <ResolutionModal
+            deal={deal}
+            open={resolutionMode !== null}
+            mode={resolutionMode ?? "cancel"}
+            arrivalDate={rejectArrivalDate}
+            showFloor={isSeller || isAdmin}
+            onClose={() => setResolutionMode(null)}
+            onSaved={() => {
+              toast({
+                title: resolutionMode === "reject" ? "Decision recorded" : "Deal updated",
+                variant: "success",
+              });
+              refetch();
+              setResolutionMode(null);
+            }}
+          />
+          <RefundModal
+            deal={deal}
+            open={refundMode !== null}
+            mode={refundMode ?? "request"}
+            refund={refund}
+            suggestedAmount={downpayment}
+            defaultViaPayrex={refundViaPayrex}
+            onClose={() => setRefundMode(null)}
+            onSaved={() => {
+              toast({
+                title: refundMode === "request" ? "Refund requested" : "Refund recorded",
+                variant: "success",
+              });
+              refetch();
+              setRefundMode(null);
             }}
           />
         </>

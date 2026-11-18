@@ -27,6 +27,34 @@ export const EXPENSE_CATEGORIES = [
   "Other Production Cost",
 ] as const;
 
+/** Timeline stages adapted from the Mango Group Sibugay reference. */
+export const CYCLE_STAGES = [
+  { value: "planning", label: "Planning", detail: "Budget check, approval, water availability" },
+  { value: "flowering", label: "Flowering", detail: "Day 0–3 · inducer and daily monitoring" },
+  { value: "fruit_development", label: "Fruit development", detail: "Day 3–42/45 · weekly spraying" },
+  { value: "bagging", label: "Bagging", detail: "Day 45 · fruits bagged" },
+  { value: "maintenance", label: "Maintenance", detail: "Day 45 to harvest · weekly monitoring" },
+  { value: "harvest", label: "Harvest", detail: "~Day 105 · 4-day harvest, sorting, hauling" },
+] as const;
+
+export const EXPENSE_STAGES = [
+  { value: "planning", label: "Planning" },
+  { value: "flowering", label: "Flowering stage" },
+  { value: "fruit_development", label: "Fruit development" },
+  { value: "pre_bagging", label: "Pre-bagging" },
+  { value: "bagging", label: "Bagging stage" },
+  { value: "maintenance", label: "Maintenance" },
+  { value: "harvest", label: "Harvest" },
+  { value: "whole_cycle", label: "Whole cycle" },
+] as const;
+
+export function stageLabel(value?: string | null): string {
+  return (
+    [...EXPENSE_STAGES, ...CYCLE_STAGES].find((stage) => stage.value === value)?.label ??
+    (value ? value.replace(/_/g, " ") : "Unstaged")
+  );
+}
+
 export const GRADES = [
   { value: "Good", label: "Good · Grade 1", description: "Premium, export-quality fruit" },
   { value: "LO", label: "LO · Grade 2", description: "Local commercial grade" },
@@ -45,12 +73,46 @@ export const PAYMENT_TYPES = ["Downpayment", "Partial Payment", "Final Payment"]
 
 export const PAYMENT_CHANNELS = ["Cash", "Bank Transfer", "GCash", "Maya", "Other E-Wallet"] as const;
 
+/** Null/recorded payments are manual. PayRex uses the remaining statuses. */
+export const PAYMENT_STATUS_LABELS: Record<string, string> = {
+  recorded: "Recorded",
+  pending: "Awaiting payment",
+  succeeded: "Paid via PayRex",
+  expired: "Checkout expired",
+  failed: "Payment failed",
+};
+
+export const PAYMENT_STATUS_TONES: Record<
+  string,
+  "emerald" | "amber" | "stone" | "red" | "blue" | "violet"
+> = {
+  recorded: "stone",
+  pending: "amber",
+  succeeded: "emerald",
+  expired: "stone",
+  failed: "red",
+};
+
+export const REFUND_STATUS_LABELS: Record<string, string> = {
+  requested: "Refund requested",
+  refunded: "Refunded",
+};
+
+export const REFUND_STATUS_TONES: Record<
+  string,
+  "emerald" | "amber" | "stone" | "red" | "blue" | "violet"
+> = {
+  requested: "amber",
+  refunded: "emerald",
+};
+
 export const OFFER_STATUS_LABELS: Record<string, string> = {
   pending: "Pending",
   accepted: "Accepted",
   rejected: "Rejected",
   withdrawn: "Withdrawn",
   expired: "Expired",
+  cancelled: "Cancelled",
 };
 
 export const DEAL_STATUS_LABELS: Record<string, string> = {
@@ -125,6 +187,7 @@ export const OFFER_STATUS_TONES: Record<
   rejected: "red",
   withdrawn: "stone",
   expired: "stone",
+  cancelled: "stone",
 };
 
 export const VERIFICATION_TONES: Record<

@@ -9,9 +9,74 @@ use Illuminate\Http\Request;
 
 class CycleController extends Controller
 {
+    private const RELATIONS = ['crop', 'farmer', 'calculator'];
+
+    private const DETAIL_RELATIONS = [
+        'crop',
+        'farmer',
+        'calculator',
+        'expenses.worker',
+        'expenses.items.worker',
+        'results',
+        'stocks.listings',
+        'stocks.localBuys',
+        'metrics',
+        'profitShares',
+    ];
+
+    private function rules(bool $creating): array
+    {
+        return [
+            'crop_id' => $creating ? 'required|exists:crops,id' : 'sometimes|required|exists:crops,id',
+            'farmer_id' => $creating ? 'required|exists:users,id' : 'sometimes|required|exists:users,id',
+            'tree_count' => 'nullable|integer|min:1',
+            'total_puhunan' => 'nullable|numeric|min:0',
+            'status' => 'nullable|string|max:50',
+            'target_profit' => 'nullable|numeric|min:0',
+            'length_days' => 'nullable|integer|min:0',
+            'starting_date' => 'nullable|date',
+            'end_date' => 'nullable|date|after_or_equal:starting_date',
+            'stage' => 'nullable|string|max:50',
+            'date_from' => 'nullable|date',
+            'date_to' => 'nullable|date|after_or_equal:date_from',
+        ];
+    }
+
+    /**
+     * Keep the new planning fields and the older date_from/date_to pair
+     * consistent so either shape can be used by API clients.
+     */
+    private function normalize(array $data): array
+    {
+        $start = $data['starting_date'] ?? ($data['date_from'] ?? null);
+        $end = $data['end_date'] ?? ($data['date_to'] ?? null);
+
+        if ($start && empty($data['starting_date'])) {
+            $data['starting_date'] = $start;
+        }
+        if ($end && empty($data['end_date'])) {
+            $data['end_date'] = $end;
+        }
+        if ($start && empty($data['date_from'])) {
+            $data['date_from'] = $start;
+        }
+        if ($end && empty($data['date_to'])) {
+            $data['date_to'] = $end;
+        }
+        if (! empty($data['starting_date']) && ! empty($data['end_date']) && empty($data['length_days'])) {
+            $data['length_days'] = (int) now()->parse($data['starting_date'])
+                ->diffInDays(now()->parse($data['end_date']));
+        }
+        if (empty($data['stage'])) {
+            $data['stage'] = 'planning';
+        }
+
+        return $data;
+    }
+
     public function index(Request $request): JsonResponse
     {
-        $query = Cycle::with(['crop', 'farmer', 'calculator']);
+        $query = Cycle::with(self::RELATIONS);
 
         if ($request->filled('farmer_id')) {
             $query->where('farmer_id', $request->farmer_id);
@@ -25,6 +90,10 @@ class CycleController extends Controller
             $query->where('status', $request->status);
         }
 
+        if ($request->filled('stage')) {
+            $query->where('stage', $request->stage);
+        }
+
         if ($request->has('per_page')) {
             return response()->json($query->paginate((int) $request->per_page));
         }
@@ -34,53 +103,30 @@ class CycleController extends Controller
 
     public function store(Request $request): JsonResponse
     {
-        $validated = $request->validate([
-            'crop_id' => 'required|exists:crops,id',
-            'farmer_id' => 'required|exists:users,id',
-            'tree_count' => 'nullable|integer|min:1',
-            'total_puhunan' => 'nullable|numeric|min:0',
-            'status' => 'nullable|string|max:50',
-            'target_profit' => 'nullable|numeric|min:0',
-            'date_from' => 'nullable|date',
-            'date_to' => 'nullable|date|after_or_equal:date_from',
-        ]);
-
+        $validated = $this->normalize($request->validate($this->rules(true)));
         $cycle = Cycle::create($validated);
 
-        return response()->json($cycle->load(['crop', 'farmer']), 201);
+        return response()->json($cycle->load(self::RELATIONS), 201);
     }
 
     public function show(Cycle $cycle): JsonResponse
     {
-        return response()->json(
-            $cycle->load([
-                'crop',
-                'farmer',
-                'calculator',
-                'expenses.worker',
-                'results',
-                'stocks.listings',
-                'stocks.localBuys'
-            ])
-        );
+        return response()->json($cycle->load(self::DETAIL_RELATIONS));
     }
 
     public function update(Request $request, Cycle $cycle): JsonResponse
     {
-        $validated = $request->validate([
-            'crop_id' => 'sometimes|required|exists:crops,id',
-            'farmer_id' => 'sometimes|required|exists:users,id',
-            'tree_count' => 'nullable|integer|min:1',
-            'total_puhunan' => 'nullable|numeric|min:0',
-            'status' => 'nullable|string|max:50',
-            'target_profit' => 'nullable|numeric|min:0',
-            'date_from' => 'nullable|date',
-            'date_to' => 'nullable|date|after_or_equal:date_from',
-        ]);
+        $validated = $this->normalize($request->validate($this->rules(false)));
+
+        // Do not overwrite an existing stage with the default when the client
+        // only updates unrelated fields.
+        if (! $request->filled('stage') && ! $request->filled('starting_date') && ! $request->filled('end_date')) {
+            unset($validated['stage']);
+        }
 
         $cycle->update($validated);
 
-        return response()->json($cycle->load(['crop', 'farmer']));
+        return response()->json($cycle->load(self::RELATIONS));
     }
 
     public function destroy(Cycle $cycle): JsonResponse
@@ -98,7 +144,7 @@ class CycleController extends Controller
 
     public function trashed(): JsonResponse
     {
-        return response()->json(Cycle::onlyTrashed()->with(['crop', 'farmer'])->get());
+        return response()->json(Cycle::onlyTrashed()->with(self::RELATIONS)->get());
     }
 
     public function restore(int $id): JsonResponse

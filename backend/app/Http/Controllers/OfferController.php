@@ -11,7 +11,7 @@ class OfferController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $query = Offer::with(['buyer', 'listing.stock.cycle.crop']);
+        $query = Offer::with(['buyer', 'listing.stock.cycle.crop', 'deals:id,offer_id,status']);
 
         if ($request->filled('buyer_id')) {
             $query->where('buyer_id', $request->buyer_id);
@@ -45,14 +45,24 @@ class OfferController extends Controller
             'verification' => 'nullable|string|max:50',
         ]);
 
+        if ($this->hasActiveOffer($validated['buyer_id'], $validated['listing_id'])) {
+            return response()->json([
+                'message' => 'You already have an active offer on this lot. Update or withdraw it before bidding again.',
+            ], 422);
+        }
+
         $offer = Offer::create($validated);
 
-        return response()->json($offer->load(['buyer', 'listing']), 201);
+        return response()->json($offer->load(['buyer', 'listing', 'deals:id,offer_id,status']), 201);
     }
 
     public function show(Offer $offer): JsonResponse
     {
-        return response()->json($offer->load(['buyer', 'listing.stock.cycle.crop', 'deals']));
+        return response()->json($offer->load([
+            'buyer',
+            'listing.stock.cycle.crop',
+            'deals:id,offer_id,status',
+        ]));
     }
 
     public function update(Request $request, Offer $offer): JsonResponse
@@ -70,7 +80,7 @@ class OfferController extends Controller
 
         $offer->update($validated);
 
-        return response()->json($offer->load(['buyer', 'listing']));
+        return response()->json($offer->load(['buyer', 'listing', 'deals:id,offer_id,status']));
     }
 
     public function destroy(Offer $offer): JsonResponse
@@ -84,5 +94,39 @@ class OfferController extends Controller
                 'error' => $e->getMessage()
             ], 409);
         }
+    }
+
+    /**
+     * A buyer may bid again after a rejected, withdrawn, expired or cancelled
+     * offer, or after the deal from an accepted offer was cancelled. Pending
+     * offers and offers with an active deal still block a duplicate bid.
+     */
+    private function hasActiveOffer(int $buyerId, int $listingId): bool
+    {
+        return Offer::where('buyer_id', $buyerId)
+            ->where('listing_id', $listingId)
+            ->with('deals:id,offer_id,status')
+            ->get()
+            ->contains(function (Offer $offer) {
+                $status = strtolower((string) $offer->status);
+
+                if ($status === 'pending') {
+                    return true;
+                }
+
+                if ($status !== 'accepted') {
+                    return false;
+                }
+
+                $deals = $offer->deals;
+
+                if ($deals->isEmpty()) {
+                    return true;
+                }
+
+                return $deals->contains(
+                    fn ($deal) => strtolower((string) $deal->status) !== 'cancelled'
+                );
+            });
     }
 }

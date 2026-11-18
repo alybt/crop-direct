@@ -1,5 +1,5 @@
 import { getCycle, getDeal, getListing, listDeals, listListings } from "@/shared/api/resources";
-import type { Cycle, Deal, Listing, User } from "@/shared/types";
+import type { Cycle, Deal, DealInspection, Listing, User } from "@/shared/types";
 import { num } from "@/shared/lib/format";
 import { isTransportAdjustment } from "@/shared/lib/finance";
 
@@ -118,6 +118,10 @@ export function stepIndex(status: string): number {
   if (index >= 0) return index;
   if (status === "cancelled") return -1;
   return 0;
+}
+
+export function dealInspections(deal: Deal): DealInspection[] {
+  return deal.dealInspections ?? deal.deal_inspections ?? [];
 }
 
 export function latestAdjustment(deal: Deal) {

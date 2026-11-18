@@ -7,10 +7,13 @@ use App\Models\Chat;
 use App\Models\Crop;
 use App\Models\Cycle;
 use App\Models\CycleCalculator;
+use App\Models\CycleMetric;
+use App\Models\CycleProfitShare;
 use App\Models\Deal;
 use App\Models\DealInspection;
 use App\Models\Document;
 use App\Models\Expense;
+use App\Models\ExpenseItem;
 use App\Models\Listing;
 use App\Models\LocalBuy;
 use App\Models\Offer;
@@ -100,6 +103,10 @@ class DatabaseSeeder extends Seeder
             'total_puhunan' => 30500.00,
             'status' => 'active',
             'target_profit' => 0.00,
+            'length_days' => 110,
+            'starting_date' => now()->subDays(60)->toDateString(),
+            'end_date' => now()->addDays(50)->toDateString(),
+            'stage' => 'maintenance',
             'date_from' => now()->subDays(60)->toDateString(),
             'date_to' => now()->addDays(50)->toDateString(),
         ]);
@@ -111,6 +118,10 @@ class DatabaseSeeder extends Seeder
             'total_puhunan' => 85000.00,
             'status' => 'harvested',
             'target_profit' => 60000.00,
+            'length_days' => 115,
+            'starting_date' => now()->subDays(120)->toDateString(),
+            'end_date' => now()->subDays(5)->toDateString(),
+            'stage' => 'harvest',
             'date_from' => now()->subDays(120)->toDateString(),
             'date_to' => now()->subDays(5)->toDateString(),
         ]);
@@ -198,6 +209,44 @@ class DatabaseSeeder extends Seeder
             'input_date' => now()->subDays(6),
         ]);
 
+        // 7a. Expense records + line items (reference structure)
+        $stages = [
+            'Flower' => 'flowering',
+            'Fertilizer' => 'planning',
+            'Pest' => 'maintenance',
+            'Fruit Bagging' => 'bagging',
+            'Labor - Harvesting' => 'harvest',
+        ];
+
+        foreach (Expense::orderBy('id')->get() as $expense) {
+            $stage = 'whole_cycle';
+
+            foreach ($stages as $needle => $value) {
+                if (str_contains((string) $expense->category, $needle)) {
+                    $stage = $value;
+                    break;
+                }
+            }
+
+            $expense->update([
+                'supplier_name' => 'Sibugay Local Supplier',
+                'date' => $expense->expense_date,
+                'stage' => $stage,
+                'notes' => 'Recorded from the group interview.',
+            ]);
+
+            ExpenseItem::create([
+                'expense_id' => $expense->id,
+                'worker_id' => $expense->worker_id,
+                'expense_date' => $expense->expense_date,
+                'category' => $expense->category,
+                'description' => $expense->category,
+                'qty' => 1,
+                'unit_price' => $expense->amount,
+                'total_amount' => $expense->amount,
+            ]);
+        }
+
         // 8. Results
         Result::create([
             'cycle_id' => $cycle2->id,
@@ -205,6 +254,41 @@ class DatabaseSeeder extends Seeder
             'total_transport_cost' => 6500.00,
             'final_net_profit' => 53500.00,
         ]);
+
+        // 8a. Derived cycle metrics (reference spreadsheet formulas)
+        CycleMetric::create([
+            'cycle_id' => $cycle2->id,
+            'cost_per_tree' => 708.33,
+            'yield_per_tree_kg' => 41.67,
+            'cost_per_kg' => 17.00,
+            'break_even_price_per_kg' => 17.00,
+            'average_selling_price_per_kg' => 29.00,
+            'net_income' => 53500.00,
+            'net_income_per_tree' => 445.83,
+            'profit_margin_percentage' => 36.90,
+            'created_at' => now(),
+        ]);
+
+        // 8b. Profit-sharing rules (1 share owner : 4 shares spray team + financier)
+        foreach ([$cycle1, $cycle2] as $cycle) {
+            CycleProfitShare::create([
+                'cycle_id' => $cycle->id,
+                'stakeholder_role' => 'Tree owner',
+                'share_count' => 1,
+                'percentage' => 20.00,
+                'description' => 'Owner of the tree. Absorbs the shortfall first if the season fails.',
+                'created_at' => now(),
+            ]);
+
+            CycleProfitShare::create([
+                'cycle_id' => $cycle->id,
+                'stakeholder_role' => 'Spray team + financier (combined)',
+                'share_count' => 4,
+                'percentage' => 80.00,
+                'description' => 'Divided among booked shares. Sprayers on daily wages get no share.',
+                'created_at' => now(),
+            ]);
+        }
 
         // 9. Stocks (Harvested per Grade in this Cycle)
         $stock1 = Stock::create([
@@ -291,10 +375,10 @@ class DatabaseSeeder extends Seeder
         ]);
 
         Payment::create([
-            'deal_id_local_id' => $localBuy1->id,
-            'payment_type' => 'Cash',
+            'deal_id_local_id' => $deal1->id,
+            'payment_type' => 'Partial Payment',
             'amount' => 16800.00,
-            'paid_in' => 'PHP',
+            'paid_in' => 'Cash',
             'paid_at' => now()->subDays(5),
         ]);
 

@@ -15,7 +15,12 @@ import {
 } from "@/shared/api/resources";
 import { getErrorMessage } from "@/shared/api/client";
 import type { Cycle, Expense, Worker } from "@/shared/types";
-import { EXPENSE_CATEGORIES } from "@/shared/constants";
+import {
+  CYCLE_STAGES,
+  EXPENSE_CATEGORIES,
+  EXPENSE_STAGES,
+  stageLabel,
+} from "@/shared/constants";
 import {
   cyclePuhunan,
   cycleYield,
@@ -23,7 +28,7 @@ import {
   puhunanPerKg,
   totalExpenses,
 } from "@/shared/lib/finance";
-import { addDaysInput, dateLabel, kg, peso, todayInput } from "@/shared/lib/format";
+import { addDaysInput, dateLabel, kg, num, peso, todayInput } from "@/shared/lib/format";
 import { cycleStatusLabel, cycleStatusTone } from "@/shared/lib/cycles";
 import { PageHeader } from "@/shared/ui/page-header";
 import { StatCard } from "@/shared/ui/stat-card";
@@ -80,7 +85,7 @@ export function PuhunanView() {
   const expenses = useMemo(
     () =>
       [...(selectedCycle?.expenses ?? [])].sort((a, b) =>
-        (b.expense_date ?? "").localeCompare(a.expense_date ?? ""),
+        (b.date ?? b.expense_date ?? "").localeCompare(a.date ?? a.expense_date ?? ""),
       ),
     [selectedCycle],
   );
@@ -90,6 +95,11 @@ export function PuhunanView() {
   const categories = groupSum(
     expenses,
     (expense) => expense.category ?? "Uncategorized",
+    (expense) => Number(expense.amount) || 0,
+  );
+  const stageTotals = groupSum(
+    expenses,
+    (expense) => stageLabel(expense.stage),
     (expense) => Number(expense.amount) || 0,
   );
   const salaryCommitment = (workers ?? []).reduce(
@@ -235,7 +245,8 @@ export function PuhunanView() {
                     <THead>
                       <TR>
                         <TH>Date</TH>
-                        <TH>Category</TH>
+                        <TH>Stage</TH>
+                        <TH>Category / supplier</TH>
                         <TH>Worker</TH>
                         <TH className="text-right">Amount</TH>
                         <TH />
@@ -244,13 +255,27 @@ export function PuhunanView() {
                     <TBody>
                       {expenses.map((expense) => (
                         <TR key={expense.id}>
-                          <TD className="whitespace-nowrap">{dateLabel(expense.expense_date)}</TD>
+                          <TD className="whitespace-nowrap">
+                            {dateLabel(expense.date ?? expense.expense_date)}
+                          </TD>
+                          <TD>
+                            <Badge tone="stone">{stageLabel(expense.stage)}</Badge>
+                          </TD>
                           <TD>
                             <span className="font-medium text-stone-800">
                               {expense.category ?? "Uncategorized"}
                             </span>
+                            {expense.supplier_name ? (
+                              <span className="mt-0.5 block text-[11px] text-stone-400">
+                                {expense.supplier_name}
+                              </span>
+                            ) : null}
                           </TD>
-                          <TD>{expense.worker?.name ?? "—"}</TD>
+                          <TD>
+                            {expense.worker?.name ??
+                              expense.items?.find((item) => item.worker)?.worker?.name ??
+                              "—"}
+                          </TD>
                           <TD className="text-right font-semibold text-stone-900">
                             {peso(expense.amount)}
                           </TD>
@@ -325,6 +350,97 @@ export function PuhunanView() {
               </Card>
             </div>
           </div>
+
+          <Card>
+            <CardHeader>
+              <div>
+                <CardTitle>Production timeline &amp; expense records</CardTitle>
+                <p className="mt-1 text-sm text-stone-500">
+                  Planning through harvest, with each expense broken into quantity × rate lines.
+                </p>
+              </div>
+              <Badge tone="emerald">{stageLabel(selectedCycle.stage)}</Badge>
+            </CardHeader>
+            <CardContent className="space-y-5">
+              <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
+                {CYCLE_STAGES.map((stage) => {
+                  const total = stageTotals.find((entry) => entry.label === stage.label)?.value ?? 0;
+                  const active = selectedCycle.stage === stage.value;
+
+                  return (
+                    <div
+                      key={stage.value}
+                      className={`rounded-xl border p-3 ${
+                        active
+                          ? "border-brand-300 bg-brand-50"
+                          : "border-stone-200 bg-stone-50"
+                      }`}
+                    >
+                      <p className="text-xs font-semibold text-stone-800">{stage.label}</p>
+                      <p className="mt-1 text-[11px] leading-4 text-stone-500">{stage.detail}</p>
+                      <p className="mt-2 text-xs font-semibold text-brand-700">{peso(total)}</p>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div>
+                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-stone-400">
+                  Expense line items
+                </p>
+                {expenses.length === 0 ? (
+                  <p className="text-sm text-stone-500">
+                    No expense records yet. Add one to see stage-by-stage details.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {expenses.map((expense) => (
+                      <div
+                        key={expense.id}
+                        className="rounded-xl border border-stone-200 p-4"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Badge tone="stone">{stageLabel(expense.stage)}</Badge>
+                            <span className="text-xs font-medium text-stone-600">
+                              {dateLabel(expense.date ?? expense.expense_date)}
+                            </span>
+                            <span className="text-xs text-stone-500">
+                              {expense.supplier_name ?? "No supplier recorded"}
+                            </span>
+                          </div>
+                          <span className="text-sm font-semibold text-stone-900">
+                            {peso(expense.amount)}
+                          </span>
+                        </div>
+                        {expense.notes ? (
+                          <p className="mt-2 text-xs text-stone-500">{expense.notes}</p>
+                        ) : null}
+                        <div className="mt-3 space-y-1.5">
+                          {(expense.items ?? []).map((item) => (
+                            <div
+                              key={item.id}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-stone-50 px-3 py-2 text-xs"
+                            >
+                              <span className="font-medium text-stone-700">
+                                {item.description ?? item.category ?? "Expense line"}
+                              </span>
+                              <span className="text-stone-500">
+                                {num(item.qty)} × {peso(item.unit_price)}
+                              </span>
+                              <span className="font-semibold text-stone-900">
+                                {peso(item.total_amount)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </CardContent>
+          </Card>
 
           <Card>
             <CardHeader>
@@ -427,6 +543,24 @@ function DeleteExpenseButton({
   );
 }
 
+interface ExpenseLine {
+  category: string;
+  description: string;
+  qty: string;
+  unitPrice: string;
+  workerId: string;
+}
+
+function newExpenseLine(): ExpenseLine {
+  return {
+    category: EXPENSE_CATEGORIES[0],
+    description: "",
+    qty: "1",
+    unitPrice: "",
+    workerId: "",
+  };
+}
+
 function ExpenseModal({
   open,
   onClose,
@@ -440,35 +574,68 @@ function ExpenseModal({
   workers: Worker[];
   onSaved: () => void;
 }) {
-  const [category, setCategory] = useState<string>(EXPENSE_CATEGORIES[0]);
-  const [amount, setAmount] = useState("");
+  const [stage, setStage] = useState<string>(EXPENSE_STAGES[0].value);
+  const [supplier, setSupplier] = useState("");
   const [date, setDate] = useState(todayInput());
-  const [workerId, setWorkerId] = useState("");
+  const [notes, setNotes] = useState("");
+  const [lines, setLines] = useState<ExpenseLine[]>([newExpenseLine()]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (open) {
-      setCategory(EXPENSE_CATEGORIES[0]);
-      setAmount("");
+      setStage(EXPENSE_STAGES[0].value);
+      setSupplier("");
       setDate(todayInput());
-      setWorkerId("");
+      setNotes("");
+      setLines([newExpenseLine()]);
       setError(null);
     }
   }, [open]);
 
+  const total = lines.reduce(
+    (sum, line) => sum + (Number(line.qty) || 0) * (Number(line.unitPrice) || 0),
+    0,
+  );
+
+  function updateLine(index: number, patch: Partial<ExpenseLine>) {
+    setLines((current) =>
+      current.map((line, lineIndex) => (lineIndex === index ? { ...line, ...patch } : line)),
+    );
+  }
+
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!cycle) return;
+
+    if (total <= 0) {
+      setError("Add at least one line with a quantity and unit price.");
+      return;
+    }
+
     setSaving(true);
     setError(null);
+
     try {
       await createExpense({
         cycle_id: cycle.id,
-        category,
-        amount: Number(amount),
+        stage,
+        supplier_name: supplier.trim() || null,
+        date: date || null,
+        notes: notes.trim() || null,
         expense_date: date || null,
-        worker_id: workerId ? Number(workerId) : null,
+        category: lines[0]?.category,
+        amount: Number(total.toFixed(2)),
+        worker_id: lines[0]?.workerId ? Number(lines[0].workerId) : null,
+        items: lines.map((line) => ({
+          category: line.category,
+          description: line.description.trim() || null,
+          qty: Number(line.qty) || 0,
+          unit_price: Number(line.unitPrice) || 0,
+          total_amount: Number(((Number(line.qty) || 0) * (Number(line.unitPrice) || 0)).toFixed(2)),
+          worker_id: line.workerId ? Number(line.workerId) : null,
+          expense_date: date || null,
+        })),
       });
       onSaved();
     } catch (reason: unknown) {
@@ -497,26 +664,16 @@ function ExpenseModal({
     >
       <form id="expense-form" onSubmit={handleSubmit} className="space-y-4">
         {error ? <Alert tone="error">{error}</Alert> : null}
-        <Field label="Category" required>
-          <Select value={category} onChange={(event) => setCategory(event.target.value)}>
-            {EXPENSE_CATEGORIES.map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
-          </Select>
-        </Field>
+
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Amount (₱)" required>
-            <Input
-              type="number"
-              min="0"
-              step="0.01"
-              required
-              value={amount}
-              onChange={(event) => setAmount(event.target.value)}
-              placeholder="0.00"
-            />
+          <Field label="Production stage" required>
+            <Select value={stage} onChange={(event) => setStage(event.target.value)}>
+              {EXPENSE_STAGES.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
+            </Select>
           </Field>
           <Field label="Expense date" required>
             <Input
@@ -527,16 +684,116 @@ function ExpenseModal({
             />
           </Field>
         </div>
-        <Field label="Worker" hint="Optional — tag labor costs to a worker.">
-          <Select value={workerId} onChange={(event) => setWorkerId(event.target.value)}>
-            <option value="">No specific worker</option>
-            {workers.map((worker) => (
-              <option key={worker.id} value={worker.id}>
-                {worker.name}
-              </option>
-            ))}
-          </Select>
+
+        <Field label="Supplier / payee" hint="Optional.">
+          <Input
+            value={supplier}
+            onChange={(event) => setSupplier(event.target.value)}
+            placeholder="Sibugay Local Supplier"
+          />
         </Field>
+
+        <div>
+          <div className="mb-2 flex items-center justify-between">
+            <p className="text-xs font-semibold uppercase tracking-wide text-stone-400">Line items</p>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setLines((current) => [...current, newExpenseLine()])}
+            >
+              <Plus size={14} /> Add line
+            </Button>
+          </div>
+
+          <div className="space-y-3">
+            {lines.map((line, index) => (
+              <div key={index} className="space-y-3 rounded-xl border border-stone-200 p-3">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field label="Category">
+                    <Select
+                      value={line.category}
+                      onChange={(event) => updateLine(index, { category: event.target.value })}
+                    >
+                      {EXPENSE_CATEGORIES.map((item) => (
+                        <option key={item} value={item}>
+                          {item}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Field label="Description" hint="Optional.">
+                    <Input
+                      value={line.description}
+                      onChange={(event) => updateLine(index, { description: event.target.value })}
+                      placeholder="Medicine, bagging paper, hauling…"
+                    />
+                  </Field>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <Field label="Qty">
+                    <Input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={line.qty}
+                      onChange={(event) => updateLine(index, { qty: event.target.value })}
+                    />
+                  </Field>
+                  <Field label="Rate (₱)">
+                    <Input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={line.unitPrice}
+                      onChange={(event) => updateLine(index, { unitPrice: event.target.value })}
+                      placeholder="0.00"
+                    />
+                  </Field>
+                  <Field label="Worker">
+                    <Select
+                      value={line.workerId}
+                      onChange={(event) => updateLine(index, { workerId: event.target.value })}
+                    >
+                      <option value="">No worker</option>
+                      {workers.map((worker) => (
+                        <option key={worker.id} value={worker.id}>
+                          {worker.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                </div>
+                {lines.length > 1 ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="text-stone-400 hover:text-red-600"
+                    onClick={() => setLines((current) => current.filter((_, i) => i !== index))}
+                  >
+                    <Trash size={13} /> Remove line
+                  </Button>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <Field label="Notes" hint="Optional context for this record.">
+          <Input
+            value={notes}
+            onChange={(event) => setNotes(event.target.value)}
+            placeholder="e.g. Interview figure, includes travel"
+          />
+        </Field>
+
+        <div className="flex items-center justify-between rounded-xl bg-brand-50 px-4 py-3">
+          <span className="text-xs font-semibold uppercase tracking-wide text-brand-700">
+            Total amount
+          </span>
+          <span className="text-lg font-semibold text-brand-900">{peso(total)}</span>
+        </div>
       </form>
     </Modal>
   );
@@ -637,8 +894,9 @@ function CycleModal({
   const [cropId, setCropId] = useState("");
   const [treeCount, setTreeCount] = useState("");
   const [totalPuhunan, setTotalPuhunan] = useState("");
-  const [dateFrom, setDateFrom] = useState(todayInput());
-  const [dateTo, setDateTo] = useState(addDaysInput(120));
+  const [startingDate, setStartingDate] = useState(todayInput());
+  const [endDate, setEndDate] = useState(addDaysInput(105));
+  const [stage, setStage] = useState<string>(CYCLE_STAGES[0].value);
   const [status, setStatus] = useState("ongoing");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -648,12 +906,18 @@ function CycleModal({
       setCropId(crops[0] ? String(crops[0].id) : "");
       setTreeCount("");
       setTotalPuhunan("");
-      setDateFrom(todayInput());
-      setDateTo(addDaysInput(120));
+      setStartingDate(todayInput());
+      setEndDate(addDaysInput(105));
+      setStage(CYCLE_STAGES[0].value);
       setStatus("ongoing");
       setError(null);
     }
   }, [open, crops]);
+
+  const lengthDays =
+    startingDate && endDate
+      ? Math.max(0, Math.round((new Date(endDate).getTime() - new Date(startingDate).getTime()) / 86_400_000))
+      : null;
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -666,8 +930,12 @@ function CycleModal({
         tree_count: treeCount ? Number(treeCount) : null,
         total_puhunan: totalPuhunan ? Number(totalPuhunan) : null,
         status,
-        date_from: dateFrom || null,
-        date_to: dateTo || null,
+        stage,
+        length_days: lengthDays,
+        starting_date: startingDate || null,
+        end_date: endDate || null,
+        date_from: startingDate || null,
+        date_to: endDate || null,
       });
       onSaved(cycle);
     } catch (reason: unknown) {
@@ -732,23 +1000,32 @@ function CycleModal({
           </Field>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Date from" required>
+          <Field label="Starting date" required>
             <Input
               type="date"
               required
-              value={dateFrom}
-              onChange={(event) => setDateFrom(event.target.value)}
+              value={startingDate}
+              onChange={(event) => setStartingDate(event.target.value)}
             />
           </Field>
-          <Field label="Date to" required>
+          <Field label="End date" required>
             <Input
               type="date"
               required
-              value={dateTo}
-              onChange={(event) => setDateTo(event.target.value)}
+              value={endDate}
+              onChange={(event) => setEndDate(event.target.value)}
             />
           </Field>
         </div>
+        <Field label="Production stage" hint={`Planned cycle length: ${lengthDays ?? 0} days`}>
+          <Select value={stage} onChange={(event) => setStage(event.target.value)}>
+            {CYCLE_STAGES.map((item) => (
+              <option key={item.value} value={item.value}>
+                {item.label} — {item.detail}
+              </option>
+            ))}
+          </Select>
+        </Field>
         <Field label="Status">
           <Select value={status} onChange={(event) => setStatus(event.target.value)}>
             <option value="planning">Planning</option>

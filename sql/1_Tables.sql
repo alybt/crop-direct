@@ -1,16 +1,7 @@
 -- ============================================================
--- CropDirect — Raw reference schema (MySQL / MariaDB dialect)
--- Mirrors backend/database/migrations (updated 2026-11-17).
---
--- Laravel's $table->id() / foreignId() create BIGINT UNSIGNED
--- columns, so primary and foreign keys use that type here.
--- The application itself manages these tables through
--- `php artisan migrate`; this file is for reference only.
+-- CropDirect — Updated Raw Reference Schema (MySQL / MariaDB)
+-- Synchronized with updated ER Diagram, metrics, profit shares, and payments.
 -- ============================================================
-
--- ------------------------------------------------------------
--- Users, authentication and OAuth/Sanctum
--- ------------------------------------------------------------
 
 CREATE TABLE users (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -21,7 +12,7 @@ CREATE TABLE users (
     password VARCHAR(255) NOT NULL,
     role VARCHAR(50) NULL,
     verification VARCHAR(50) NULL,
-    deleted_at TIMESTAMP NULL DEFAULT NULL -- Soft deletes
+    deleted_at TIMESTAMP NULL DEFAULT NULL
 );
 
 CREATE TABLE password_reset_tokens (
@@ -88,9 +79,13 @@ CREATE TABLE cycles (
     total_puhunan DECIMAL(12, 2) NULL DEFAULT NULL,
     status VARCHAR(50) NULL,
     target_profit DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+    length_days INT NULL,
+    starting_date DATE NULL,
+    end_date DATE NULL,
+    stage VARCHAR(50) NULL,
     date_from DATE NULL,
     date_to DATE NULL,
-    deleted_at TIMESTAMP NULL DEFAULT NULL, -- Soft deletes
+    deleted_at TIMESTAMP NULL DEFAULT NULL,
     CONSTRAINT fk_cycles_crop_id FOREIGN KEY (crop_id) REFERENCES crops(id) ON DELETE RESTRICT,
     CONSTRAINT fk_cycles_farmer_id FOREIGN KEY (farmer_id) REFERENCES users(id) ON DELETE RESTRICT
 );
@@ -107,19 +102,31 @@ CREATE TABLE cycle_calculators (
 );
 
 -- ------------------------------------------------------------
--- Expenses and results
+-- Expenses, results and performance metrics
 -- ------------------------------------------------------------
 
 CREATE TABLE expenses (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     cycle_id BIGINT UNSIGNED NOT NULL,
-    category VARCHAR(100) NULL,
+    supplier_name VARCHAR(150) NULL,
+    date DATE NULL,
+    notes TEXT NULL,
+    stage VARCHAR(50) NULL,
+    CONSTRAINT fk_expenses_cycle_id FOREIGN KEY (cycle_id) REFERENCES cycles(id) ON DELETE RESTRICT
+);
+
+CREATE TABLE expense_items (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    expense_id BIGINT UNSIGNED NOT NULL,
     worker_id BIGINT UNSIGNED NULL,
-    amount DECIMAL(10, 2) NOT NULL,
     expense_date DATE NULL,
-    input_date TIMESTAMP NULL DEFAULT NULL,
-    CONSTRAINT fk_expenses_cycle_id FOREIGN KEY (cycle_id) REFERENCES cycles(id) ON DELETE RESTRICT,
-    CONSTRAINT fk_expenses_worker_id FOREIGN KEY (worker_id) REFERENCES workers(id) ON DELETE SET NULL
+    category VARCHAR(100) NULL,
+    description TEXT NULL,
+    qty DECIMAL(10, 2) NOT NULL DEFAULT 1.00,
+    unit_price DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+    total_amount DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+    CONSTRAINT fk_expense_items_expense_id FOREIGN KEY (expense_id) REFERENCES expenses(id) ON DELETE CASCADE,
+    CONSTRAINT fk_expense_items_worker_id FOREIGN KEY (worker_id) REFERENCES workers(id) ON DELETE SET NULL
 );
 
 CREATE TABLE results (
@@ -129,6 +136,33 @@ CREATE TABLE results (
     total_transport_cost DECIMAL(10, 2) NULL DEFAULT NULL,
     final_net_profit DECIMAL(12, 2) NULL DEFAULT NULL,
     CONSTRAINT fk_results_cycle_id FOREIGN KEY (cycle_id) REFERENCES cycles(id) ON DELETE RESTRICT
+);
+
+CREATE TABLE cycle_metrics (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    cycle_id BIGINT UNSIGNED NOT NULL,
+    cost_per_tree DECIMAL(10, 2) NULL DEFAULT NULL,
+    yield_per_tree_kg DECIMAL(10, 2) NULL DEFAULT NULL,
+    cost_per_kg DECIMAL(10, 2) NULL DEFAULT NULL,
+    break_even_price_per_kg DECIMAL(10, 2) NULL DEFAULT NULL,
+    average_selling_price_per_kg DECIMAL(10, 2) NULL DEFAULT NULL,
+    net_income DECIMAL(12, 2) NULL DEFAULT NULL,
+    net_income_per_tree DECIMAL(10, 2) NULL DEFAULT NULL,
+    profit_margin_percentage DECIMAL(5, 2) NULL DEFAULT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_cycle_metrics_cycle_id FOREIGN KEY (cycle_id) REFERENCES cycles(id) ON DELETE RESTRICT
+);
+
+-- New Table for Cycle Profit-Sharing Breakdown
+CREATE TABLE cycle_profit_shares (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    cycle_id BIGINT UNSIGNED NOT NULL,
+    stakeholder_role VARCHAR(150) NOT NULL,               -- e.g., 'Tree owner', 'Spray team + financier (combined)'
+    share_count INT NULL DEFAULT NULL,                    -- e.g., 1 or 4
+    percentage DECIMAL(5, 2) NOT NULL,                    -- e.g., 20.00 or 80.00
+    description TEXT NULL,                                -- e.g., 'Owner of the tree' or 'Divided among booked shares...'
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_cycle_profit_shares_cycle_id FOREIGN KEY (cycle_id) REFERENCES cycles(id) ON DELETE RESTRICT
 );
 
 -- ------------------------------------------------------------
@@ -184,9 +218,10 @@ CREATE TABLE deals (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     offer_id BIGINT UNSIGNED NOT NULL,
     agreed_price_per_kg DECIMAL(10, 2) NULL DEFAULT NULL,
-    agree_price_per_kg DECIMAL(10, 2) NULL DEFAULT NULL, -- Legacy duplicate column, kept for compatibility
+    agree_price_per_kg DECIMAL(10, 2) NULL DEFAULT NULL,
     delivery_date DATE NULL,
     status VARCHAR(50) NULL,
+    cancellation_reason TEXT NULL,
     CONSTRAINT fk_deals_offer_id FOREIGN KEY (offer_id) REFERENCES offers(id) ON DELETE RESTRICT
 );
 
@@ -206,16 +241,59 @@ CREATE TABLE deal_inspections (
     inspection_status VARCHAR(50) NULL,
     accepted BOOLEAN NULL,
     status VARCHAR(50) NULL,
+    reason TEXT NULL,
     CONSTRAINT fk_deal_inspections_deal_id FOREIGN KEY (deal_id) REFERENCES deals(id) ON DELETE RESTRICT
 );
 
 CREATE TABLE payments (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    deal_id_local_id BIGINT UNSIGNED NOT NULL, -- No FK in the current migration
+    deal_id_local_id BIGINT UNSIGNED NOT NULL,
     payment_type VARCHAR(50) NULL,
     amount DECIMAL(10, 2) NULL DEFAULT NULL,
     paid_in VARCHAR(50) NULL,
-    paid_at TIMESTAMP NULL DEFAULT NULL
+    paid_at TIMESTAMP NULL DEFAULT NULL,
+    payment_status VARCHAR(30) NULL DEFAULT NULL,
+    currency VARCHAR(10) NULL DEFAULT NULL,
+    payrex_checkout_id VARCHAR(255) NULL DEFAULT NULL,
+    payrex_payment_intent_id VARCHAR(255) NULL DEFAULT NULL,
+    payrex_payment_id VARCHAR(255) NULL DEFAULT NULL,
+    payrex_status VARCHAR(30) NULL DEFAULT NULL,
+    failure_reason TEXT NULL,
+    UNIQUE KEY uq_payments_payrex_checkout_id (payrex_checkout_id),
+    KEY idx_payments_payrex_payment_intent_id (payrex_payment_intent_id),
+    KEY idx_payments_payrex_payment_id (payrex_payment_id),
+    CONSTRAINT fk_payments_deal_id FOREIGN KEY (deal_id_local_id) REFERENCES deals(id) ON DELETE RESTRICT
+);
+
+-- ------------------------------------------------------------
+-- Refunds and PayRex webhook events
+-- ------------------------------------------------------------
+
+CREATE TABLE refunds (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    deal_id BIGINT UNSIGNED NOT NULL,
+    amount DECIMAL(10, 2) NULL DEFAULT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'requested',
+    reason TEXT NULL,
+    requested_at TIMESTAMP NULL DEFAULT NULL,
+    refunded_at TIMESTAMP NULL DEFAULT NULL,
+    refund_note TEXT NULL,
+    payrex_refund_id VARCHAR(255) NULL DEFAULT NULL,
+    payrex_status VARCHAR(30) NULL DEFAULT NULL,
+    created_at TIMESTAMP NULL DEFAULT NULL,
+    updated_at TIMESTAMP NULL DEFAULT NULL,
+    UNIQUE KEY uq_refunds_deal_id (deal_id),
+    UNIQUE KEY uq_refunds_payrex_refund_id (payrex_refund_id),
+    CONSTRAINT fk_refunds_deal_id FOREIGN KEY (deal_id) REFERENCES deals(id) ON DELETE RESTRICT
+);
+
+CREATE TABLE payrex_events (
+    id VARCHAR(255) PRIMARY KEY,
+    type VARCHAR(100) NULL DEFAULT NULL,
+    payload LONGTEXT NULL,
+    processed_at TIMESTAMP NULL DEFAULT NULL,
+    created_at TIMESTAMP NULL DEFAULT NULL,
+    updated_at TIMESTAMP NULL DEFAULT NULL
 );
 
 -- ------------------------------------------------------------
@@ -232,57 +310,4 @@ CREATE TABLE chats (
     status VARCHAR(50) NULL,
     CONSTRAINT fk_chats_from_id FOREIGN KEY (from_id) REFERENCES users(id) ON DELETE RESTRICT,
     CONSTRAINT fk_chats_to_id FOREIGN KEY (to_id) REFERENCES users(id) ON DELETE RESTRICT
-);
-
--- ------------------------------------------------------------
--- Laravel framework tables (cache, queue, failed jobs)
--- ------------------------------------------------------------
-
-CREATE TABLE cache (
-    `key` VARCHAR(255) PRIMARY KEY,
-    value MEDIUMTEXT NOT NULL,
-    expiration BIGINT NOT NULL,
-    KEY cache_expiration_index (expiration)
-);
-
-CREATE TABLE cache_locks (
-    `key` VARCHAR(255) PRIMARY KEY,
-    owner VARCHAR(255) NOT NULL,
-    expiration BIGINT NOT NULL,
-    KEY cache_locks_expiration_index (expiration)
-);
-
-CREATE TABLE jobs (
-    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    queue VARCHAR(255) NOT NULL,
-    payload LONGTEXT NOT NULL,
-    attempts SMALLINT UNSIGNED NOT NULL,
-    reserved_at INT UNSIGNED NULL,
-    available_at INT UNSIGNED NOT NULL,
-    created_at INT UNSIGNED NOT NULL,
-    KEY jobs_queue_index (queue)
-);
-
-CREATE TABLE job_batches (
-    id VARCHAR(255) PRIMARY KEY,
-    name VARCHAR(255) NOT NULL,
-    total_jobs INT NOT NULL,
-    pending_jobs INT NOT NULL,
-    failed_jobs INT NOT NULL,
-    failed_job_ids LONGTEXT NOT NULL,
-    options MEDIUMTEXT NULL,
-    cancelled_at INT NULL,
-    created_at INT NOT NULL,
-    finished_at INT NULL
-);
-
-CREATE TABLE failed_jobs (
-    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    uuid VARCHAR(255) NOT NULL UNIQUE,
-    connection VARCHAR(255) NOT NULL,
-    queue VARCHAR(255) NOT NULL,
-    payload LONGTEXT NOT NULL,
-    exception LONGTEXT NOT NULL,
-    failed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    KEY failed_jobs_connection_queue_failed_at_index (connection, queue, failed_at)
 );

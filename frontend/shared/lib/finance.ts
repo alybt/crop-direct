@@ -166,16 +166,26 @@ export function dealNetProfit(deal: Deal): number {
   return trueNetProfit(dealGrossValue(deal), dealPuhunan(deal), dealTransport(deal));
 }
 
+/** Pending, expired and failed PayRex checkouts must not count as money received. */
+function countedPayments(deal: Deal) {
+  const uncounted = ["pending", "expired", "failed"];
+
+  return (deal.payments ?? []).filter(
+    (payment) =>
+      !payment.payment_status || !uncounted.includes(payment.payment_status.toLowerCase()),
+  );
+}
+
 export function dealDownpayment(deal: Deal): number {
   return round(
-    (deal.payments ?? [])
+    countedPayments(deal)
       .filter((payment) => (payment.payment_type ?? "").toLowerCase().includes("down"))
       .reduce((total, payment) => total + num(payment.amount), 0),
   );
 }
 
 export function dealTotalPaid(deal: Deal): number {
-  return round((deal.payments ?? []).reduce((total, payment) => total + num(payment.amount), 0));
+  return round(countedPayments(deal).reduce((total, payment) => total + num(payment.amount), 0));
 }
 
 export function dealOutstanding(deal: Deal): number {

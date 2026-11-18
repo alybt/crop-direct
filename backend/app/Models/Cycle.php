@@ -24,6 +24,10 @@ class Cycle extends Model
         'total_puhunan',
         'status',
         'target_profit',
+        'length_days',
+        'starting_date',
+        'end_date',
+        'stage',
         'date_from',
         'date_to',
     ];
@@ -34,6 +38,9 @@ class Cycle extends Model
             'tree_count' => 'integer',
             'total_puhunan' => 'decimal:2',
             'target_profit' => 'decimal:2',
+            'length_days' => 'integer',
+            'starting_date' => 'date',
+            'end_date' => 'date',
             'date_from' => 'date',
             'date_to' => 'date',
             'deleted_at' => 'datetime',
@@ -76,5 +83,15 @@ class Cycle extends Model
     public function stocks(): HasMany
     {
         return $this->hasMany(Stock::class, 'cycle_id');
+    }
+
+    public function metrics(): HasMany
+    {
+        return $this->hasMany(CycleMetric::class, 'cycle_id');
+    }
+
+    public function profitShares(): HasMany
+    {
+        return $this->hasMany(CycleProfitShare::class, 'cycle_id');
     }
 }

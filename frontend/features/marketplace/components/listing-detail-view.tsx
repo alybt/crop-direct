@@ -14,6 +14,12 @@ import {
 } from "@/shared/api/resources";
 import { getErrorMessage } from "@/shared/api/client";
 import type { Cycle, Listing, Offer } from "@/shared/types";
+import {
+  buyerCanSubmitOffer,
+  isActiveOffer,
+  latestBuyerOffer,
+  offerClosedMessage,
+} from "@/shared/lib/offers";
 import { OFFER_STATUS_LABELS, OFFER_STATUS_TONES, VERIFICATION_LABELS, VERIFICATION_TONES } from "@/shared/constants";
 import {
   allocatedPuhunan,
@@ -111,7 +117,10 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
   const lotValue = available * askingPrice;
   const manager = listing.stock?.cycle?.farmer;
   const breakEven = cycle ? breakEvenPrice(cyclePuhunan(cycle), cycleYield(cycle)) : 0;
-  const myOffer = offers.find((offer) => offer.buyer_id === user?.id);
+  const myOffers = offers.filter((offer) => offer.buyer_id === user?.id);
+  const activeOffer = myOffers.find(isActiveOffer);
+  const myOffer = activeOffer ?? latestBuyerOffer(offers, user?.id);
+  const canSubmitNewOffer = buyerCanSubmitOffer(offers, user?.id);
   const visibleOffers = isOwner || isAdmin ? offers : myOffer ? [myOffer] : [];
   const verification = manager?.verification ?? "unverified";
 
@@ -228,6 +237,7 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
               available={available}
               askingPrice={askingPrice}
               myOffer={myOffer}
+              canSubmitNewOffer={canSubmitNewOffer}
               verification={user?.verification ?? "unverified"}
               buyerId={user?.id ?? 0}
               onSaved={(message) => {
@@ -381,6 +391,7 @@ function BuyerOfferCard({
   available,
   askingPrice,
   myOffer,
+  canSubmitNewOffer,
   verification,
   buyerId,
   onSaved,
@@ -389,11 +400,16 @@ function BuyerOfferCard({
   available: number;
   askingPrice: number;
   myOffer: Offer | undefined;
+  canSubmitNewOffer: boolean;
   verification: string;
   buyerId: number;
   onSaved: (message: string) => void;
 }) {
   const pending = myOffer?.status === "pending";
+  const verified = verification === "verified";
+  const canEdit = pending;
+  const canCreateNew = canSubmitNewOffer && !pending;
+  const showForm = verified && (canEdit || canCreateNew);
   const [price, setPrice] = useState(
     String(num(myOffer?.offered_price_per_kg ?? listing.asking_price_per_kg)),
   );
@@ -411,12 +427,10 @@ function BuyerOfferCard({
 
   const priceValue = Number(price) || 0;
   const total = priceValue * available;
-  const verified = verification === "verified";
-  const canEdit = !myOffer || pending;
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!verified || !canEdit) return;
+    if (!showForm) return;
     setSaving(true);
     setError(null);
     try {
@@ -449,7 +463,13 @@ function BuyerOfferCard({
     <Card>
       <CardHeader>
         <div>
-          <CardTitle>{pending ? "Your private offer" : "Submit a private offer"}</CardTitle>
+          <CardTitle>
+            {pending
+              ? "Your private offer"
+              : canCreateNew
+                ? "Submit a new private offer"
+                : "Previous private offer"}
+          </CardTitle>
           <p className="mt-1 text-sm text-stone-500">
             {kg(available)} lot · asking {peso(askingPrice)}/kg
           </p>
@@ -478,21 +498,24 @@ function BuyerOfferCard({
         ) : null}
 
         {myOffer && !pending ? (
-          <Alert tone="info" title="This offer is no longer editable">
-            {myOffer.status === "accepted"
-              ? "The seller accepted your offer. Check your deals page for the next steps."
-              : `Your offer is ${OFFER_STATUS_LABELS[myOffer.status ?? ""] ?? myOffer.status}. You can submit a new offer only if the listing is still available.`}
-            {myOffer.status === "accepted" ? (
+          canCreateNew ? (
+            <Alert tone="info" title="You can bid again">
+              {offerClosedMessage(myOffer)}
+            </Alert>
+          ) : (
+            <Alert tone="info" title="This offer is still active">
+              The seller accepted your offer and a deal is in progress. Check your deals page for the
+              next steps.
               <div className="mt-2">
                 <LinkButton href="/deals" size="sm">
                   Open deals
                 </LinkButton>
               </div>
-            ) : null}
-          </Alert>
+            </Alert>
+          )
         ) : null}
 
-        {canEdit && verified ? (
+        {showForm ? (
           <form onSubmit={handleSubmit} className="mt-4 space-y-4">
             {error ? <Alert tone="error">{error}</Alert> : null}
             <div className="grid gap-4 sm:grid-cols-2">
@@ -537,7 +560,12 @@ function BuyerOfferCard({
             </div>
 
             <Button type="submit" loading={saving} className="w-full">
-              <Send size={15} /> {pending ? "Update private offer" : "Submit private offer"}
+              <Send size={15} />{" "}
+              {pending
+                ? "Update private offer"
+                : myOffer
+                  ? "Submit new private offer"
+                  : "Submit private offer"}
             </Button>
             <p className="flex items-center justify-center gap-1.5 text-[11px] text-stone-400">
               <Lock size={12} /> Only the seller and admins can see this offer.

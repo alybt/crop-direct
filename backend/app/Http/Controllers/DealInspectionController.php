@@ -39,6 +39,7 @@ class DealInspectionController extends Controller
             'inspection_status' => 'nullable|string|max:50',
             'accepted' => 'nullable|boolean',
             'status' => 'nullable|string|max:50',
+            'reason' => 'nullable|string|max:2000',
         ]);
 
         $inspection = DealInspection::create($validated);
@@ -59,6 +60,7 @@ class DealInspectionController extends Controller
             'inspection_status' => 'nullable|string|max:50',
             'accepted' => 'nullable|boolean',
             'status' => 'nullable|string|max:50',
+            'reason' => 'nullable|string|max:2000',
         ]);
 
         $dealInspection->update($validated);

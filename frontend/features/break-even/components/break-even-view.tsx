@@ -5,9 +5,14 @@ import { useAuth } from "@/shared/providers/auth-provider";
 import { useToast } from "@/shared/providers/toast-provider";
 import { useAsync } from "@/shared/hooks/use-async";
 import { loadFullCycles } from "@/shared/api/aggregate";
-import { createCalculator, updateCalculator } from "@/shared/api/resources";
+import {
+  createCalculator,
+  listCycleMetrics,
+  recalculateCycleMetrics,
+  updateCalculator,
+} from "@/shared/api/resources";
 import { getErrorMessage } from "@/shared/api/client";
-import type { Cycle } from "@/shared/types";
+import type { Cycle, CycleMetric } from "@/shared/types";
 import {
   breakEvenPrice,
   cyclePuhunan,
@@ -30,7 +35,15 @@ import { PageLoading } from "@/shared/ui/spinner";
 import { EmptyState } from "@/shared/ui/empty-state";
 import { BarChart } from "@/shared/ui/charts";
 import { TBody, TD, TH, THead, TR, TableWrap } from "@/shared/ui/table";
-import { Calculator, Info, Leaf, Percent, TrendingUp, Wallet } from "@/shared/ui/icons";
+import {
+  Calculator,
+  Info,
+  Leaf,
+  Percent,
+  RefreshCw,
+  TrendingUp,
+  Wallet,
+} from "@/shared/ui/icons";
 
 export function BreakEvenView() {
   const { user } = useAuth();
@@ -47,6 +60,9 @@ export function BreakEvenView() {
   const [transportInput, setTransportInput] = useState("0");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [metrics, setMetrics] = useState<CycleMetric | null>(null);
+  const [metricsBusy, setMetricsBusy] = useState(false);
+  const [metricsError, setMetricsError] = useState<string | null>(null);
 
   useEffect(() => {
     if (cycles && cycles.length > 0 && !cycles.some((cycle) => cycle.id === selectedId)) {
@@ -63,6 +79,44 @@ export function BreakEvenView() {
     setTransportInput("0");
     setSaveError(null);
   }, [cycle]);
+
+  const cycleId = cycle?.id ?? null;
+
+  useEffect(() => {
+    let active = true;
+    setMetrics(null);
+    setMetricsError(null);
+
+    if (!cycleId) return;
+
+    listCycleMetrics({ cycle_id: cycleId })
+      .then((items) => {
+        if (active) setMetrics(items[items.length - 1] ?? null);
+      })
+      .catch((reason: unknown) => {
+        if (active) setMetricsError(getErrorMessage(reason));
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [cycleId]);
+
+  async function handleRecalculate() {
+    if (!cycle) return;
+    setMetricsBusy(true);
+    setMetricsError(null);
+    try {
+      const result = await recalculateCycleMetrics(cycle.id);
+      setMetrics(result);
+      refetch();
+      toast({ title: "Metrics recalculated", variant: "success" });
+    } catch (reason: unknown) {
+      setMetricsError(getErrorMessage(reason));
+    } finally {
+      setMetricsBusy(false);
+    }
+  }
 
   const puhunan = cycle ? cyclePuhunan(cycle) : 0;
   const yieldKg = Number(yieldInput) || 0;
@@ -145,9 +199,19 @@ export function BreakEvenView() {
         title="Break-even calculator"
         description="Use your recorded puhunan and expected harvest to find the lowest safe price per kilo — then add the profit you actually want."
         actions={
-          <Button onClick={handleSave} loading={saving} disabled={!cycle || yieldKg <= 0}>
-            <Calculator size={15} /> Save target
-          </Button>
+          <>
+            <Button
+              variant="outline"
+              onClick={handleRecalculate}
+              loading={metricsBusy}
+              disabled={!cycle}
+            >
+              <RefreshCw size={14} /> Recalculate metrics
+            </Button>
+            <Button onClick={handleSave} loading={saving} disabled={!cycle || yieldKg <= 0}>
+              <Calculator size={15} /> Save target
+            </Button>
+          </>
         }
       />
 
@@ -226,6 +290,62 @@ export function BreakEvenView() {
               tone="violet"
             />
           </div>
+
+          <Card>
+            <CardHeader>
+              <div>
+                <CardTitle>Derived cycle metrics</CardTitle>
+                <p className="mt-1 text-sm text-stone-500">
+                  Cost per tree, yield per tree, break-even, and net income saved for this cycle.
+                </p>
+              </div>
+              {metrics ? (
+                <Badge tone="emerald">Calculated</Badge>
+              ) : (
+                <Badge tone="amber">Not calculated</Badge>
+              )}
+            </CardHeader>
+            <CardContent>
+              {metricsError ? <Alert tone="error">{metricsError}</Alert> : null}
+              {metrics ? (
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  {[
+                    { label: "Cost per tree", value: peso(metrics.cost_per_tree) },
+                    { label: "Yield per tree", value: `${kg(metrics.yield_per_tree_kg)} / tree` },
+                    { label: "Cost per kg", value: peso(metrics.cost_per_kg) },
+                    { label: "Break-even / kg", value: peso(metrics.break_even_price_per_kg) },
+                    {
+                      label: "Average selling price",
+                      value: peso(metrics.average_selling_price_per_kg),
+                    },
+                    { label: "Net income", value: peso(metrics.net_income) },
+                    { label: "Net income per tree", value: peso(metrics.net_income_per_tree) },
+                    { label: "Profit margin", value: percent(metrics.profit_margin_percentage) },
+                  ].map((item) => (
+                    <div key={item.label} className="rounded-xl bg-stone-50 p-4">
+                      <p className="text-xs font-medium text-stone-500">{item.label}</p>
+                      <p className="mt-1 text-base font-semibold text-stone-900">{item.value}</p>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-sm text-stone-500">
+                    No saved metrics for this cycle yet. Recalculate to store the reference metrics.
+                  </p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleRecalculate}
+                    loading={metricsBusy}
+                    disabled={!cycle}
+                  >
+                    <RefreshCw size={14} /> Calculate now
+                  </Button>
+                </div>
+              )}
+            </CardContent>
+          </Card>
 
           <div className="grid gap-6 xl:grid-cols-[1fr_1.15fr]">
             <Card>
