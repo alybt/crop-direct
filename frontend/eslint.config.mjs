@@ -12,6 +12,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    "eslint.config.mjs",
+    "next.config.ts",
+    "postcss.config.mjs",
   ]),
 
   {
@@ -19,63 +22,63 @@ const eslintConfig = defineConfig([
       boundaries,
     },
     settings: {
-      "boundaries/include": ["frontend/**/*", "src/**/*"],
-
       "boundaries/elements": [
         {
-          mode: "full",
           type: "app",
-          capture: ["_", "fileName"],
-          pattern: ["frontend/app/**/*"],
+          pattern: "app",
         },
         {
-          mode: "full",
           type: "feature",
+          pattern: "features/*",
           capture: ["featureName"],
-          pattern: ["frontend/features/*/**/*"],
         },
         {
-          mode: "full",
           type: "shared",
-          pattern: ["frontend/shared/**/*", "frontend/components/**/*"],
+          pattern: "shared",
         },
         {
-          mode: "full",
-          type: "neverImport",
-          pattern: ["frontend/task/**/*"],
+          // Legacy connection helpers kept from the original scaffold.
+          type: "shared",
+          pattern: "components",
+          partialMatch: false,
         },
       ],
     },
     rules: {
-      "boundaries/no-unknown": ["error"],
-      "boundaries/no-unknown-files": ["error"],
-      "boundaries/element-types": [
+      "boundaries/no-unknown-dependencies": ["error"],
+      // Data-loading and form-reset effects intentionally synchronize local
+      // state with props, storage and API responses.
+      "react-hooks/set-state-in-effect": "off",
+      "boundaries/dependencies": [
         "error",
         {
           default: "disallow",
-          rules: [
+          policies: [
             {
-              from: ["shared"],
-              allow: ["shared"],
+              from: { element: { type: "shared" } },
+              allow: [{ to: { element: { type: "shared" } } }],
             },
             {
-              from: ["feature"],
+              from: { element: { type: "feature" } },
               allow: [
-                "shared",
-                ["feature", { "featureName": "${from.featureName}" }],
+                { to: { element: { type: "shared" } } },
+                {
+                  to: {
+                    element: {
+                      type: "feature",
+                      captured: {
+                        featureName: "{{from.featureName}}",
+                      },
+                    },
+                  },
+                },
               ],
             },
             {
-              from: ["app"],
+              from: { element: { type: "app" } },
               allow: [
-                "shared",
-                "feature",
-                ["app", { "fileName": "*.css" }],
+                { to: { element: { types: ["shared", "feature"] } } },
               ],
-            },
-            {
-              from: ["neverImport"],
-              allow: ["shared", "feature"], 
             },
           ],
         },

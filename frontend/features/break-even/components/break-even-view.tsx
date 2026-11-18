@@ -1,0 +1,426 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useAuth } from "@/shared/providers/auth-provider";
+import { useToast } from "@/shared/providers/toast-provider";
+import { useAsync } from "@/shared/hooks/use-async";
+import { loadFullCycles } from "@/shared/api/aggregate";
+import { createCalculator, updateCalculator } from "@/shared/api/resources";
+import { getErrorMessage } from "@/shared/api/client";
+import type { Cycle } from "@/shared/types";
+import {
+  breakEvenPrice,
+  cyclePuhunan,
+  cycleYield,
+  grossPayout,
+  profitMargin,
+  roi,
+  targetSellingPrice,
+  trueNetProfit,
+} from "@/shared/lib/finance";
+import { dateLabel, kg, num, percent, peso } from "@/shared/lib/format";
+import { PageHeader } from "@/shared/ui/page-header";
+import { StatCard } from "@/shared/ui/stat-card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
+import { Badge } from "@/shared/ui/badge";
+import { Button } from "@/shared/ui/button";
+import { Field, Input, Select } from "@/shared/ui/input";
+import { Alert } from "@/shared/ui/alert";
+import { PageLoading } from "@/shared/ui/spinner";
+import { EmptyState } from "@/shared/ui/empty-state";
+import { BarChart } from "@/shared/ui/charts";
+import { TBody, TD, TH, THead, TR, TableWrap } from "@/shared/ui/table";
+import { Calculator, Info, Leaf, Percent, TrendingUp, Wallet } from "@/shared/ui/icons";
+
+export function BreakEvenView() {
+  const { user } = useAuth();
+  const { toast } = useToast();
+
+  const { data: cycles, loading, error, refetch } = useAsync<Cycle[]>(
+    () => (user ? loadFullCycles(user.id) : Promise.resolve([])),
+    [user?.id],
+  );
+
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [yieldInput, setYieldInput] = useState("");
+  const [profitInput, setProfitInput] = useState("");
+  const [transportInput, setTransportInput] = useState("0");
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (cycles && cycles.length > 0 && !cycles.some((cycle) => cycle.id === selectedId)) {
+      setSelectedId(cycles[0].id);
+    }
+  }, [cycles, selectedId]);
+
+  const cycle = cycles?.find((item) => item.id === selectedId) ?? null;
+
+  useEffect(() => {
+    if (!cycle) return;
+    setYieldInput(String(num(cycle.calculator?.expected_yield_kg ?? cycleYield(cycle))));
+    setProfitInput(String(num(cycle.calculator?.desired_profit ?? cycle.target_profit ?? 0)));
+    setTransportInput("0");
+    setSaveError(null);
+  }, [cycle]);
+
+  const puhunan = cycle ? cyclePuhunan(cycle) : 0;
+  const yieldKg = Number(yieldInput) || 0;
+  const desiredProfit = Number(profitInput) || 0;
+  const transport = Number(transportInput) || 0;
+
+  const breakEven = breakEvenPrice(puhunan, yieldKg);
+  const fullBreakEven = breakEvenPrice(puhunan + transport, yieldKg);
+  const targetPrice = targetSellingPrice(puhunan + transport, desiredProfit, yieldKg);
+  const projectedRevenue = grossPayout(targetPrice, yieldKg);
+  const projectedNet = trueNetProfit(projectedRevenue, puhunan, transport);
+  const projectedRoi = roi(projectedNet, puhunan);
+  const projectedMargin = profitMargin(projectedNet, projectedRevenue);
+
+  const scenarios = (() => {
+    if (yieldKg <= 0) return [];
+    const prices = [
+      { label: "Break-even", price: fullBreakEven },
+      { label: "10% below target", price: targetPrice * 0.9 },
+      { label: "Target", price: targetPrice },
+      { label: "10% above target", price: targetPrice * 1.1 },
+      { label: "20% above target", price: targetPrice * 1.2 },
+    ];
+    return prices.map((scenario) => {
+      const revenue = grossPayout(scenario.price, yieldKg);
+      const net = trueNetProfit(revenue, puhunan, transport);
+      return {
+        ...scenario,
+        revenue,
+        net,
+        roi: roi(net, puhunan),
+        margin: profitMargin(net, revenue),
+      };
+    });
+  })();
+
+  const chartData = [
+    { label: "Puhunan", value: puhunan, color: "#15803d" },
+    { label: "Transport", value: transport, color: "#f59e0b" },
+    { label: "Desired profit", value: Math.max(0, desiredProfit), color: "#7c3aed" },
+  ];
+
+  async function handleSave() {
+    if (!cycle) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const payload = {
+        desired_profit: desiredProfit,
+        expected_yield_kg: yieldKg,
+        target_selling_price_per_kg: targetPrice,
+        projected_roi_percentage: projectedRoi,
+      };
+      if (cycle.calculator) {
+        await updateCalculator(cycle.calculator.id, payload);
+      } else {
+        await createCalculator({ cycle_id: cycle.id, ...payload });
+      }
+      toast({
+        title: "Pricing target saved",
+        description: `${peso(targetPrice)} per kilo at ${kg(yieldKg)} expected yield.`,
+        variant: "success",
+      });
+      refetch();
+    } catch (reason: unknown) {
+      setSaveError(getErrorMessage(reason));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (loading && !cycles) {
+    return <PageLoading label="Loading break-even inputs…" />;
+  }
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow="Price planning"
+        title="Break-even calculator"
+        description="Use your recorded puhunan and expected harvest to find the lowest safe price per kilo — then add the profit you actually want."
+        actions={
+          <Button onClick={handleSave} loading={saving} disabled={!cycle || yieldKg <= 0}>
+            <Calculator size={15} /> Save target
+          </Button>
+        }
+      />
+
+      {error ? (
+        <Alert tone="error" title="Could not load cycles">
+          {error}
+        </Alert>
+      ) : null}
+
+      {cycles && cycles.length === 0 ? (
+        <EmptyState
+          icon={<Wallet size={22} />}
+          title="No cycle to price yet"
+          description="Create a production cycle and record expenses first. The calculator needs puhunan and expected yield."
+        />
+      ) : null}
+
+      {cycle ? (
+        <>
+          <Card>
+            <CardContent className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+              <div className="w-full sm:max-w-sm">
+                <Field label="Cycle">
+                  <Select
+                    value={selectedId ?? ""}
+                    onChange={(event) => setSelectedId(Number(event.target.value))}
+                  >
+                    {(cycles ?? []).map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.crop?.crop_name ?? "Mango cycle"} · {dateLabel(item.date_from)}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Badge tone="stone">Puhunan {peso(puhunan)}</Badge>
+                <Badge tone="stone">
+                  <Leaf size={12} /> {cycle.tree_count ?? "—"} trees
+                </Badge>
+                <Badge tone={cycle.calculator ? "emerald" : "amber"} dot>
+                  {cycle.calculator ? "Target saved" : "Not saved yet"}
+                </Badge>
+              </div>
+            </CardContent>
+          </Card>
+
+          {saveError ? <Alert tone="error">{saveError}</Alert> : null}
+
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <StatCard
+              label="Break-even price"
+              value={`${peso(breakEven)} / kg`}
+              hint="Puhunan ÷ expected yield"
+              icon={<Calculator size={17} />}
+            />
+            <StatCard
+              label="With transport"
+              value={`${peso(fullBreakEven)} / kg`}
+              hint="Includes delivery cost"
+              icon={<Wallet size={17} />}
+              tone="mango"
+            />
+            <StatCard
+              label="Target selling price"
+              value={`${peso(targetPrice)} / kg`}
+              hint={`For ${peso(desiredProfit)} desired profit`}
+              icon={<TrendingUp size={17} />}
+              tone="blue"
+            />
+            <StatCard
+              label="Projected ROI"
+              value={percent(projectedRoi)}
+              hint={`${percent(projectedMargin)} net margin`}
+              icon={<Percent size={17} />}
+              tone="violet"
+            />
+          </div>
+
+          <div className="grid gap-6 xl:grid-cols-[1fr_1.15fr]">
+            <Card>
+              <CardHeader>
+                <div>
+                  <CardTitle>Inputs</CardTitle>
+                  <p className="mt-1 text-sm text-stone-500">
+                    Adjust the scenario. Nothing is saved until you press Save target.
+                  </p>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="rounded-xl bg-stone-50 p-4">
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="font-medium text-stone-600">Recorded puhunan</span>
+                    <span className="font-semibold text-stone-900">{peso(puhunan)}</span>
+                  </div>
+                  <p className="mt-1 text-[11px] text-stone-400">
+                    From the expense log in your Puhunan tracker. Update expenses there to change
+                    this value.
+                  </p>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Expected yield (kg)" required>
+                    <Input
+                      type="number"
+                      min="1"
+                      step="0.01"
+                      value={yieldInput}
+                      onChange={(event) => setYieldInput(event.target.value)}
+                      placeholder="9600"
+                    />
+                  </Field>
+                  <Field label="Desired profit (₱)" required>
+                    <Input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={profitInput}
+                      onChange={(event) => setProfitInput(event.target.value)}
+                      placeholder="60000"
+                    />
+                  </Field>
+                </div>
+
+                <Field label="Transport / delivery cost (₱)" hint="Optional total delivery cost.">
+                  <Input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={transportInput}
+                    onChange={(event) => setTransportInput(event.target.value)}
+                    placeholder="0.00"
+                  />
+                </Field>
+
+                <div>
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-stone-400">
+                    Profit presets
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {[10000, 25000, 50000, 100000].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setProfitInput(String(preset))}
+                        className="rounded-lg border border-stone-200 px-3 py-1.5 text-xs font-semibold text-stone-600 transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-800"
+                      >
+                        {peso(preset, 0)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-brand-200 bg-brand-50 p-4">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-brand-700">
+                    Formula
+                  </p>
+                  <p className="mt-1 font-mono text-xs leading-6 text-brand-900">
+                    (puhunan + transport + desired profit) ÷ yield = target price per kg
+                  </p>
+                  <p className="mt-1 text-[11px] text-brand-700">
+                    {peso(puhunan)} + {peso(transport)} + {peso(desiredProfit)} ÷ {kg(yieldKg)} ={" "}
+                    <strong>{peso(targetPrice)}/kg</strong>
+                  </p>
+                </div>
+              </CardContent>
+            </Card>
+
+            <div className="space-y-6">
+              <Card>
+                <CardHeader>
+                  <div>
+                    <CardTitle>Projected outcome</CardTitle>
+                    <p className="mt-1 text-sm text-stone-500">If you sell the full yield at target.</p>
+                  </div>
+                  <Badge tone={targetPrice >= fullBreakEven ? "emerald" : "red"}>
+                    {targetPrice >= fullBreakEven ? "Above break-even" : "Below break-even"}
+                  </Badge>
+                </CardHeader>
+                <CardContent>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="rounded-xl bg-stone-50 p-4">
+                      <p className="text-xs font-medium text-stone-500">Revenue</p>
+                      <p className="mt-1 text-xl font-semibold text-stone-900">
+                        {peso(projectedRevenue)}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-brand-50 p-4">
+                      <p className="text-xs font-medium text-brand-700">True net profit</p>
+                      <p className="mt-1 text-xl font-semibold text-brand-800">
+                        {peso(projectedNet)}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-stone-50 p-4">
+                      <p className="text-xs font-medium text-stone-500">ROI on puhunan</p>
+                      <p className="mt-1 text-xl font-semibold text-stone-900">
+                        {percent(projectedRoi)}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-stone-50 p-4">
+                      <p className="text-xs font-medium text-stone-500">Net margin</p>
+                      <p className="mt-1 text-xl font-semibold text-stone-900">
+                        {percent(projectedMargin)}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="mt-5">
+                    <BarChart data={chartData} height={150} />
+                    <p className="mt-2 text-center text-[11px] text-stone-400">
+                      Where each peso of the target price goes.
+                    </p>
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <div>
+                    <CardTitle>Price ladder</CardTitle>
+                    <p className="mt-1 text-sm text-stone-500">
+                      How profit changes as the selling price moves.
+                    </p>
+                  </div>
+                </CardHeader>
+                <CardContent className="px-0 pb-0 pt-3">
+                  <TableWrap>
+                    <THead>
+                      <TR>
+                        <TH>Scenario</TH>
+                        <TH>Price / kg</TH>
+                        <TH>Net profit</TH>
+                        <TH>ROI</TH>
+                      </TR>
+                    </THead>
+                    <TBody>
+                      {scenarios.map((scenario) => (
+                        <TR key={scenario.label}>
+                          <TD className="font-medium text-stone-800">{scenario.label}</TD>
+                          <TD>{peso(scenario.price)}</TD>
+                          <TD
+                            className={
+                              scenario.net >= 0
+                                ? "font-semibold text-emerald-700"
+                                : "font-semibold text-red-600"
+                            }
+                          >
+                            {peso(scenario.net)}
+                          </TD>
+                          <TD>{percent(scenario.roi)}</TD>
+                        </TR>
+                      ))}
+                    </TBody>
+                  </TableWrap>
+                  {scenarios.length === 0 ? (
+                    <p className="px-5 pb-5 text-xs text-stone-400">
+                      Enter an expected yield to see scenarios.
+                    </p>
+                  ) : null}
+                </CardContent>
+              </Card>
+            </div>
+          </div>
+
+          <Alert tone="info" title="How this is used">
+            The break-even price is the floor for offer comparison. In the marketplace, each buyer
+            offer is checked against this floor after allocating puhunan to the kilos being bought.
+            <span className="mt-1 flex items-center gap-1.5 text-xs">
+              <Info size={13} /> Formulas only — CropDirect does not predict prices.
+            </span>
+          </Alert>
+        </>
+      ) : null}
+    </div>
+  );
+}

@@ -60,36 +60,18 @@ class DatabaseSeeder extends Seeder
             'verification' => 'verified',
         ]);
 
-        $farmer1 = User::create([
-            'first_name' => 'Antonio',
-            'middle_name' => 'Bautista',
-            'last_name' => 'Luna',
-            'email' => 'antonio@cropdirect.ph',
-            'password' => Hash::make('password123'),
-            'role' => 'manager', // agricultural producer/manager
-            'verification' => 'verified',
-        ]);
-
-        $farmer2 = User::create([
-            'first_name' => 'Elena',
-            'middle_name' => 'Perez',
-            'last_name' => 'Santos',
-            'email' => 'elena@cropdirect.ph',
-            'password' => Hash::make('password123'),
-            'role' => 'manager',
-            'verification' => 'verified',
-        ]);
+        // One farm, one manager account.
 
         // 2. Documents
         Document::create([
-            'user_id' => $farmer1->id,
+            'user_id' => $manager->id,
             'document_type' => 'Government ID',
             'status' => 'approved',
             'verified_at' => now(),
         ]);
 
         Document::create([
-            'user_id' => $farmer1->id,
+            'user_id' => $manager->id,
             'document_type' => 'Barangay Certificate of Farming',
             'status' => 'approved',
             'verified_at' => now(),
@@ -113,7 +95,7 @@ class DatabaseSeeder extends Seeder
         // 5. Cycles (Mango Tree Production Cycles)
         $cycle1 = Cycle::create([
             'crop_id' => $mango->id,
-            'farmer_id' => $farmer1->id,
+            'farmer_id' => $manager->id,
             'tree_count' => 80,
             'total_puhunan' => 30500.00,
             'status' => 'active',
@@ -124,7 +106,7 @@ class DatabaseSeeder extends Seeder
 
         $cycle2 = Cycle::create([
             'crop_id' => $mango->id,
-            'farmer_id' => $farmer2->id,
+            'farmer_id' => $manager->id,
             'tree_count' => 120,
             'total_puhunan' => 85000.00,
             'status' => 'harvested',
@@ -279,7 +261,7 @@ class DatabaseSeeder extends Seeder
             'agreed_price_per_kg' => 57.00,
             'agree_price_per_kg' => 57.00,
             'delivery_date' => now()->addDays(3)->toDateString(),
-            'status' => 'in_transit',
+            'status' => 'inspected',
         ]);
 
         // 14. Adjustments
@@ -319,15 +301,15 @@ class DatabaseSeeder extends Seeder
         // 17. Chats
         Chat::create([
             'from_id' => $buyer->id,
-            'to_id' => $farmer2->id,
-            'messages' => 'Hello Elena, is the 1000kg Red Onion ready for pickup on Thursday?',
+            'to_id' => $manager->id,
+            'messages' => 'Hello Maria, is the 1000kg mango lot ready for pickup on Thursday?',
             'time_stamp' => now()->subHours(4),
             'seen' => true,
             'status' => 'delivered',
         ]);
 
         Chat::create([
-            'from_id' => $farmer2->id,
+            'from_id' => $manager->id,
             'to_id' => $buyer->id,
             'messages' => 'Good day Carlos! Yes, all sacks are sorted, weighed, and ready at the designated warehouse.',
             'time_stamp' => now()->subHours(3),
@@ -337,7 +319,7 @@ class DatabaseSeeder extends Seeder
 
         Chat::create([
             'from_id' => $buyer->id,
-            'to_id' => $farmer2->id,
+            'to_id' => $manager->id,
             'messages' => 'Excellent. The payment of PHP 56,500 has been transferred. Thank you!',
             'time_stamp' => now()->subHour(),
             'seen' => false,

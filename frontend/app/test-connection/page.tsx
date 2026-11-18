@@ -1,32 +1,38 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { AxiosError } from 'axios';
+import { isAxiosError } from 'axios';
 import api from '@/components/utils/axios';
 
+interface Crop {
+    id: number;
+    name: string;
+}
+
 export default function TestConnectionPage() {
-    const [status, setStatus] = useState('Connecting...');
-    const [crops, setCrops] = useState<any[]>([]);
+    const [status, setStatus] = useState<string>('Connecting...');
+    const [crops, setCrops] = useState<Crop[]>([]);
     const [error, setError] = useState<string | null>(null);
 
     useEffect(() => {
         async function testBackend() {
             try {
-                const response = await api.get('/crops');
+                await api.get('/sanctum/csrf-cookie');
 
-                setStatus('Successfully connected to Laravel backend!');
+                const response = await api.get<Crop[]>('/api/crops');
+                
+                setStatus('Successfully connected to Laravel backend! 🎉');
                 setCrops(response.data);
-            } catch (err) {
+            } catch (err: unknown) {
                 console.error('Connection error:', err);
-
-                const axiosError = err as AxiosError;
-
-                setStatus('Failed to connect to backend');
-                setError(
-                    axiosError.response
-                        ? `HTTP ${axiosError.response.status}: ${axiosError.message}`
-                        : axiosError.message
-                );
+                setStatus('Failed to connect to backend ❌');
+                
+                const errorMessage = isAxiosError<{ message?: string }>(err)
+                    ? err.response?.data?.message ?? err.message
+                    : err instanceof Error
+                        ? err.message
+                        : 'Unknown error occurred';
+                setError(errorMessage);
             }
         }
 
@@ -36,22 +42,24 @@ export default function TestConnectionPage() {
     return (
         <main style={{ padding: '30px' }}>
             <h1>Laravel & Next.js Connection Test</h1>
+            
+            <div style={{ marginTop: '20px', padding: '15px', background: '#f4f4f4', borderRadius: '5px' }}>
+                <h3>Status: {status}</h3>
+                {error && <p style={{ color: 'red' }}>Error details: {error}</p>}
+            </div>
 
-            <h2>Status: {status}</h2>
-
-            {error && (
-                <p style={{ color: 'red' }}>
-                    Error details: {error}
-                </p>
-            )}
-
-            <h3>Crops fetched from Laravel (/api/crops):</h3>
-
-            {crops.length > 0 ? (
-                <pre>{JSON.stringify(crops, null, 2)}</pre>
-            ) : (
-                <p>No crops returned or the endpoint requires authentication.</p>
-            )}
+            <div style={{ marginTop: '20px' }}>
+                <h3>Crops fetched from Laravel (`/api/crops`):</h3>
+                {crops.length > 0 ? (
+                    <ul>
+                        {crops.map((crop) => (
+                            <li key={crop.id}>{crop.name}</li>
+                        ))}
+                    </ul>
+                ) : (
+                    <p>No crops found or route requires authentication.</p>
+                )}
+            </div>
         </main>
     );
 }

@@ -1,0 +1,273 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { useAuth } from "@/shared/providers/auth-provider";
+import { useToast } from "@/shared/providers/toast-provider";
+import { getErrorMessage } from "@/shared/api/client";
+import { createDocument } from "@/shared/api/resources";
+import { DOCUMENT_TYPES } from "@/shared/constants";
+import { Alert } from "@/shared/ui/alert";
+import { Button } from "@/shared/ui/button";
+import { Field, Input, Select } from "@/shared/ui/input";
+import { cn } from "@/shared/lib/cn";
+import { ArrowRight, CheckCircle, Leaf, ShieldCheck, Store } from "@/shared/ui/icons";
+import type { Role } from "@/shared/types";
+
+const roleOptions: {
+  value: Extract<Role, "manager" | "buyer">;
+  title: string;
+  description: string;
+  icon: typeof Leaf;
+  bullets: string[];
+}[] = [
+  {
+    value: "manager",
+    title: "Manager / Seller",
+    description: "I grow and sell mangoes.",
+    icon: Leaf,
+    bullets: ["Track puhunan & break-even", "List harvest by grade", "Compare true net profit"],
+  },
+  {
+    value: "buyer",
+    title: "Buyer / Bidder",
+    description: "I buy mangoes for trade or processing.",
+    icon: Store,
+    bullets: ["Browse verified listings", "Submit private offers", "Lock in delivery deals"],
+  },
+];
+
+export function RegisterForm() {
+  const { register } = useAuth();
+  const { toast } = useToast();
+  const router = useRouter();
+
+  const [role, setRole] = useState<Extract<Role, "manager" | "buyer">>("manager");
+  const [firstName, setFirstName] = useState("");
+  const [middleName, setMiddleName] = useState("");
+  const [lastName, setLastName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [documentType, setDocumentType] = useState<string>(DOCUMENT_TYPES[0]);
+  const [documentReference, setDocumentReference] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(null);
+
+    if (password.length < 6) {
+      setError("Password must be at least 6 characters.");
+      return;
+    }
+    if (password !== confirm) {
+      setError("Passwords do not match.");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const created = await register({
+        first_name: firstName.trim(),
+        middle_name: middleName.trim() || undefined,
+        last_name: lastName.trim(),
+        email: email.trim(),
+        password,
+        role,
+        verification: role === "buyer" ? "pending" : "verified",
+      });
+
+      if (role === "buyer") {
+        try {
+          await createDocument({
+            user_id: created.id,
+            document_type: documentReference.trim()
+              ? `${documentType} — ${documentReference.trim()}`
+              : documentType,
+            status: "pending",
+          });
+          toast({
+            title: "Account created",
+            description:
+              "Your buyer documents were submitted for admin review. You can browse listings while you wait.",
+            variant: "success",
+          });
+        } catch {
+          toast({
+            title: "Account created",
+            description:
+              "We could not save your document details. Please add them from your profile page.",
+            variant: "info",
+          });
+        }
+      } else {
+        toast({
+          title: "Welcome to CropDirect",
+          description: "Start by creating a production cycle in the Puhunan tracker.",
+          variant: "success",
+        });
+      }
+
+      router.replace("/dashboard");
+    } catch (reason: unknown) {
+      setError(getErrorMessage(reason));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-5">
+      {error ? <Alert tone="error">{error}</Alert> : null}
+
+      <div>
+        <p className="mb-2 text-sm font-medium text-stone-700">I am registering as</p>
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          {roleOptions.map((option) => {
+            const Icon = option.icon;
+            const selected = role === option.value;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                onClick={() => setRole(option.value)}
+                className={cn(
+                  "rounded-xl border p-3 text-left transition",
+                  selected
+                    ? "border-brand-600 bg-brand-50 ring-2 ring-brand-600/20"
+                    : "border-stone-200 bg-white hover:border-brand-300",
+                )}
+              >
+                <span className="flex items-center justify-between">
+                  <span className="flex items-center gap-2 text-sm font-semibold text-stone-900">
+                    <Icon size={16} className={selected ? "text-brand-700" : "text-stone-400"} />
+                    {option.title}
+                  </span>
+                  {selected ? <CheckCircle size={16} className="text-brand-700" /> : null}
+                </span>
+                <span className="mt-1 block text-xs text-stone-500">{option.description}</span>
+                <span className="mt-2 block space-y-0.5">
+                  {option.bullets.map((bullet) => (
+                    <span key={bullet} className="flex items-center gap-1.5 text-[11px] text-stone-500">
+                      <span className="h-1 w-1 rounded-full bg-brand-400" />
+                      {bullet}
+                    </span>
+                  ))}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="First name" required>
+          <Input
+            required
+            value={firstName}
+            onChange={(event) => setFirstName(event.target.value)}
+            placeholder="Maria"
+            autoComplete="given-name"
+          />
+        </Field>
+        <Field label="Last name" required>
+          <Input
+            required
+            value={lastName}
+            onChange={(event) => setLastName(event.target.value)}
+            placeholder="Santos"
+            autoComplete="family-name"
+          />
+        </Field>
+      </div>
+
+      <Field label="Middle name" hint="Optional">
+        <Input
+          value={middleName}
+          onChange={(event) => setMiddleName(event.target.value)}
+          placeholder="Clara"
+          autoComplete="additional-name"
+        />
+      </Field>
+
+      <Field label="Email address" required>
+        <Input
+          type="email"
+          required
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
+          placeholder="you@cropdirect.ph"
+          autoComplete="email"
+        />
+      </Field>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Password" hint="At least 6 characters" required>
+          <Input
+            type="password"
+            required
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            placeholder="••••••••"
+            autoComplete="new-password"
+          />
+        </Field>
+        <Field label="Confirm password" required>
+          <Input
+            type="password"
+            required
+            value={confirm}
+            onChange={(event) => setConfirm(event.target.value)}
+            placeholder="••••••••"
+            autoComplete="new-password"
+          />
+        </Field>
+      </div>
+
+      {role === "buyer" ? (
+        <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4">
+          <p className="flex items-center gap-2 text-sm font-semibold text-amber-900">
+            <ShieldCheck size={16} /> Buyer verification
+          </p>
+          <p className="mt-1 text-xs leading-5 text-amber-800">
+            Tell us which document you will present. An admin reviews buyer documents before your
+            bidding privileges are trusted. Scanned uploads are handled outside this pilot.
+          </p>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <Field label="Document type" required>
+              <Select value={documentType} onChange={(event) => setDocumentType(event.target.value)}>
+                {DOCUMENT_TYPES.map((type) => (
+                  <option key={type} value={type}>
+                    {type}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Reference / notes" hint="Optional">
+              <Input
+                value={documentReference}
+                onChange={(event) => setDocumentReference(event.target.value)}
+                placeholder="DTI No. 1234567"
+              />
+            </Field>
+          </div>
+        </div>
+      ) : null}
+
+      <Button type="submit" size="lg" className="w-full" loading={loading}>
+        Create account
+        {!loading ? <ArrowRight size={16} /> : null}
+      </Button>
+
+      <p className="text-center text-sm text-stone-500">
+        Already have an account?{" "}
+        <Link href="/login" className="font-semibold text-brand-700 hover:text-brand-800">
+          Sign in
+        </Link>
+      </p>
+    </form>
+  );
+}
