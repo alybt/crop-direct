@@ -1,0 +1,313 @@
+-- ============================================================
+-- CropDirect — Updated Raw Reference Schema (MySQL / MariaDB)
+-- Synchronized with updated ER Diagram, metrics, profit shares, and payments.
+-- ============================================================
+
+CREATE TABLE users (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    first_name VARCHAR(100) NOT NULL,
+    middle_name VARCHAR(100) NULL,
+    last_name VARCHAR(100) NOT NULL,
+    email VARCHAR(255) NOT NULL UNIQUE,
+    password VARCHAR(255) NOT NULL,
+    role VARCHAR(50) NULL,
+    verification VARCHAR(50) NULL,
+    deleted_at TIMESTAMP NULL DEFAULT NULL
+);
+
+CREATE TABLE password_reset_tokens (
+    email VARCHAR(255) PRIMARY KEY,
+    token VARCHAR(255) NOT NULL,
+    created_at TIMESTAMP NULL DEFAULT NULL
+);
+
+CREATE TABLE sessions (
+    id VARCHAR(255) PRIMARY KEY,
+    user_id BIGINT UNSIGNED NULL,
+    ip_address VARCHAR(45) NULL,
+    user_agent TEXT NULL,
+    payload LONGTEXT NOT NULL,
+    last_activity INT NOT NULL,
+    KEY sessions_user_id_index (user_id),
+    KEY sessions_last_activity_index (last_activity)
+);
+
+CREATE TABLE personal_access_tokens (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    tokenable_type VARCHAR(255) NOT NULL,
+    tokenable_id BIGINT UNSIGNED NOT NULL,
+    name TEXT NOT NULL,
+    token VARCHAR(64) NOT NULL UNIQUE,
+    abilities TEXT NULL,
+    last_used_at TIMESTAMP NULL DEFAULT NULL,
+    expires_at TIMESTAMP NULL DEFAULT NULL,
+    created_at TIMESTAMP NULL DEFAULT NULL,
+    updated_at TIMESTAMP NULL DEFAULT NULL,
+    KEY personal_access_tokens_tokenable_type_tokenable_id_index (tokenable_type, tokenable_id),
+    KEY personal_access_tokens_expires_at_index (expires_at)
+);
+
+CREATE TABLE documents (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT UNSIGNED NOT NULL,
+    document_type VARCHAR(100) NOT NULL,
+    status VARCHAR(50) NULL,
+    verified_at TIMESTAMP NULL DEFAULT NULL,
+    CONSTRAINT fk_documents_user_id FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT
+);
+
+-- ------------------------------------------------------------
+-- Farm setup
+-- ------------------------------------------------------------
+
+CREATE TABLE crops (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    crop_name VARCHAR(100) NOT NULL
+);
+
+CREATE TABLE workers (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(150) NOT NULL,
+    salary DECIMAL(10, 2) NULL
+);
+
+CREATE TABLE cycles (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    crop_id BIGINT UNSIGNED NOT NULL,
+    farmer_id BIGINT UNSIGNED NOT NULL,
+    tree_count INT NULL DEFAULT NULL,
+    total_puhunan DECIMAL(12, 2) NULL DEFAULT NULL,
+    status VARCHAR(50) NULL,
+    target_profit DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+    length_days INT NULL,
+    starting_date DATE NULL,
+    end_date DATE NULL,
+    stage VARCHAR(50) NULL,
+    date_from DATE NULL,
+    date_to DATE NULL,
+    deleted_at TIMESTAMP NULL DEFAULT NULL,
+    CONSTRAINT fk_cycles_crop_id FOREIGN KEY (crop_id) REFERENCES crops(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_cycles_farmer_id FOREIGN KEY (farmer_id) REFERENCES users(id) ON DELETE RESTRICT
+);
+
+CREATE TABLE cycle_calculators (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    cycle_id BIGINT UNSIGNED NOT NULL,
+    desired_profit DECIMAL(12, 2) NULL DEFAULT 0.00,
+    expected_yield_kg DECIMAL(10, 2) NULL DEFAULT NULL,
+    target_selling_price_per_kg DECIMAL(10, 2) NULL DEFAULT NULL,
+    projected_roi_percentage DECIMAL(5, 2) NULL DEFAULT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_cycle_calculators_cycle_id FOREIGN KEY (cycle_id) REFERENCES cycles(id) ON DELETE RESTRICT
+);
+
+-- ------------------------------------------------------------
+-- Expenses, results and performance metrics
+-- ------------------------------------------------------------
+
+CREATE TABLE expenses (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    cycle_id BIGINT UNSIGNED NOT NULL,
+    supplier_name VARCHAR(150) NULL,
+    date DATE NULL,
+    notes TEXT NULL,
+    stage VARCHAR(50) NULL,
+    CONSTRAINT fk_expenses_cycle_id FOREIGN KEY (cycle_id) REFERENCES cycles(id) ON DELETE RESTRICT
+);
+
+CREATE TABLE expense_items (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    expense_id BIGINT UNSIGNED NOT NULL,
+    worker_id BIGINT UNSIGNED NULL,
+    expense_date DATE NULL,
+    category VARCHAR(100) NULL,
+    description TEXT NULL,
+    qty DECIMAL(10, 2) NOT NULL DEFAULT 1.00,
+    unit_price DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+    total_amount DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+    CONSTRAINT fk_expense_items_expense_id FOREIGN KEY (expense_id) REFERENCES expenses(id) ON DELETE CASCADE,
+    CONSTRAINT fk_expense_items_worker_id FOREIGN KEY (worker_id) REFERENCES workers(id) ON DELETE SET NULL
+);
+
+CREATE TABLE results (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    cycle_id BIGINT UNSIGNED NOT NULL,
+    total_revenue DECIMAL(12, 2) NULL DEFAULT NULL,
+    total_transport_cost DECIMAL(10, 2) NULL DEFAULT NULL,
+    final_net_profit DECIMAL(12, 2) NULL DEFAULT NULL,
+    CONSTRAINT fk_results_cycle_id FOREIGN KEY (cycle_id) REFERENCES cycles(id) ON DELETE RESTRICT
+);
+
+CREATE TABLE cycle_metrics (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    cycle_id BIGINT UNSIGNED NOT NULL,
+    cost_per_tree DECIMAL(10, 2) NULL DEFAULT NULL,
+    yield_per_tree_kg DECIMAL(10, 2) NULL DEFAULT NULL,
+    cost_per_kg DECIMAL(10, 2) NULL DEFAULT NULL,
+    break_even_price_per_kg DECIMAL(10, 2) NULL DEFAULT NULL,
+    average_selling_price_per_kg DECIMAL(10, 2) NULL DEFAULT NULL,
+    net_income DECIMAL(12, 2) NULL DEFAULT NULL,
+    net_income_per_tree DECIMAL(10, 2) NULL DEFAULT NULL,
+    profit_margin_percentage DECIMAL(5, 2) NULL DEFAULT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_cycle_metrics_cycle_id FOREIGN KEY (cycle_id) REFERENCES cycles(id) ON DELETE RESTRICT
+);
+
+-- New Table for Cycle Profit-Sharing Breakdown
+CREATE TABLE cycle_profit_shares (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    cycle_id BIGINT UNSIGNED NOT NULL,
+    stakeholder_role VARCHAR(150) NOT NULL,               -- e.g., 'Tree owner', 'Spray team + financier (combined)'
+    share_count INT NULL DEFAULT NULL,                    -- e.g., 1 or 4
+    percentage DECIMAL(5, 2) NOT NULL,                    -- e.g., 20.00 or 80.00
+    description TEXT NULL,                                -- e.g., 'Owner of the tree' or 'Divided among booked shares...'
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_cycle_profit_shares_cycle_id FOREIGN KEY (cycle_id) REFERENCES cycles(id) ON DELETE RESTRICT
+);
+
+-- ------------------------------------------------------------
+-- Harvest, local sales and marketplace
+-- ------------------------------------------------------------
+
+CREATE TABLE stocks (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    cycle_id BIGINT UNSIGNED NOT NULL,
+    quantity_harvested_kg DECIMAL(10, 2) NULL DEFAULT NULL,
+    quantity_remaining_kg DECIMAL(10, 2) NULL DEFAULT NULL,
+    quality_grade VARCHAR(50) NULL,
+    CONSTRAINT fk_stocks_cycle_id FOREIGN KEY (cycle_id) REFERENCES cycles(id) ON DELETE RESTRICT
+);
+
+CREATE TABLE local_buys (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    stock_id BIGINT UNSIGNED NOT NULL,
+    quantity DECIMAL(10, 2) NULL DEFAULT NULL,
+    price_per_kg DECIMAL(10, 2) NULL DEFAULT NULL,
+    CONSTRAINT fk_local_buys_stock_id FOREIGN KEY (stock_id) REFERENCES stocks(id) ON DELETE RESTRICT
+);
+
+CREATE TABLE listings (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    stock_id BIGINT UNSIGNED NOT NULL,
+    quantity_kg DECIMAL(10, 2) NULL DEFAULT NULL,
+    asking_price_per_kg DECIMAL(10, 2) NULL DEFAULT NULL,
+    is_transportation_avail BOOLEAN NULL,
+    status VARCHAR(50) NULL,
+    CONSTRAINT fk_listings_stock_id FOREIGN KEY (stock_id) REFERENCES stocks(id) ON DELETE RESTRICT
+);
+
+CREATE TABLE offers (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    buyer_id BIGINT UNSIGNED NOT NULL,
+    listing_id BIGINT UNSIGNED NOT NULL,
+    offered_price_per_kg DECIMAL(10, 2) NULL DEFAULT NULL,
+    valid_until TIMESTAMP NULL DEFAULT NULL,
+    password VARCHAR(255) NULL,
+    role VARCHAR(50) NULL,
+    status VARCHAR(50) NULL,
+    verification VARCHAR(50) NULL,
+    CONSTRAINT fk_offers_buyer_id FOREIGN KEY (buyer_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_offers_listing_id FOREIGN KEY (listing_id) REFERENCES listings(id) ON DELETE RESTRICT
+);
+
+-- ------------------------------------------------------------
+-- Deals, inspections, adjustments and payments
+-- ------------------------------------------------------------
+
+CREATE TABLE deals (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    offer_id BIGINT UNSIGNED NOT NULL,
+    agreed_price_per_kg DECIMAL(10, 2) NULL DEFAULT NULL,
+    agree_price_per_kg DECIMAL(10, 2) NULL DEFAULT NULL,
+    delivery_date DATE NULL,
+    status VARCHAR(50) NULL,
+    cancellation_reason TEXT NULL,
+    CONSTRAINT fk_deals_offer_id FOREIGN KEY (offer_id) REFERENCES offers(id) ON DELETE RESTRICT
+);
+
+CREATE TABLE adjustments (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    deal_id BIGINT UNSIGNED NOT NULL,
+    original_price DECIMAL(10, 2) NULL DEFAULT NULL,
+    revised_price DECIMAL(10, 2) NULL DEFAULT NULL,
+    reason TEXT NULL,
+    CONSTRAINT fk_adjustments_deal_id FOREIGN KEY (deal_id) REFERENCES deals(id) ON DELETE RESTRICT
+);
+
+CREATE TABLE deal_inspections (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    deal_id BIGINT UNSIGNED NOT NULL,
+    arrival_date DATE NULL,
+    inspection_status VARCHAR(50) NULL,
+    accepted BOOLEAN NULL,
+    status VARCHAR(50) NULL,
+    reason TEXT NULL,
+    CONSTRAINT fk_deal_inspections_deal_id FOREIGN KEY (deal_id) REFERENCES deals(id) ON DELETE RESTRICT
+);
+
+CREATE TABLE payments (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    deal_id_local_id BIGINT UNSIGNED NOT NULL,
+    payment_type VARCHAR(50) NULL,
+    amount DECIMAL(10, 2) NULL DEFAULT NULL,
+    paid_in VARCHAR(50) NULL,
+    paid_at TIMESTAMP NULL DEFAULT NULL,
+    payment_status VARCHAR(30) NULL DEFAULT NULL,
+    currency VARCHAR(10) NULL DEFAULT NULL,
+    payrex_checkout_id VARCHAR(255) NULL DEFAULT NULL,
+    payrex_payment_intent_id VARCHAR(255) NULL DEFAULT NULL,
+    payrex_payment_id VARCHAR(255) NULL DEFAULT NULL,
+    payrex_status VARCHAR(30) NULL DEFAULT NULL,
+    failure_reason TEXT NULL,
+    UNIQUE KEY uq_payments_payrex_checkout_id (payrex_checkout_id),
+    KEY idx_payments_payrex_payment_intent_id (payrex_payment_intent_id),
+    KEY idx_payments_payrex_payment_id (payrex_payment_id),
+    CONSTRAINT fk_payments_deal_id FOREIGN KEY (deal_id_local_id) REFERENCES deals(id) ON DELETE RESTRICT
+);
+
+-- ------------------------------------------------------------
+-- Refunds and PayRex webhook events
+-- ------------------------------------------------------------
+
+CREATE TABLE refunds (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    deal_id BIGINT UNSIGNED NOT NULL,
+    amount DECIMAL(10, 2) NULL DEFAULT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'requested',
+    reason TEXT NULL,
+    requested_at TIMESTAMP NULL DEFAULT NULL,
+    refunded_at TIMESTAMP NULL DEFAULT NULL,
+    refund_note TEXT NULL,
+    payrex_refund_id VARCHAR(255) NULL DEFAULT NULL,
+    payrex_status VARCHAR(30) NULL DEFAULT NULL,
+    created_at TIMESTAMP NULL DEFAULT NULL,
+    updated_at TIMESTAMP NULL DEFAULT NULL,
+    UNIQUE KEY uq_refunds_deal_id (deal_id),
+    UNIQUE KEY uq_refunds_payrex_refund_id (payrex_refund_id),
+    CONSTRAINT fk_refunds_deal_id FOREIGN KEY (deal_id) REFERENCES deals(id) ON DELETE RESTRICT
+);
+
+CREATE TABLE payrex_events (
+    id VARCHAR(255) PRIMARY KEY,
+    type VARCHAR(100) NULL DEFAULT NULL,
+    payload LONGTEXT NULL,
+    processed_at TIMESTAMP NULL DEFAULT NULL,
+    created_at TIMESTAMP NULL DEFAULT NULL,
+    updated_at TIMESTAMP NULL DEFAULT NULL
+);
+
+-- ------------------------------------------------------------
+-- Messaging
+-- ------------------------------------------------------------
+
+CREATE TABLE chats (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    from_id BIGINT UNSIGNED NOT NULL,
+    to_id BIGINT UNSIGNED NOT NULL,
+    messages TEXT NOT NULL,
+    time_stamp TIMESTAMP NULL DEFAULT NULL,
+    seen BOOLEAN NOT NULL DEFAULT FALSE,
+    status VARCHAR(50) NULL,
+    CONSTRAINT fk_chats_from_id FOREIGN KEY (from_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_chats_to_id FOREIGN KEY (to_id) REFERENCES users(id) ON DELETE RESTRICT
+);

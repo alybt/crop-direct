@@ -26,7 +26,7 @@ class ManagerCycleTest extends TestCase
 
     public function test_manager_can_create_mango_cycle_with_tree_count_and_expected_yield_without_upfront_profit(): void
     {
-        $manager = User::where('email', 'antonio@cropdirect.ph')->first();
+        $manager = User::where('email', 'manager@cropdirect.ph')->first();
         $this->assertNotNull($manager);
 
         // Focus exclusively on Mango Tree
@@ -81,7 +81,7 @@ class ManagerCycleTest extends TestCase
 
     public function test_expenses_can_be_logged_for_different_things(): void
     {
-        $manager = User::where('email', 'antonio@cropdirect.ph')->first();
+        $manager = User::where('email', 'manager@cropdirect.ph')->first();
         $mangoCrop = Crop::firstOrCreate(['crop_name' => 'Mango Tree']);
         $worker = Worker::first();
 
@@ -131,7 +131,7 @@ class ManagerCycleTest extends TestCase
 
     public function test_can_add_harvested_volume_per_grade_in_this_cycle(): void
     {
-        $manager = User::where('email', 'antonio@cropdirect.ph')->first();
+        $manager = User::where('email', 'manager@cropdirect.ph')->first();
         $cycle = Cycle::where('farmer_id', $manager->id)->first();
 
         // 1. Add Class A harvest
@@ -170,7 +170,7 @@ class ManagerCycleTest extends TestCase
 
     public function test_desired_profit_is_set_near_cycle_end_and_listing_is_created_based_on_cycle(): void
     {
-        $manager = User::where('email', 'antonio@cropdirect.ph')->first();
+        $manager = User::where('email', 'manager@cropdirect.ph')->first();
         $cycle = Cycle::where('farmer_id', $manager->id)->first();
 
         // Create harvest lot

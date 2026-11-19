@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Expense extends Model
 {
@@ -16,6 +17,11 @@ class Expense extends Model
 
     protected $fillable = [
         'cycle_id',
+        'supplier_name',
+        'date',
+        'notes',
+        'stage',
+        // Kept for compatibility with records created before expense_items existed.
         'category',
         'worker_id',
         'amount',
@@ -27,6 +33,7 @@ class Expense extends Model
     {
         return [
             'amount' => 'decimal:2',
+            'date' => 'date',
             'expense_date' => 'date',
             'input_date' => 'datetime',
         ];
@@ -40,5 +47,10 @@ class Expense extends Model
     public function worker(): BelongsTo
     {
         return $this->belongsTo(Worker::class, 'worker_id');
+    }
+
+    public function items(): HasMany
+    {
+        return $this->hasMany(ExpenseItem::class, 'expense_id');
     }
 }

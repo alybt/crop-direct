@@ -35,4 +35,15 @@ return [
         ],
     ],
 
+    'payrex' => [
+        'mode' => env('PAYREX_MODE', 'test'),
+        'key' => env('PAYREX_PUBLIC_KEY'),
+        'secret' => env('PAYREX_SECRET_KEY'),
+        'webhook_secret' => env('PAYREX_WEBHOOK_SECRET'),
+        'currency' => env('PAYREX_CURRENCY', 'PHP'),
+        'payment_methods' => env('PAYREX_PAYMENT_METHODS', 'card,gcash,maya'),
+        'success_url' => env('PAYREX_SUCCESS_URL'),
+        'cancel_url' => env('PAYREX_CANCEL_URL'),
+    ],
+
 ];

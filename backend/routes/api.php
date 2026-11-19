@@ -10,6 +10,9 @@ use App\Http\Controllers\WorkerController;
 use App\Http\Controllers\CycleController;
 use App\Http\Controllers\CycleCalculatorController;
 use App\Http\Controllers\ExpenseController;
+use App\Http\Controllers\ExpenseItemController;
+use App\Http\Controllers\CycleMetricController;
+use App\Http\Controllers\CycleProfitShareController;
 use App\Http\Controllers\ResultController;
 use App\Http\Controllers\StockController;
 use App\Http\Controllers\LocalBuyController;
@@ -19,6 +22,8 @@ use App\Http\Controllers\DealController;
 use App\Http\Controllers\AdjustmentController;
 use App\Http\Controllers\DealInspectionController;
 use App\Http\Controllers\PaymentController;
+use App\Http\Controllers\RefundController;
+use App\Http\Controllers\PayrexController;
 use App\Http\Controllers\ChatController;
 
 /*
@@ -57,6 +62,33 @@ Route::post('chats/seen/{fromId}/{toId}', [ChatController::class, 'markAsSeen'])
 
 /*
 |--------------------------------------------------------------------------
+| Reference-schema workflow routes
+|--------------------------------------------------------------------------
+*/
+Route::post('cycle-metrics/recalculate/{cycle}', [CycleMetricController::class, 'recalculate']);
+Route::post('cycle-profit-shares/initialize/{cycle}', [CycleProfitShareController::class, 'initialize']);
+
+/*
+|--------------------------------------------------------------------------
+| Deal Resolution Routes
+|--------------------------------------------------------------------------
+*/
+Route::post('deals/{deal}/resolve', [DealController::class, 'resolve']);
+Route::post('deals/{deal}/request-refund', [RefundController::class, 'requestRefund']);
+Route::post('deals/{deal}/refund', [RefundController::class, 'refund']);
+
+/*
+|--------------------------------------------------------------------------
+| PayRex Payment Routes
+|--------------------------------------------------------------------------
+*/
+// PayRex calls this directly with a signed payload, so it stays outside auth.
+Route::post('payrex/webhook', [PayrexController::class, 'webhook']);
+Route::post('deals/{deal}/payrex-checkout', [PayrexController::class, 'checkout']);
+Route::post('payrex/checkout/{payment}/confirm', [PayrexController::class, 'confirm'])->whereNumber('payment');
+
+/*
+|--------------------------------------------------------------------------
 | Core API Resource Routes
 |--------------------------------------------------------------------------
 */
@@ -69,9 +101,12 @@ Route::apiResource('crops', CropController::class);
 Route::apiResource('workers', WorkerController::class);
 Route::apiResource('cycles', CycleController::class);
 Route::apiResource('cycle-calculators', CycleCalculatorController::class);
+Route::apiResource('cycle-metrics', CycleMetricController::class);
+Route::apiResource('cycle-profit-shares', CycleProfitShareController::class);
 
 // Financials, Expenses & Harvest
 Route::apiResource('expenses', ExpenseController::class);
+Route::apiResource('expense-items', ExpenseItemController::class);
 Route::apiResource('results', ResultController::class);
 Route::apiResource('stocks', StockController::class);
 Route::apiResource('local-buys', LocalBuyController::class);

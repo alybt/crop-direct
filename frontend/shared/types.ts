@@ -48,6 +48,10 @@ export interface Cycle {
   total_puhunan?: Numeric;
   status?: string | null;
   target_profit?: Numeric;
+  length_days?: number | null;
+  starting_date?: string | null;
+  end_date?: string | null;
+  stage?: string | null;
   date_from?: string | null;
   date_to?: string | null;
   duration_days?: number | null;
@@ -57,6 +61,8 @@ export interface Cycle {
   expenses?: Expense[];
   results?: ResultRecord[];
   stocks?: Stock[];
+  metrics?: CycleMetric[];
+  profit_shares?: CycleProfitShare[];
 }
 
 export interface Worker {
@@ -69,6 +75,10 @@ export interface Worker {
 export interface Expense {
   id: number;
   cycle_id: number;
+  supplier_name?: string | null;
+  date?: string | null;
+  notes?: string | null;
+  stage?: string | null;
   category?: string | null;
   worker_id?: number | null;
   amount: Numeric;
@@ -76,6 +86,47 @@ export interface Expense {
   input_date?: string | null;
   cycle?: Cycle;
   worker?: Worker | null;
+  items?: ExpenseItem[];
+}
+
+export interface ExpenseItem {
+  id: number;
+  expense_id: number;
+  worker_id?: number | null;
+  expense_date?: string | null;
+  category?: string | null;
+  description?: string | null;
+  qty: Numeric;
+  unit_price: Numeric;
+  total_amount: Numeric;
+  worker?: Worker | null;
+  expense?: Expense;
+}
+
+export interface CycleMetric {
+  id: number;
+  cycle_id: number;
+  cost_per_tree?: Numeric;
+  yield_per_tree_kg?: Numeric;
+  cost_per_kg?: Numeric;
+  break_even_price_per_kg?: Numeric;
+  average_selling_price_per_kg?: Numeric;
+  net_income?: Numeric;
+  net_income_per_tree?: Numeric;
+  profit_margin_percentage?: Numeric;
+  created_at?: string | null;
+  cycle?: Cycle;
+}
+
+export interface CycleProfitShare {
+  id: number;
+  cycle_id: number;
+  stakeholder_role: string;
+  share_count?: number | null;
+  percentage: Numeric;
+  description?: string | null;
+  created_at?: string | null;
+  cycle?: Cycle;
 }
 
 export interface ResultRecord {
@@ -146,6 +197,7 @@ export interface DealInspection {
   inspection_status?: string | null;
   accepted?: boolean | null;
   status?: string | null;
+  reason?: string | null;
   deal?: Deal;
 }
 
@@ -156,6 +208,34 @@ export interface Payment {
   amount?: Numeric;
   paid_in?: string | null;
   paid_at?: string | null;
+  /** Null for legacy recorded payments; PayRex uses pending/succeeded/expired/failed. */
+  payment_status?: string | null;
+  currency?: string | null;
+  payrex_checkout_id?: string | null;
+  payrex_payment_intent_id?: string | null;
+  payrex_payment_id?: string | null;
+  payrex_status?: string | null;
+  failure_reason?: string | null;
+}
+
+export interface Refund {
+  id: number;
+  deal_id: number;
+  amount?: Numeric;
+  status?: string | null;
+  reason?: string | null;
+  requested_at?: string | null;
+  refunded_at?: string | null;
+  refund_note?: string | null;
+  payrex_refund_id?: string | null;
+  payrex_status?: string | null;
+  deal?: Deal;
+}
+
+export interface PayrexCheckoutResponse {
+  url: string;
+  checkout_id: string;
+  payment_id: number;
 }
 
 export interface Deal {
@@ -165,10 +245,15 @@ export interface Deal {
   agree_price_per_kg?: Numeric;
   delivery_date?: string | null;
   status?: string | null;
+  cancellation_reason?: string | null;
   offer?: Offer;
   adjustments?: Adjustment[];
+  /** Laravel serializes the Eloquent relation as `dealInspections`. */
+  dealInspections?: DealInspection[];
+  /** Kept for older API responses that used snake_case. */
   deal_inspections?: DealInspection[];
   payments?: Payment[];
+  refund?: Refund | null;
 }
 
 export interface ChatMessage {

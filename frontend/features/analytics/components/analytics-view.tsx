@@ -1,11 +1,22 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/shared/providers/auth-provider";
+import { useToast } from "@/shared/providers/toast-provider";
 import { useAsync } from "@/shared/hooks/use-async";
-import { getCycle, listCycles, listDeals, listDocuments, listListings, listUsers } from "@/shared/api/resources";
+import {
+  getCycle,
+  initializeProfitShares,
+  listCycles,
+  listDeals,
+  listDocuments,
+  listListings,
+  listProfitShares,
+  listUsers,
+} from "@/shared/api/resources";
+import { getErrorMessage } from "@/shared/api/client";
 import { loadFullCycles } from "@/shared/api/aggregate";
-import type { Cycle, Deal, DocumentRecord, User } from "@/shared/types";
+import type { Cycle, CycleProfitShare, Deal, DocumentRecord, User } from "@/shared/types";
 import {
   cyclePuhunan,
   cycleYield,
@@ -33,6 +44,7 @@ import { StatCard } from "@/shared/ui/stat-card";
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
+import { Field, Select } from "@/shared/ui/input";
 import { LinkButton } from "@/shared/ui/link-button";
 import { Alert } from "@/shared/ui/alert";
 import { PageLoading } from "@/shared/ui/spinner";
@@ -404,6 +416,13 @@ export function AnalyticsView() {
             </CardContent>
           </Card>
 
+          <ProfitSharingCard
+            cycles={performance.map((entry) => entry.cycle)}
+            netByCycle={Object.fromEntries(
+              performance.map((entry) => [entry.cycle.id, entry.net]),
+            )}
+          />
+
           <Card>
             <CardHeader>
               <CardTitle>Deal status mix</CardTitle>
@@ -454,5 +473,157 @@ function AdminOverview({ data }: { data: AnalyticsData }) {
         tone="blue"
       />
     </div>
+  );
+}
+
+function ProfitSharingCard({
+  cycles,
+  netByCycle,
+}: {
+  cycles: Cycle[];
+  netByCycle: Record<number, number>;
+}) {
+  const { toast } = useToast();
+  const [shares, setShares] = useState<CycleProfitShare[]>([]);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+
+    listProfitShares()
+      .then((items) => {
+        if (active) setShares(items);
+      })
+      .catch((reason: unknown) => {
+        if (active) setError(getErrorMessage(reason));
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (cycles.length > 0 && !cycles.some((cycle) => cycle.id === selectedId)) {
+      setSelectedId(cycles[0].id);
+    }
+  }, [cycles, selectedId]);
+
+  const selectedCycle = cycles.find((cycle) => cycle.id === selectedId) ?? null;
+  const cycleShares = shares.filter((share) => share.cycle_id === selectedId);
+  const net = selectedId ? (netByCycle[selectedId] ?? 0) : 0;
+  const totalPercentage = cycleShares.reduce((sum, share) => sum + num(share.percentage), 0);
+
+  async function handleInitialize() {
+    if (!selectedCycle) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const created = await initializeProfitShares(selectedCycle.id);
+      setShares((current) => [
+        ...current.filter((share) => share.cycle_id !== selectedCycle.id),
+        ...created,
+      ]);
+      toast({ title: "Default profit split loaded", variant: "success" });
+    } catch (reason: unknown) {
+      setError(getErrorMessage(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <div>
+          <CardTitle>Profit sharing</CardTitle>
+          <p className="mt-1 text-sm text-stone-500">
+            Interview rule: 1 share for the tree owner, 4 for the spray team and financier.
+          </p>
+        </div>
+        <Badge tone={Math.abs(totalPercentage - 100) < 0.01 ? "emerald" : "amber"}>
+          {percent(totalPercentage)} allocated
+        </Badge>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {error ? <Alert tone="error">{error}</Alert> : null}
+
+        {cycles.length > 0 ? (
+          <Field label="Cycle">
+            <Select
+              value={selectedId ?? ""}
+              onChange={(event) => setSelectedId(Number(event.target.value))}
+            >
+              {cycles.map((cycle) => (
+                <option key={cycle.id} value={cycle.id}>
+                  {cycle.crop?.crop_name ?? "Mango"} · #{cycle.id} ·{" "}
+                  {dateLabel(cycle.starting_date ?? cycle.date_from)}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        ) : null}
+
+        {cycleShares.length === 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-stone-50 p-4">
+            <p className="text-sm text-stone-500">
+              No share breakdown saved for this cycle. Load the default 1 : 4 split to begin.
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleInitialize}
+              loading={busy}
+              disabled={!selectedCycle}
+            >
+              Load default split
+            </Button>
+          </div>
+        ) : (
+          <TableWrap>
+            <THead>
+              <TR>
+                <TH>Stakeholder</TH>
+                <TH>Shares</TH>
+                <TH className="text-right">Share of profit</TH>
+                <TH className="text-right">Amount from net</TH>
+              </TR>
+            </THead>
+            <TBody>
+              {cycleShares.map((share) => {
+                const amount = (net * num(share.percentage)) / 100;
+                return (
+                  <TR key={share.id}>
+                    <TD>
+                      <p className="font-medium text-stone-800">{share.stakeholder_role}</p>
+                      {share.description ? (
+                        <p className="text-[11px] text-stone-400">{share.description}</p>
+                      ) : null}
+                    </TD>
+                    <TD>{share.share_count ?? "—"}</TD>
+                    <TD className="text-right font-semibold">{percent(share.percentage)}</TD>
+                    <TD
+                      className={`text-right font-semibold ${
+                        amount >= 0 ? "text-emerald-700" : "text-red-600"
+                      }`}
+                    >
+                      {peso(amount)}
+                    </TD>
+                  </TR>
+                );
+              })}
+            </TBody>
+          </TableWrap>
+        )}
+
+        <Alert tone="info" title="Rules from the interview">
+          Sprayers paid daily wages receive no share. If the season fails, the tree owner&apos;s
+          share absorbs the shortfall first. Profit is divided by the shares the financier has
+          booked.
+        </Alert>
+      </CardContent>
+    </Card>
   );
 }

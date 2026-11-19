@@ -34,7 +34,7 @@ class PaymentController extends Controller
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'deal_id_local_id' => 'required|integer',
+            'deal_id_local_id' => 'required|exists:deals,id',
             'payment_type' => 'nullable|string|max:50',
             'amount' => 'required|numeric|min:0',
             'paid_in' => 'nullable|string|max:50',
@@ -52,13 +52,13 @@ class PaymentController extends Controller
 
     public function show(Payment $payment): JsonResponse
     {
-        return response()->json($payment->load(['deal', 'localBuy']));
+        return response()->json($payment->load('deal'));
     }
 
     public function update(Request $request, Payment $payment): JsonResponse
     {
         $validated = $request->validate([
-            'deal_id_local_id' => 'sometimes|required|integer',
+            'deal_id_local_id' => 'sometimes|required|exists:deals,id',
             'payment_type' => 'nullable|string|max:50',
             'amount' => 'sometimes|required|numeric|min:0',
             'paid_in' => 'nullable|string|max:50',

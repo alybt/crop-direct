@@ -5,14 +5,19 @@ import type {
   Crop,
   Cycle,
   CycleCalculator,
+  CycleMetric,
+  CycleProfitShare,
   Deal,
   DealInspection,
   DocumentRecord,
   Expense,
+  ExpenseItem,
   Listing,
   LocalBuy,
   Offer,
+  PayrexCheckoutResponse,
   Payment,
+  Refund,
   ResultRecord,
   Role,
   Stock,
@@ -129,6 +134,10 @@ export function createCycle(payload: {
   total_puhunan?: number | null;
   status?: string;
   target_profit?: number | null;
+  length_days?: number | null;
+  starting_date?: string | null;
+  end_date?: string | null;
+  stage?: string;
   date_from?: string | null;
   date_to?: string | null;
 }): Promise<Cycle> {
@@ -184,13 +193,28 @@ export function listExpenses(params?: Params): Promise<Expense[]> {
   return getList<Expense>("/api/expenses", params);
 }
 
+export interface ExpenseItemPayload {
+  worker_id?: number | null;
+  expense_date?: string | null;
+  category?: string;
+  description?: string | null;
+  qty: number;
+  unit_price: number;
+  total_amount?: number;
+}
+
 export function createExpense(payload: {
   cycle_id: number;
+  supplier_name?: string | null;
+  date?: string | null;
+  notes?: string | null;
+  stage?: string | null;
   category?: string;
   worker_id?: number | null;
-  amount: number;
+  amount?: number;
   expense_date?: string | null;
   input_date?: string | null;
+  items?: ExpenseItemPayload[];
 }): Promise<Expense> {
   return postOne<Expense>("/api/expenses", payload);
 }
@@ -201,6 +225,75 @@ export function updateExpense(id: number, payload: Partial<Expense>): Promise<Ex
 
 export function deleteExpense(id: number): Promise<void> {
   return remove(`/api/expenses/${id}`);
+}
+
+export function listExpenseItems(params?: Params): Promise<ExpenseItem[]> {
+  return getList<ExpenseItem>("/api/expense-items", params);
+}
+
+export function createExpenseItem(payload: {
+  expense_id: number;
+  worker_id?: number | null;
+  expense_date?: string | null;
+  category?: string;
+  description?: string;
+  qty?: number;
+  unit_price?: number;
+  total_amount?: number;
+}): Promise<ExpenseItem> {
+  return postOne<ExpenseItem>("/api/expense-items", payload);
+}
+
+export function updateExpenseItem(
+  id: number,
+  payload: Partial<ExpenseItem>,
+): Promise<ExpenseItem> {
+  return patchOne<ExpenseItem>(`/api/expense-items/${id}`, payload);
+}
+
+export function deleteExpenseItem(id: number): Promise<void> {
+  return remove(`/api/expense-items/${id}`);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Cycle metrics and profit sharing                                           */
+/* -------------------------------------------------------------------------- */
+
+export function listCycleMetrics(params?: Params): Promise<CycleMetric[]> {
+  return getList<CycleMetric>("/api/cycle-metrics", params);
+}
+
+export function recalculateCycleMetrics(cycleId: number): Promise<CycleMetric> {
+  return postOne<CycleMetric>(`/api/cycle-metrics/recalculate/${cycleId}`, {});
+}
+
+export function listProfitShares(params?: Params): Promise<CycleProfitShare[]> {
+  return getList<CycleProfitShare>("/api/cycle-profit-shares", params);
+}
+
+export function initializeProfitShares(cycleId: number): Promise<CycleProfitShare[]> {
+  return postOne<CycleProfitShare[]>(`/api/cycle-profit-shares/initialize/${cycleId}`, {});
+}
+
+export function createProfitShare(payload: {
+  cycle_id: number;
+  stakeholder_role: string;
+  share_count?: number | null;
+  percentage: number;
+  description?: string;
+}): Promise<CycleProfitShare> {
+  return postOne<CycleProfitShare>("/api/cycle-profit-shares", payload);
+}
+
+export function updateProfitShare(
+  id: number,
+  payload: Partial<CycleProfitShare>,
+): Promise<CycleProfitShare> {
+  return patchOne<CycleProfitShare>(`/api/cycle-profit-shares/${id}`, payload);
+}
+
+export function deleteProfitShare(id: number): Promise<void> {
+  return remove(`/api/cycle-profit-shares/${id}`);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -327,6 +420,21 @@ export function updateDeal(id: number, payload: Partial<Deal>): Promise<Deal> {
   return patchOne<Deal>(`/api/deals/${id}`, payload);
 }
 
+export function resolveDeal(
+  id: number,
+  payload: {
+    action: "cancel" | "lower_price";
+    reason: string;
+    revised_price_per_kg?: number;
+    record_inspection?: boolean;
+    arrival_date?: string | null;
+    inspection_status?: string;
+    accepted?: boolean;
+  },
+): Promise<Deal> {
+  return postOne<Deal>(`/api/deals/${id}/resolve`, payload);
+}
+
 export function deleteDeal(id: number): Promise<void> {
   return remove(`/api/deals/${id}`);
 }
@@ -358,6 +466,7 @@ export function createInspection(payload: {
   inspection_status?: string;
   accepted?: boolean;
   status?: string;
+  reason?: string | null;
 }): Promise<DealInspection> {
   return postOne<DealInspection>("/api/deal-inspections", payload);
 }
@@ -385,6 +494,36 @@ export function createPayment(payload: {
 
 export function deletePayment(id: number): Promise<void> {
   return remove(`/api/payments/${id}`);
+}
+
+export function createPayrexCheckout(
+  id: number,
+  payload: { amount: number; payment_type?: string },
+): Promise<PayrexCheckoutResponse> {
+  return postOne<PayrexCheckoutResponse>(`/api/deals/${id}/payrex-checkout`, payload);
+}
+
+export function confirmPayrexCheckout(paymentId: number): Promise<Deal> {
+  return postOne<Deal>(`/api/payrex/checkout/${paymentId}/confirm`, {});
+}
+
+export function requestRefund(
+  id: number,
+  payload: { amount?: number; reason?: string } = {},
+): Promise<Refund> {
+  return postOne<Refund>(`/api/deals/${id}/request-refund`, payload);
+}
+
+export function recordRefund(
+  id: number,
+  payload: {
+    amount: number;
+    refunded_at?: string | null;
+    refund_note?: string | null;
+    via_payrex?: boolean;
+  },
+): Promise<Refund> {
+  return postOne<Refund>(`/api/deals/${id}/refund`, payload);
 }
 
 /* -------------------------------------------------------------------------- */

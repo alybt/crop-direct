@@ -20,6 +20,13 @@ class Payment extends Model
         'amount',
         'paid_in',
         'paid_at',
+        'payrex_checkout_id',
+        'payrex_payment_intent_id',
+        'payrex_payment_id',
+        'payrex_status',
+        'payment_status',
+        'currency',
+        'failure_reason',
     ];
 
     protected function casts(): array
@@ -33,10 +40,5 @@ class Payment extends Model
     public function deal(): BelongsTo
     {
         return $this->belongsTo(Deal::class, 'deal_id_local_id');
-    }
-
-    public function localBuy(): BelongsTo
-    {
-        return $this->belongsTo(LocalBuy::class, 'deal_id_local_id');
     }
 }
