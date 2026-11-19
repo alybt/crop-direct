@@ -275,3 +275,5 @@ crop-direct/
 ```
 
 Frontend import rules (enforced by ESLint): `app` → `features`/`shared`, `features` → `shared` (and its own feature), `shared` → `shared` only.
+
+ngrok http 8080 --url https://laborer-briar-negation.ngrok-free.dev
