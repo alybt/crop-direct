@@ -49,7 +49,7 @@ Daily-wage sprayers are recorded as production costs and do not receive a profit
 
 | Module | Main pages | What it does |
 | --- | --- | --- |
-| Authentication and users | `/login`, `/register`, `/profile`, `/admin/users` | Login, registration, profile editing, user creation/editing, role assignment, and password changes |
+| Authentication and users | `/login`, `/verify`, `/register`, `/profile`, `/admin/users` | Login with email/SMS verification or code-only sign-in, registration with phone verification, profile editing, user creation/editing, role assignment, and password changes |
 | Buyer verification | `/profile`, `/admin/verifications` | Buyers submit verification details; admins approve, reject, or reset them |
 | Dashboard | `/dashboard` | Role-specific summary of cycles, listings, offers, deals, capital, and verification work |
 | Production cycles and puhunan | `/puhunan` | Creates crop cycles, records workers, and tracks itemized production expenses by farming stage |
@@ -65,6 +65,17 @@ Daily-wage sprayers are recorded as production costs and do not receive a profit
 | Delivery voucher | Deal detail | Generates route/location details and records transport cost as a deal adjustment |
 | Messaging | `/messages` | Chat between buyers, managers, and admins |
 | Analytics and profit sharing | `/analytics` | Reviews farm/platform economics, deal status mix, verification counts, and profit-share distribution |
+
+### Sign-in verification
+
+- **Password + 2FA:** `/login` checks the password first, then `/verify` requires both an email code and an SMS code before a Sanctum token is issued.
+- **Code-only sign-in:** choose "Verification code" on `/login` and enter the registered email or mobile number; the single code sent to that channel signs you in.
+- **Registration:** a Philippine mobile number is required; both codes must be entered on `/verify` before the account is usable.
+- Existing accounts without a phone are prompted to add and verify one on their next sign-in.
+- Codes expire after 10 minutes, are single-use, and are rate limited. Email uses Laravel Mail; SMS uses [SMSGate](https://sms-gate.app) by default and can be switched to Semaphore (PH) by editing `SMS_DRIVER` in `backend/.env` only. Without provider credentials, messages are logged locally. See `setup.md` for configuration.
+- **Social sign-in:** "Log in / Sign up with Google" via Supabase Auth. Configure `SUPABASE_URL` / `SUPABASE_ANON_KEY` (backend) and `NEXT_PUBLIC_SUPABASE_*` (frontend) to enable it; new social accounts verify a mobile number on first sign-in. See `setup.md` §3f.
+
+`verification` on a user remains the admin-reviewed **buyer document** status; email/phone verification uses separate `email_verified_at` and `phone_verified_at` fields.
 
 ---
 

@@ -22,9 +22,12 @@ class User extends Authenticatable
         'middle_name',
         'last_name',
         'email',
+        'phone',
         'password',
         'role',
         'verification',
+        'email_verified_at',
+        'phone_verified_at',
     ];
 
     protected $hidden = [
@@ -37,6 +40,8 @@ class User extends Authenticatable
         return [
             'password' => 'hashed',
             'deleted_at' => 'datetime',
+            'email_verified_at' => 'datetime',
+            'phone_verified_at' => 'datetime',
         ];
     }
 

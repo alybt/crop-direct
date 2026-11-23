@@ -20,21 +20,44 @@ class CropDirectApiTest extends TestCase
 
     public function test_auth_login_and_fetch_user(): void
     {
-        $response = $this->postJson('/api/login', [
+        // Password login now issues a verification challenge first. Seeded accounts
+        // have no phone number, so the first step is to supply and verify one.
+        $login = $this->postJson('/api/login', [
             'email' => 'admin@cropdirect.ph',
             'password' => 'password123',
         ]);
 
-        $response->assertStatus(200)
-            ->assertJsonStructure(['message', 'user', 'token']);
+        $login->assertStatus(200)
+            ->assertJsonPath('verification_required', true)
+            ->assertJsonPath('phone_required', true)
+            ->assertJsonMissingPath('token');
 
-        $token = $response->json('token');
+        $challenge = $login->json('challenge_token');
 
-        $userResponse = $this->withHeader('Authorization', "Bearer {$token}")
+        $phoneStep = $this->postJson('/api/verification/login', [
+            'challenge_token' => $challenge,
+            'phone' => '09171234567',
+            'email_code' => $login->json('codes.email'),
+        ]);
+
+        $phoneStep->assertStatus(200)
+            ->assertJsonPath('phone_required', false)
+            ->assertJsonMissingPath('token');
+
+        $verified = $this->postJson('/api/verification/login', [
+            'challenge_token' => $challenge,
+            'email_code' => $login->json('codes.email'),
+            'sms_code' => $phoneStep->json('codes.phone'),
+        ]);
+
+        $verified->assertStatus(200)->assertJsonStructure(['message', 'user', 'token']);
+
+        $userResponse = $this->withHeader('Authorization', "Bearer {$verified->json('token')}")
             ->getJson('/api/user');
 
         $userResponse->assertStatus(200)
-            ->assertJsonPath('email', 'admin@cropdirect.ph');
+            ->assertJsonPath('email', 'admin@cropdirect.ph')
+            ->assertJsonPath('phone', '639171234567');
     }
 
     public function test_crops_crud_api(): void

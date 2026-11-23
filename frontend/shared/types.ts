@@ -1,5 +1,9 @@
 export type Role = "admin" | "manager" | "buyer";
 
+export type VerificationChannel = "email" | "phone";
+
+export type VerificationFlow = "login_2fa" | "register" | "otp_login" | "social_login";
+
 export type Numeric = number | string | null | undefined;
 
 export interface User {
@@ -8,8 +12,11 @@ export interface User {
   middle_name?: string | null;
   last_name: string;
   email: string;
+  phone?: string | null;
   role: Role;
   verification?: string | null;
+  email_verified_at?: string | null;
+  phone_verified_at?: string | null;
   full_name?: string;
   documents?: DocumentRecord[];
 }

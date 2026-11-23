@@ -6,6 +6,8 @@ import Link from "next/link";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { useToast } from "@/shared/providers/toast-provider";
 import { getErrorMessage } from "@/shared/api/client";
+import { isVerificationChallenge } from "@/shared/api/auth";
+import { saveVerificationChallenge } from "@/shared/lib/verification-challenge";
 import { createDocument } from "@/shared/api/resources";
 import { DOCUMENT_TYPES } from "@/shared/constants";
 import { Alert } from "@/shared/ui/alert";
@@ -14,6 +16,7 @@ import { Field, Input, Select } from "@/shared/ui/input";
 import { cn } from "@/shared/lib/cn";
 import { ArrowRight, CheckCircle, Leaf, ShieldCheck, Store } from "@/shared/ui/icons";
 import type { Role } from "@/shared/types";
+import { SocialSignIn } from "@/features/auth/components/social-sign-in";
 
 const roleOptions: {
   value: Extract<Role, "manager" | "buyer">;
@@ -48,6 +51,7 @@ export function RegisterForm() {
   const [middleName, setMiddleName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [documentType, setDocumentType] = useState<string>(DOCUMENT_TYPES[0]);
@@ -70,15 +74,22 @@ export function RegisterForm() {
 
     setLoading(true);
     try {
-      const created = await register({
+      const response = await register({
         first_name: firstName.trim(),
         middle_name: middleName.trim() || undefined,
         last_name: lastName.trim(),
         email: email.trim(),
+        phone: phone.trim(),
         password,
         role,
         verification: role === "buyer" ? "pending" : "verified",
       });
+
+      const created = response.user;
+      if (!created) {
+        setError("We could not create your account. Please try again.");
+        return;
+      }
 
       if (role === "buyer") {
         try {
@@ -105,10 +116,16 @@ export function RegisterForm() {
         }
       } else {
         toast({
-          title: "Welcome to CropDirect",
-          description: "Start by creating a production cycle in the Puhunan tracker.",
+          title: "Account created",
+          description: "Verify your email and mobile number to activate your account.",
           variant: "success",
         });
+      }
+
+      if (isVerificationChallenge(response)) {
+        saveVerificationChallenge(response, "/dashboard");
+        router.push("/verify");
+        return;
       }
 
       router.replace("/dashboard");
@@ -121,6 +138,8 @@ export function RegisterForm() {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
+      <SocialSignIn mode="register" role={role} nextPath="/dashboard" />
+
       {error ? <Alert tone="error">{error}</Alert> : null}
 
       <div>
@@ -201,6 +220,23 @@ export function RegisterForm() {
           onChange={(event) => setEmail(event.target.value)}
           placeholder="you@cropdirect.ph"
           autoComplete="email"
+        />
+      </Field>
+
+      <Field
+        label="Mobile number"
+        hint="Philippine mobile number, e.g. 09XX XXX XXXX. We'll text a verification code."
+        required
+      >
+        <Input
+          type="tel"
+          required
+          value={phone}
+          onChange={(event) => setPhone(event.target.value)}
+          placeholder="0917 123 4567"
+          autoComplete="tel"
+          pattern={String.raw`(?:\+?63|0)?9\d{9}`}
+          title="Enter a valid Philippine mobile number"
         />
       </Field>
 

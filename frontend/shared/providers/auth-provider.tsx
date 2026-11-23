@@ -7,8 +7,19 @@ import {
   logoutRequest,
   meRequest,
   registerRequest,
+  requestOtpLogin,
+  resendVerificationCode,
+  socialLoginRequest,
+  verifyLoginChallenge,
+  verifyOtpLogin,
+  type AuthResponse,
   type LoginPayload,
+  type LoginVerificationPayload,
+  type OtpLoginPayload,
+  type OtpVerifyPayload,
   type RegisterPayload,
+  type ResendCodePayload,
+  type SocialLoginPayload,
 } from "@/shared/api/auth";
 import type { Role, User } from "@/shared/types";
 
@@ -20,8 +31,13 @@ interface AuthContextValue {
   isBuyer: boolean;
   isAdmin: boolean;
   hasRole: (roles: Role | Role[]) => boolean;
-  login: (payload: LoginPayload) => Promise<User>;
-  register: (payload: RegisterPayload) => Promise<User>;
+  login: (payload: LoginPayload) => Promise<AuthResponse>;
+  register: (payload: RegisterPayload) => Promise<AuthResponse>;
+  socialLogin: (payload: SocialLoginPayload) => Promise<AuthResponse>;
+  requestLoginCode: (payload: OtpLoginPayload) => Promise<AuthResponse>;
+  verifyLoginChallenge: (payload: LoginVerificationPayload) => Promise<AuthResponse>;
+  verifyOtpLogin: (payload: OtpVerifyPayload) => Promise<AuthResponse>;
+  resendVerificationCode: (payload: ResendCodePayload) => Promise<AuthResponse>;
   logout: () => Promise<void>;
   refresh: () => Promise<User | null>;
   setUser: React.Dispatch<React.SetStateAction<User | null>>;
@@ -53,17 +69,48 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     void refresh();
   }, [refresh]);
 
-  const login = useCallback(async (payload: LoginPayload) => {
-    const response = await loginRequest(payload);
-    setUser(response.user);
-    return response.user;
+  // A token is only stored by the API layer once verification is complete.
+  const applyResponse = useCallback((response: AuthResponse): AuthResponse => {
+    if (response.token && response.user) {
+      setUser(response.user);
+    }
+    return response;
   }, []);
 
-  const register = useCallback(async (payload: RegisterPayload) => {
-    const response = await registerRequest(payload);
-    setUser(response.user);
-    return response.user;
-  }, []);
+  const login = useCallback(
+    async (payload: LoginPayload) => applyResponse(await loginRequest(payload)),
+    [applyResponse],
+  );
+
+  const register = useCallback(
+    async (payload: RegisterPayload) => applyResponse(await registerRequest(payload)),
+    [applyResponse],
+  );
+
+  const socialLogin = useCallback(
+    async (payload: SocialLoginPayload) => applyResponse(await socialLoginRequest(payload)),
+    [applyResponse],
+  );
+
+  const requestLoginCode = useCallback(
+    async (payload: OtpLoginPayload) => applyResponse(await requestOtpLogin(payload)),
+    [applyResponse],
+  );
+
+  const submitVerification = useCallback(
+    async (payload: LoginVerificationPayload) => applyResponse(await verifyLoginChallenge(payload)),
+    [applyResponse],
+  );
+
+  const submitOtpLogin = useCallback(
+    async (payload: OtpVerifyPayload) => applyResponse(await verifyOtpLogin(payload)),
+    [applyResponse],
+  );
+
+  const resendCode = useCallback(
+    async (payload: ResendCodePayload) => applyResponse(await resendVerificationCode(payload)),
+    [applyResponse],
+  );
 
   const logout = useCallback(async () => {
     try {
@@ -91,11 +138,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       },
       login,
       register,
+      socialLogin,
+      requestLoginCode,
+      verifyLoginChallenge: submitVerification,
+      verifyOtpLogin: submitOtpLogin,
+      resendVerificationCode: resendCode,
       logout,
       refresh,
       setUser,
     }),
-    [user, loading, login, register, logout, refresh],
+    [user, loading, login, register, socialLogin, requestLoginCode, submitVerification, submitOtpLogin, resendCode, logout, refresh],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -3,6 +3,7 @@
 use Illuminate\Support\Facades\Route;
 
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\VerificationController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\DocumentController;
 use App\Http\Controllers\CropController;
@@ -32,7 +33,17 @@ use App\Http\Controllers\ChatController;
 |--------------------------------------------------------------------------
 */
 Route::post('/register', [AuthController::class, 'register']);
-Route::post('/login', [AuthController::class, 'login']);
+Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
+
+// Social sign-in (Google, etc.) — the frontend completes OAuth with Supabase
+// Auth and exchanges the resulting access token here for a Sanctum token.
+Route::post('/auth/social', [AuthController::class, 'socialLogin'])->middleware('throttle:10,1');
+
+// Email + SMS verification, including passwordless (code-only) sign-in.
+Route::post('/otp/request', [VerificationController::class, 'requestOtpLogin'])->middleware('throttle:5,1');
+Route::post('/otp/verify', [VerificationController::class, 'verifyOtpLogin'])->middleware('throttle:10,1');
+Route::post('/verification/login', [VerificationController::class, 'verifyLogin'])->middleware('throttle:10,1');
+Route::post('/verification/resend', [VerificationController::class, 'resend'])->middleware('throttle:10,1');
 
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/user', [AuthController::class, 'me']);
