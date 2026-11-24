@@ -140,6 +140,18 @@ class SocialAuthTest extends TestCase
             ->assertJsonValidationErrors('access_token');
     }
 
+    public function test_supabase_url_with_rest_path_is_normalized(): void
+    {
+        config(['services.supabase.url' => 'https://test-project.supabase.co/rest/v1/']);
+        $this->fakeSupabaseUser();
+
+        $this->postJson('/api/auth/social', ['access_token' => 'supabase-jwt'])->assertOk();
+
+        Http::assertSent(
+            fn ($request) => $request->url() === 'https://test-project.supabase.co/auth/v1/user',
+        );
+    }
+
     public function test_social_challenge_cannot_be_completed_without_the_sms_code(): void
     {
         $this->fakeSupabaseUser();

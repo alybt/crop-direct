@@ -17,7 +17,7 @@ class SupabaseAuthService
      */
     public function userFromToken(string $accessToken): array
     {
-        $url = rtrim((string) config('services.supabase.url'), '/');
+        $url = $this->baseUrl();
         $key = config('services.supabase.anon_key');
 
         if (! $url || ! $key) {
@@ -52,5 +52,23 @@ class SupabaseAuthService
             'meta' => is_array($data['user_metadata'] ?? null) ? $data['user_metadata'] : [],
             'provider' => (string) ($data['app_metadata']['provider'] ?? 'social'),
         ];
+    }
+
+    /**
+     * Supabase's project URL is sometimes copied from Settings → API as
+     * "https://<ref>.supabase.co/rest/v1/". Keep only the origin so auth
+     * URLs are built correctly in either case.
+     */
+    private function baseUrl(): ?string
+    {
+        $parts = parse_url(trim((string) config('services.supabase.url')));
+
+        if (! $parts || ! in_array($parts['scheme'] ?? null, ['http', 'https'], true) || empty($parts['host'])) {
+            return null;
+        }
+
+        $base = "{$parts['scheme']}://{$parts['host']}";
+
+        return isset($parts['port']) ? "{$base}:{$parts['port']}" : $base;
     }
 }

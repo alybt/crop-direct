@@ -1,6 +1,14 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+const supabaseUrl = (() => {
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL) return undefined;
+  try {
+    // Accept both "https://<ref>.supabase.co" and ".../rest/v1/".
+    return new URL(process.env.NEXT_PUBLIC_SUPABASE_URL).origin;
+  } catch {
+    return undefined;
+  }
+})();
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
 /** Social sign-in buttons are hidden until both env values are set. */
