@@ -14,8 +14,9 @@ import {
   updateStock,
 } from "@/shared/api/resources";
 import { getErrorMessage } from "@/shared/api/client";
-import type { Cycle, Stock } from "@/shared/types";
+import type { Cycle, Listing, Stock } from "@/shared/types";
 import { GRADES } from "@/shared/constants";
+import { canCancelListing } from "@/shared/lib/listings";
 import {
   breakEvenPrice,
   cyclePuhunan,
@@ -54,7 +55,9 @@ import {
   Store,
   Tag,
   Truck,
+  X,
 } from "@/shared/ui/icons";
+import { CancelListingModal } from "@/shared/ui/cancel-listing-modal";
 
 export function HarvestView() {
   const router = useRouter();
@@ -71,6 +74,9 @@ export function HarvestView() {
   const [listingStock, setListingStock] = useState<Stock | null>(null);
   const [localBuyStock, setLocalBuyStock] = useState<Stock | null>(null);
   const [adjustStock, setAdjustStock] = useState<Stock | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<{ listing: Listing; stock: Stock } | null>(
+    null,
+  );
 
   useEffect(() => {
     if (cycles && cycles.length > 0 && !cycles.some((cycle) => cycle.id === selectedId)) {
@@ -314,39 +320,48 @@ export function HarvestView() {
                             </p>
                             <div className="divide-y divide-stone-100">
                               {stockListings.map((listing) => (
-                                <Link
+                                <div
                                   key={listing.id}
-                                  href={`/marketplace/${listing.id}`}
-                                  className="group flex items-center justify-between gap-3 px-3 py-2.5 transition hover:bg-brand-50/60"
+                                  className="flex items-center gap-2 px-3 py-2.5 transition hover:bg-brand-50/60"
                                 >
-                                  <div className="min-w-0">
-                                    <p className="text-xs font-semibold text-stone-800 group-hover:text-brand-800">
-                                      {kg(listing.quantity_kg)} at {peso(listing.asking_price_per_kg)}
-                                      /kg
-                                    </p>
-                                    <p className="flex items-center gap-1 text-[11px] text-stone-400">
-                                      {listing.is_transportation_avail ? (
-                                        <>
-                                          <Truck size={11} /> Transport available
-                                        </>
-                                      ) : (
-                                        "Buyer arranges transport"
-                                      )}
-                                    </p>
-                                  </div>
-                                  <div className="flex shrink-0 items-center gap-2">
+                                  <Link
+                                    href={`/marketplace/${listing.id}`}
+                                    className="group flex min-w-0 flex-1 items-center justify-between gap-3"
+                                  >
+                                    <div className="min-w-0">
+                                      <p className="text-xs font-semibold text-stone-800 group-hover:text-brand-800">
+                                        {kg(listing.quantity_kg)} at{" "}
+                                        {peso(listing.asking_price_per_kg)}/kg
+                                      </p>
+                                      <p className="flex items-center gap-1 text-[11px] text-stone-400">
+                                        {listing.is_transportation_avail ? (
+                                          <>
+                                            <Truck size={11} /> Transport available
+                                          </>
+                                        ) : (
+                                          "Buyer arranges transport"
+                                        )}
+                                      </p>
+                                    </div>
                                     <Badge
-                                      tone={listing.status === "available" ? "emerald" : "stone"}
+                                      tone={canCancelListing(listing) ? "emerald" : "stone"}
                                       dot
                                     >
                                       {listing.status ?? "available"}
                                     </Badge>
-                                    <ArrowRight
-                                      size={13}
-                                      className="text-stone-300 transition group-hover:text-brand-700"
-                                    />
-                                  </div>
-                                </Link>
+                                  </Link>
+                                  {canCancelListing(listing) ? (
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      className="shrink-0 px-2 text-red-600 hover:bg-red-50 hover:text-red-700"
+                                      aria-label={`Cancel listing ${listing.id}`}
+                                      onClick={() => setCancelTarget({ listing, stock })}
+                                    >
+                                      <X size={13} /> Cancel
+                                    </Button>
+                                  ) : null}
+                                </div>
                               ))}
                             </div>
                           </div>
@@ -458,14 +473,31 @@ export function HarvestView() {
                         </TD>
                         <TD>{listing.is_transportation_avail ? "Available" : "Buyer arranges"}</TD>
                         <TD>
-                          <Badge tone={listing.status === "available" ? "emerald" : "stone"}>
+                          <Badge tone={canCancelListing(listing) ? "emerald" : "stone"}>
                             {listing.status ?? "available"}
                           </Badge>
                         </TD>
                         <TD className="text-right">
-                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700">
-                            View <ArrowRight size={13} />
-                          </span>
+                          <div className="flex items-center justify-end gap-2">
+                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700">
+                              View <ArrowRight size={13} />
+                            </span>
+                            {canCancelListing(listing) ? (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="shrink-0 px-2 text-red-600 hover:bg-red-50 hover:text-red-700"
+                                aria-label={`Cancel listing ${listing.id}`}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  setCancelTarget({ listing, stock });
+                                }}
+                                onKeyDown={(event) => event.stopPropagation()}
+                              >
+                                <X size={13} /> Cancel
+                              </Button>
+                            ) : null}
+                          </div>
                         </TD>
                       </TR>
                     )),
@@ -526,6 +558,23 @@ export function HarvestView() {
           toast({ title: "Remaining stock updated", variant: "success" });
           refetch();
         }}
+      />
+
+      <CancelListingModal
+        listing={cancelTarget?.listing ?? null}
+        stock={cancelTarget?.stock ?? null}
+        onClose={() => setCancelTarget(null)}
+        onCancelled={(restored) => {
+          const grade = gradeLabel(cancelTarget?.stock.quality_grade);
+          setCancelTarget(null);
+          toast({
+            title: "Listing cancelled",
+            description: `${kg(restored)} remaining in ${grade} stock.`,
+            variant: "success",
+          });
+          refetch();
+        }}
+        onError={refetch}
       />
     </div>
   );
@@ -936,3 +985,4 @@ function AdjustStockModal({
     </Modal>
   );
 }
+

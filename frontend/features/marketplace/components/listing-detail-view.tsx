@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { useToast } from "@/shared/providers/toast-provider";
 import { useAsync } from "@/shared/hooks/use-async";
@@ -20,6 +21,7 @@ import {
   latestBuyerOffer,
   offerClosedMessage,
 } from "@/shared/lib/offers";
+import { canCancelListing } from "@/shared/lib/listings";
 import { OFFER_STATUS_LABELS, OFFER_STATUS_TONES, VERIFICATION_LABELS, VERIFICATION_TONES } from "@/shared/constants";
 import {
   allocatedPuhunan,
@@ -66,7 +68,9 @@ import {
   ShieldCheck,
   Truck,
   UserCircle,
+  X,
 } from "@/shared/ui/icons";
+import { CancelListingModal } from "@/shared/ui/cancel-listing-modal";
 
 interface ListingDetailData {
   listing: Listing;
@@ -75,8 +79,10 @@ interface ListingDetailData {
 }
 
 export function ListingDetailView({ listingId }: { listingId: number }) {
+  const router = useRouter();
   const { user } = useAuth();
   const { toast } = useToast();
+  const [cancelOpen, setCancelOpen] = useState(false);
 
   const { data, loading, error, refetch } = useAsync<ListingDetailData>(async () => {
     const listing = await getListing(listingId);
@@ -143,9 +149,20 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
         }`}
         actions={
           isOwner ? (
-            <LinkButton href="/offers" variant="outline" size="sm">
-              <Handshake size={14} /> Manage offers
-            </LinkButton>
+            <>
+              <LinkButton href="/offers" variant="outline" size="sm">
+                <Handshake size={14} /> Manage offers
+              </LinkButton>
+              {canCancelListing(listing) && listing.stock ? (
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onClick={() => setCancelOpen(true)}
+                >
+                  <X size={14} /> Cancel listing
+                </Button>
+              ) : null}
+            </>
           ) : isBuyer ? (
             <LinkButton href="/offers" variant="outline" size="sm">
               My offers
@@ -382,6 +399,23 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
           </Card>
         </div>
       </div>
+
+      {isOwner ? (
+        <CancelListingModal
+          listing={cancelOpen ? listing : null}
+          stock={cancelOpen ? (listing.stock ?? null) : null}
+          onClose={() => setCancelOpen(false)}
+          onCancelled={(restored) => {
+            setCancelOpen(false);
+            toast({
+              title: "Listing cancelled",
+              description: `${kg(restored)} returned to harvest stock.`,
+              variant: "success",
+            });
+            router.push("/harvest");
+          }}
+        />
+      ) : null}
     </div>
   );
 }
