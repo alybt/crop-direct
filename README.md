@@ -14,13 +14,14 @@ See [`setup.md`](./setup.md) for local setup instructions.
 
 ## User roles
 
-The application has three login roles:
+The application has four login roles:
 
 | Role | UI label | Main responsibility |
 | --- | --- | --- |
-| `manager` | Manager / Seller | Manages production, publishes lots, evaluates offers, and fulfils deals |
+| `manager` | Manager / Seller | Manages production, publishes lots, evaluates offers, and fulfils deals; can lead one or more branches |
 | `buyer` | Buyer / Bidder | Browses lots, submits offers, pays, confirms delivery, and inspects goods |
-| `admin` | Administrator | Verifies buyers, manages users, and oversees marketplace, deals, and analytics |
+| `business_owner` | Business Owner | Signs up publicly, submits business documents for admin approval, then manages many branches and assigns one manager to each |
+| `admin` | Administrator | Verifies buyers and businesses, manages users, and oversees marketplace, deals, and analytics |
 
 Demo accounts:
 
@@ -29,6 +30,7 @@ Demo accounts:
 | Admin | `admin@cropdirect.ph` | `password123` |
 | Manager | `manager@cropdirect.ph` | `password123` |
 | Buyer | `buyer@cropdirect.ph` | `password123` |
+| Business Owner | `owner@cropdirect.ph` | `password123` |
 
 ### Non-login stakeholders
 
@@ -50,7 +52,8 @@ Daily-wage sprayers are recorded as production costs and do not receive a profit
 | Module | Main pages | What it does |
 | --- | --- | --- |
 | Authentication and users | `/login`, `/verify`, `/register`, `/profile`, `/admin/users` | Login with email/SMS verification or code-only sign-in, registration with phone verification, profile editing, user creation/editing, role assignment, and password changes |
-| Buyer verification | `/profile`, `/admin/verifications` | Buyers submit verification details; admins approve, reject, or reset them |
+| Buyer & business verification | `/profile`, `/admin/verifications` | Buyers and business owners submit verification documents; admins approve, reject, or reset them. Owners can manage branches only after approval |
+| Branches | `/branches` | Business owners create many branches and assign one manager per branch; managers see their assigned branches; admins see all |
 | Dashboard | `/dashboard` | Role-specific summary of cycles, listings, offers, deals, capital, and verification work |
 | Production cycles and puhunan | `/puhunan` | Creates crop cycles, records workers, and tracks itemized production expenses by farming stage |
 | Break-even and cycle metrics | `/break-even` | Computes cost per tree, yield per tree, cost per kg, break-even price, ROI, and projected profit |
@@ -248,8 +251,9 @@ Only successful PayRex payments count as received gateway money. Pending, failed
 
 ## Current implementation notes
 
-- The frontend filters navigation and actions by role; most backend resource endpoints are generic and do not enforce role-based authorization.
-- The frontend requires buyers to be `verified` before submitting offers.
+- The frontend filters navigation and actions by role; most backend resource endpoints are generic and do not enforce role-based authorization. Branch endpoints are the exception: they require a Sanctum token and are scoped to the owner, manager, or admin making the request.
+- The frontend requires buyers to be `verified` before submitting offers, and branch management requires a `verified` business owner (or an admin).
+- Registration requires a birthdate. Buyers and business owners start with `pending` verification and submit a document at signup; an admin approves it from `/admin/verifications`.
 - Offer ranking, true-net-profit calculations, delivery-map generation, and some deal status transitions are computed or triggered in the frontend.
 - PayRex checkout and webhooks update payment and deal status on the server. Manual payments are recorded first, then the deal status is updated by the frontend.
 - Delivery route details are stored in browser `localStorage`; only the transport cost is persisted as a deal adjustment.

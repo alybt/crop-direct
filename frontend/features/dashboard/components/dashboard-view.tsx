@@ -6,13 +6,14 @@ import { useAuth } from "@/shared/providers/auth-provider";
 import { useAsync } from "@/shared/hooks/use-async";
 import { loadManagerListings, loadFullCycles } from "@/shared/api/aggregate";
 import {
+  listBranches,
   listDeals,
   listDocuments,
   listListings,
   listOffers,
   listUsers,
 } from "@/shared/api/resources";
-import type { Cycle, Deal, DocumentRecord, Listing, Offer, User } from "@/shared/types";
+import type { Branch, Cycle, Deal, DocumentRecord, Listing, Offer, User } from "@/shared/types";
 import {
   breakEvenPrice,
   cyclePuhunan,
@@ -66,6 +67,7 @@ import { TBody, TD, TH, THead, TR, TableWrap } from "@/shared/ui/table";
 import {
   ArrowRight,
   BarChart,
+  Building,
   Calculator,
   Calendar,
   CheckCircle,
@@ -88,6 +90,7 @@ interface DashboardData {
   deals: Deal[];
   users: User[];
   documents: DocumentRecord[];
+  branches: Branch[];
 }
 
 const emptyData: DashboardData = {
@@ -97,6 +100,7 @@ const emptyData: DashboardData = {
   deals: [],
   users: [],
   documents: [],
+  branches: [],
 };
 
 export function DashboardView() {
@@ -136,6 +140,15 @@ export function DashboardView() {
       };
     }
 
+    if (user.role === "business_owner") {
+      const [branches, deals, listings] = await Promise.all([
+        listBranches(),
+        listDeals(),
+        listListings(),
+      ]);
+      return { ...emptyData, branches, deals, listings };
+    }
+
     const [users, documents, deals, listings] = await Promise.all([
       listUsers(),
       listDocuments(),
@@ -170,6 +183,10 @@ export function DashboardView() {
               <LinkButton href="/marketplace" size="sm">
                 <Store size={14} /> Browse listings
               </LinkButton>
+            ) : user.role === "business_owner" ? (
+              <LinkButton href="/branches" size="sm">
+                <Building size={14} /> Manage branches
+              </LinkButton>
             ) : (
               <LinkButton href="/admin/verifications" size="sm">
                 <ShieldCheck size={14} /> Review buyers
@@ -190,6 +207,8 @@ export function DashboardView() {
           <ManagerDashboard data={data} />
         ) : user.role === "buyer" ? (
           <BuyerDashboard data={data} user={user} />
+        ) : user.role === "business_owner" ? (
+          <BusinessOwnerDashboard data={data} user={user} />
         ) : (
           <AdminDashboard data={data} />
         )
@@ -211,6 +230,9 @@ function roleDescription(role: User["role"]): string {
   }
   if (role === "buyer") {
     return "Track your private offers, commitments, and verified marketplace opportunities.";
+  }
+  if (role === "business_owner") {
+    return "One place for your branch network, assigned managers, and marketplace activity.";
   }
   return "Monitor marketplace trust, verification queues, and seller discount approvals.";
 }
@@ -999,6 +1021,93 @@ function BuyerDashboard({ data, user }: { data: DashboardData; user: User }) {
                 ))}
               </TBody>
             </TableWrap>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Business owner                                                             */
+/* -------------------------------------------------------------------------- */
+
+function BusinessOwnerDashboard({ data, user }: { data: DashboardData; user: User }) {
+  const branches = data.branches;
+  const managed = branches.filter((branch) => branch.manager_id).length;
+  const openDeals = data.deals.filter(
+    (deal) => deal.status !== "cancelled" && deal.status !== "completed",
+  );
+
+  return (
+    <div className="space-y-6">
+      {user.verification !== "verified" ? (
+        <Alert tone="warning" title="Business approval pending">
+          Your documents are {VERIFICATION_LABELS[user.verification ?? "unverified"]?.toLowerCase()}.
+          An admin needs to approve them before you can create branches. You can review the queue
+          from your profile.
+        </Alert>
+      ) : null}
+
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard label="Branches" value={String(branches.length)} icon={<Building size={17} />} />
+        <StatCard
+          label="Managed"
+          value={String(managed)}
+          hint="Branches with a manager"
+          icon={<CheckCircle size={17} />}
+          tone="emerald"
+        />
+        <StatCard
+          label="Open deals"
+          value={String(openDeals.length)}
+          hint="Across the marketplace"
+          icon={<Handshake size={17} />}
+          tone="blue"
+        />
+        <StatCard
+          label="Live listings"
+          value={String(data.listings.filter((listing) => listing.status === "available").length)}
+          hint="Mango lots on the market"
+          icon={<Store size={17} />}
+          tone="mango"
+        />
+      </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Your branch network</CardTitle>
+          <Link href="/branches" className="text-xs font-semibold text-brand-700 hover:text-brand-800">
+            Open branches →
+          </Link>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {branches.length === 0 ? (
+            <EmptyState
+              icon={<Building size={22} />}
+              title="No branches yet"
+              description="Add a branch and assign its manager from the branches page."
+              action={
+                <Link href="/branches" className="text-sm font-semibold text-brand-700 hover:underline">
+                  Go to branches
+                </Link>
+              }
+            />
+          ) : (
+            branches.slice(0, 5).map((branch) => (
+              <div
+                key={branch.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-200 p-3.5"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-stone-900">{branch.name}</p>
+                  <p className="text-[11px] text-stone-500">{branch.address || "No address recorded"}</p>
+                </div>
+                <Badge tone={branch.manager ? "emerald" : "amber"} dot>
+                  {branch.manager ? displayName(branch.manager) : "Unassigned"}
+                </Badge>
+              </div>
+            ))
           )}
         </CardContent>
       </Card>

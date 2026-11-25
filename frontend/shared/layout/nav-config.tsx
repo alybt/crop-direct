@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 import {
   BarChart,
+  Building,
   Calculator,
   Handshake,
   LayoutDashboard,
@@ -28,8 +29,9 @@ export interface NavSection {
   items: NavItem[];
 }
 
-const ALL: Role[] = ["manager", "buyer", "admin"];
+const ALL: Role[] = ["manager", "buyer", "business_owner", "admin"];
 const SELLER: Role[] = ["manager"];
+const BRANCH_ROLES: Role[] = ["business_owner", "manager", "admin"];
 
 export const NAV_SECTIONS: NavSection[] = [
   {
@@ -41,6 +43,13 @@ export const NAV_SECTIONS: NavSection[] = [
         icon: LayoutDashboard,
         roles: ALL,
         hint: "Overview",
+      },
+      {
+        href: "/branches",
+        label: "Branches",
+        icon: Building,
+        roles: BRANCH_ROLES,
+        hint: "Owners, managers & sites",
       },
       {
         href: "/puhunan",
@@ -103,7 +112,7 @@ export const NAV_SECTIONS: NavSection[] = [
     items: [
       {
         href: "/admin/verifications",
-        label: "Buyer verification",
+        label: "Verification",
         icon: ShieldCheck,
         roles: ["admin"],
         hint: "Review documents",

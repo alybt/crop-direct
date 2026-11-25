@@ -29,7 +29,7 @@ class UserController extends Controller
         }
 
         if ($request->boolean('with_relations')) {
-            $query->with(['documents', 'cycles']);
+            $query->with(['documents', 'cycles', 'ownedBranches', 'managedBranches']);
         }
 
         if ($request->has('per_page')) {
@@ -45,9 +45,10 @@ class UserController extends Controller
             'first_name' => 'required|string|max:100',
             'middle_name' => 'nullable|string|max:100',
             'last_name' => 'required|string|max:100',
+            'birthdate' => 'nullable|date|before:today',
             'email' => 'required|email|max:255|unique:users,email',
             'password' => 'required|string|min:6',
-            'role' => 'required|in:admin,manager,buyer',
+            'role' => 'required|in:admin,manager,buyer,business_owner',
             'verification' => 'nullable|string|max:50',
         ]);
 
@@ -58,7 +59,7 @@ class UserController extends Controller
 
     public function show(User $user): JsonResponse
     {
-        return response()->json($user->load(['documents', 'cycles', 'offers']));
+        return response()->json($user->load(['documents', 'cycles', 'offers', 'ownedBranches', 'managedBranches']));
     }
 
     public function update(Request $request, User $user): JsonResponse
@@ -69,7 +70,8 @@ class UserController extends Controller
             'last_name' => 'sometimes|required|string|max:100',
             'email' => ['sometimes', 'required', 'email', 'max:255', Rule::unique('users')->ignore($user->id)],
             'password' => 'nullable|string|min:6',
-            'role' => 'sometimes|required|in:admin,manager,buyer',
+            'birthdate' => 'nullable|date|before:today',
+            'role' => 'sometimes|required|in:admin,manager,buyer,business_owner',
             'verification' => 'nullable|string|max:50',
         ]);
 

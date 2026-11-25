@@ -12,7 +12,7 @@ interface SocialSignInProps {
   /** "login" labels the button "Log in with Google"; "register" uses "Sign up". */
   mode: "login" | "register";
   /** Role applied only when the social sign-in creates a new account. */
-  role?: Extract<Role, "manager" | "buyer">;
+  role?: Extract<Role, "manager" | "buyer" | "business_owner">;
   /** Where to land after sign-in completes. */
   nextPath?: string;
 }

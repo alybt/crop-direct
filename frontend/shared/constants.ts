@@ -3,13 +3,22 @@ import type { Role } from "@/shared/types";
 export const ROLE_LABELS: Record<Role, string> = {
   manager: "Manager / Seller",
   buyer: "Buyer / Bidder",
+  business_owner: "Business Owner",
   admin: "Administrator",
 };
 
 export const ROLE_SHORT_LABELS: Record<Role, string> = {
   manager: "Manager",
   buyer: "Buyer",
+  business_owner: "Owner",
   admin: "Admin",
+};
+
+export const ROLE_TONES: Record<Role, "emerald" | "blue" | "mango" | "violet"> = {
+  manager: "mango",
+  buyer: "blue",
+  business_owner: "emerald",
+  admin: "violet",
 };
 
 export const EXPENSE_CATEGORIES = [
@@ -212,6 +221,12 @@ export const DEMO_ACCOUNTS = [
     email: "buyer@cropdirect.ph",
     password: "password123",
     note: "Browse listings and submit private offers",
+  },
+  {
+    role: "Business Owner",
+    email: "owner@cropdirect.ph",
+    password: "password123",
+    note: "Manage branches and assign managers",
   },
   {
     role: "Admin",

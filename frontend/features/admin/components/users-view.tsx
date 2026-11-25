@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { useToast } from "@/shared/providers/toast-provider";
 import { useAsync } from "@/shared/hooks/use-async";
+import { useToday } from "@/shared/hooks/use-today";
 import {
   createUser,
   deleteUser,
@@ -13,7 +14,7 @@ import {
 } from "@/shared/api/resources";
 import { getErrorMessage } from "@/shared/api/client";
 import type { DocumentRecord, Role, User } from "@/shared/types";
-import { ROLE_LABELS, VERIFICATION_LABELS, VERIFICATION_TONES } from "@/shared/constants";
+import { ROLE_LABELS, ROLE_TONES, VERIFICATION_LABELS, VERIFICATION_TONES } from "@/shared/constants";
 import { dateLabel, displayName, titleCase } from "@/shared/lib/format";
 import { PageHeader } from "@/shared/ui/page-header";
 import { StatCard } from "@/shared/ui/stat-card";
@@ -28,6 +29,7 @@ import { EmptyState } from "@/shared/ui/empty-state";
 import { Tabs } from "@/shared/ui/tabs";
 import { TBody, TD, TH, THead, TR, TableWrap } from "@/shared/ui/table";
 import {
+  Building,
   CheckCircle,
   Pencil,
   Plus,
@@ -80,6 +82,7 @@ export function UsersView() {
   const counts = {
     manager: users.filter((item) => item.role === "manager").length,
     buyer: users.filter((item) => item.role === "buyer").length,
+    business_owner: users.filter((item) => item.role === "business_owner").length,
     admin: users.filter((item) => item.role === "admin").length,
   };
 
@@ -155,7 +158,7 @@ export function UsersView() {
         </Alert>
       ) : null}
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <StatCard label="Total accounts" value={String(users.length)} icon={<Users size={17} />} />
         <StatCard
           label="Managers / sellers"
@@ -170,6 +173,13 @@ export function UsersView() {
           hint="Marketplace demand"
           icon={<Users size={17} />}
           tone="blue"
+        />
+        <StatCard
+          label="Business owners"
+          value={String(counts.business_owner)}
+          hint="Branch networks"
+          icon={<Building size={17} />}
+          tone="emerald"
         />
         <StatCard
           label="Administrators"
@@ -190,6 +200,7 @@ export function UsersView() {
                 { value: "all", label: "All", count: users.length },
                 { value: "manager", label: "Managers", count: counts.manager },
                 { value: "buyer", label: "Buyers", count: counts.buyer },
+                { value: "business_owner", label: "Owners", count: counts.business_owner },
                 { value: "admin", label: "Admins", count: counts.admin },
               ]}
             />
@@ -232,7 +243,7 @@ export function UsersView() {
                         <p className="text-[11px] text-stone-400">{item.email}</p>
                       </TD>
                       <TD>
-                        <Badge tone={item.role === "admin" ? "violet" : item.role === "buyer" ? "blue" : "mango"}>
+                        <Badge tone={ROLE_TONES[item.role]}>
                           {ROLE_LABELS[item.role]}
                         </Badge>
                       </TD>
@@ -315,9 +326,11 @@ function UserFormModal({
   onSaved: () => void;
 }) {
   const { toast } = useToast();
+  const today = useToday();
   const [firstName, setFirstName] = useState("");
   const [middleName, setMiddleName] = useState("");
   const [lastName, setLastName] = useState("");
+  const [birthdate, setBirthdate] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Role>("buyer");
   const [verification, setVerification] = useState("unverified");
@@ -331,6 +344,7 @@ function UserFormModal({
     setFirstName(user?.first_name ?? "");
     setMiddleName(user?.middle_name ?? "");
     setLastName(user?.last_name ?? "");
+    setBirthdate(user?.birthdate?.slice(0, 10) ?? "");
     setEmail(user?.email ?? "");
     setRole(user?.role ?? "buyer");
     setVerification(user?.verification ?? "unverified");
@@ -356,6 +370,7 @@ function UserFormModal({
           first_name: firstName.trim(),
           middle_name: middleName.trim() || null,
           last_name: lastName.trim(),
+          birthdate: birthdate || null,
           email: email.trim(),
           role,
           verification,
@@ -367,6 +382,7 @@ function UserFormModal({
           first_name: firstName.trim(),
           middle_name: middleName.trim() || null,
           last_name: lastName.trim(),
+          birthdate: birthdate || null,
           email: email.trim(),
           password,
           role,
@@ -413,6 +429,14 @@ function UserFormModal({
             <Input value={lastName} onChange={(event) => setLastName(event.target.value)} />
           </Field>
         </div>
+        <Field label="Birthdate">
+          <Input
+            type="date"
+            value={birthdate}
+            max={today || undefined}
+            onChange={(event) => setBirthdate(event.target.value)}
+          />
+        </Field>
         <Field label="Email" required>
           <Input type="email" value={email} onChange={(event) => setEmail(event.target.value)} />
         </Field>
@@ -421,6 +445,7 @@ function UserFormModal({
             <Select value={role} onChange={(event) => setRole(event.target.value as Role)}>
               <option value="manager">{ROLE_LABELS.manager}</option>
               <option value="buyer">{ROLE_LABELS.buyer}</option>
+              <option value="business_owner">{ROLE_LABELS.business_owner}</option>
               <option value="admin">{ROLE_LABELS.admin}</option>
             </Select>
           </Field>

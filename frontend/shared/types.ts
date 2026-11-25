@@ -1,4 +1,4 @@
-export type Role = "admin" | "manager" | "buyer";
+export type Role = "admin" | "manager" | "buyer" | "business_owner";
 
 export type VerificationChannel = "email" | "phone";
 
@@ -11,6 +11,7 @@ export interface User {
   first_name: string;
   middle_name?: string | null;
   last_name: string;
+  birthdate?: string | null;
   email: string;
   phone?: string | null;
   role: Role;
@@ -19,6 +20,21 @@ export interface User {
   phone_verified_at?: string | null;
   full_name?: string;
   documents?: DocumentRecord[];
+  ownedBranches?: Branch[];
+  managedBranches?: Branch[];
+}
+
+/** One branch belongs to a business owner and has at most one manager. */
+export interface Branch {
+  id: number;
+  owner_id: number;
+  manager_id?: number | null;
+  name: string;
+  address?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  owner?: User;
+  manager?: User | null;
 }
 
 export interface DocumentRecord {

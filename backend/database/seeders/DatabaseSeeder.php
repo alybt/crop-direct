@@ -3,6 +3,7 @@
 namespace Database\Seeders;
 
 use App\Models\Adjustment;
+use App\Models\Branch;
 use App\Models\Chat;
 use App\Models\Crop;
 use App\Models\Cycle;
@@ -63,7 +64,41 @@ class DatabaseSeeder extends Seeder
             'verification' => 'verified',
         ]);
 
-        // One farm, one manager account.
+        $owner = User::create([
+            'first_name' => 'Rosa',
+            'middle_name' => 'Mendoza',
+            'last_name' => 'Owner',
+            'birthdate' => '1985-04-12',
+            'email' => 'owner@cropdirect.ph',
+            'password' => Hash::make('password123'),
+            'role' => 'business_owner',
+            'verification' => 'verified',
+        ]);
+
+        // A pending owner demonstrates the business approval queue.
+        $pendingOwner = User::create([
+            'first_name' => 'Andres',
+            'last_name' => 'Reyes',
+            'birthdate' => '1990-08-03',
+            'email' => 'newowner@cropdirect.ph',
+            'password' => Hash::make('password123'),
+            'role' => 'business_owner',
+            'verification' => 'pending',
+        ]);
+
+        // A business owner can run several branches, each led by one manager.
+        Branch::create([
+            'owner_id' => $owner->id,
+            'manager_id' => $manager->id,
+            'name' => 'La Paz Mango Branch',
+            'address' => 'La Paz, Alicia, Zamboanga Sibugay',
+        ]);
+
+        Branch::create([
+            'owner_id' => $owner->id,
+            'name' => 'Ipil Mango Branch',
+            'address' => 'Ipil, Zamboanga Sibugay',
+        ]);
 
         // 2. Documents
         Document::create([
@@ -85,6 +120,19 @@ class DatabaseSeeder extends Seeder
             'document_type' => 'DTI Business Registration',
             'status' => 'approved',
             'verified_at' => now(),
+        ]);
+
+        Document::create([
+            'user_id' => $owner->id,
+            'document_type' => 'Business Permit',
+            'status' => 'approved',
+            'verified_at' => now(),
+        ]);
+
+        Document::create([
+            'user_id' => $pendingOwner->id,
+            'document_type' => 'DTI Business Registration',
+            'status' => 'pending',
         ]);
 
         // 3. Crops (Focused exclusively on Mango Tree)

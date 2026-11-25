@@ -31,7 +31,7 @@ export function getSupabase(): SupabaseClient | null {
  */
 export async function startSocialSignIn(
   provider: "google" | "github" | "facebook" | "apple",
-  options: { nextPath?: string; role?: "manager" | "buyer" } = {},
+  options: { nextPath?: string; role?: "manager" | "buyer" | "business_owner" } = {},
 ): Promise<void> {
   const supabase = getSupabase();
   if (!supabase) {

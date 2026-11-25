@@ -25,14 +25,19 @@ class AuthController extends Controller
             'first_name' => 'required|string|max:100',
             'middle_name' => 'nullable|string|max:100',
             'last_name' => 'required|string|max:100',
+            'birthdate' => 'required|date|before:today',
             'email' => 'required|email|max:255|unique:users,email',
             'phone' => ['required', 'regex:/^(?:\+?63|0)?9\d{9}$/', 'unique:users,phone'],
             'password' => 'required|string|min:6',
-            'role' => 'required|in:admin,manager,buyer',
+            'role' => 'required|in:admin,manager,buyer,business_owner',
             'verification' => 'nullable|string|max:50',
         ]);
 
         $validated['phone'] = app(SmsService::class)->normalize($validated['phone']);
+        // Buyers and business owners start pending until an admin approves their documents.
+        $validated['verification'] ??= in_array($validated['role'], ['buyer', 'business_owner'], true)
+            ? 'pending'
+            : 'verified';
         $user = User::create($validated);
 
         // Codes are sent immediately; the token is issued only after both are verified.
@@ -80,7 +85,7 @@ class AuthController extends Controller
     {
         $data = $request->validate([
             'access_token' => ['required', 'string'],
-            'role' => ['nullable', 'in:manager,buyer'],
+            'role' => ['nullable', 'in:manager,buyer,business_owner'],
         ]);
 
         $profile = $supabase->userFromToken($data['access_token']);
@@ -97,7 +102,9 @@ class AuthController extends Controller
                     // code; this random password is never shown to anyone.
                     'password' => Str::random(40),
                     'role' => $data['role'] ?? 'buyer',
-                    'verification' => ($data['role'] ?? 'buyer') === 'buyer' ? 'pending' : 'verified',
+                    'verification' => in_array($data['role'] ?? 'buyer', ['buyer', 'business_owner'], true)
+                        ? 'pending'
+                        : 'verified',
                     'email_verified_at' => now(),
                 ],
             ));

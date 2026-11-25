@@ -4,10 +4,17 @@ import { useEffect, useState } from "react";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { useToast } from "@/shared/providers/toast-provider";
 import { useAsync } from "@/shared/hooks/use-async";
+import { useToday } from "@/shared/hooks/use-today";
 import { createDocument, listDocuments, updateUser } from "@/shared/api/resources";
 import { getErrorMessage } from "@/shared/api/client";
 import type { DocumentRecord } from "@/shared/types";
-import { DOCUMENT_TYPES, ROLE_LABELS, VERIFICATION_LABELS, VERIFICATION_TONES } from "@/shared/constants";
+import {
+  DOCUMENT_TYPES,
+  ROLE_LABELS,
+  ROLE_TONES,
+  VERIFICATION_LABELS,
+  VERIFICATION_TONES,
+} from "@/shared/constants";
 import { dateLabel, displayName, titleCase } from "@/shared/lib/format";
 import { PageHeader } from "@/shared/ui/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
@@ -20,6 +27,7 @@ import { Alert } from "@/shared/ui/alert";
 import { PageLoading } from "@/shared/ui/spinner";
 import { EmptyState } from "@/shared/ui/empty-state";
 import {
+  Calendar,
   CheckCircle,
   FileText,
   Lock,
@@ -32,6 +40,7 @@ import {
 } from "@/shared/ui/icons";
 
 export function ProfileView() {
+  const today = useToday();
   const { user, refresh } = useAuth();
   const { toast } = useToast();
   const [editing, setEditing] = useState(false);
@@ -45,6 +54,7 @@ export function ProfileView() {
   const [firstName, setFirstName] = useState(user?.first_name ?? "");
   const [middleName, setMiddleName] = useState(user?.middle_name ?? "");
   const [lastName, setLastName] = useState(user?.last_name ?? "");
+  const [birthdate, setBirthdate] = useState(user?.birthdate?.slice(0, 10) ?? "");
   const [email, setEmail] = useState(user?.email ?? "");
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
@@ -62,6 +72,7 @@ export function ProfileView() {
     setFirstName(user?.first_name ?? "");
     setMiddleName(user?.middle_name ?? "");
     setLastName(user?.last_name ?? "");
+    setBirthdate(user?.birthdate?.slice(0, 10) ?? "");
     setEmail(user?.email ?? "");
   }, [user]);
 
@@ -82,6 +93,7 @@ export function ProfileView() {
         first_name: firstName.trim(),
         middle_name: middleName.trim() || null,
         last_name: lastName.trim(),
+        birthdate: birthdate || null,
         email: email.trim(),
       });
       await refresh();
@@ -181,7 +193,7 @@ export function ProfileView() {
               <h2 className="mt-4 text-xl font-semibold text-stone-900">{displayName(user)}</h2>
               <p className="mt-1 text-sm text-stone-500">{user.email}</p>
               <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
-                <Badge tone={user.role === "admin" ? "violet" : user.role === "buyer" ? "blue" : "mango"}>
+                <Badge tone={ROLE_TONES[user.role]}>
                   {ROLE_LABELS[user.role]}
                 </Badge>
                 <Badge tone={VERIFICATION_TONES[verification] ?? "stone"} dot>
@@ -201,6 +213,11 @@ export function ProfileView() {
             </CardHeader>
             <CardContent className="space-y-3 text-sm">
               <Detail icon={<UserCircle size={14} />} label="Full name" value={displayName(user)} />
+              <Detail
+                icon={<Calendar size={14} />}
+                label="Birthdate"
+                value={user.birthdate ? dateLabel(user.birthdate) : "Not provided"}
+              />
               <Detail icon={<Mail size={14} />} label="Email" value={user.email} />
               <Detail icon={<ShieldCheck size={14} />} label="Role" value={ROLE_LABELS[user.role]} />
               <Detail
@@ -251,7 +268,7 @@ export function ProfileView() {
               <div>
                 <CardTitle>Verification documents</CardTitle>
                 <p className="mt-1 text-sm text-stone-500">
-                  Buyers need an approved document before submitting private offers.
+                  Buyers need an approved document to bid; business owners need one before managing branches.
                 </p>
               </div>
               <Button size="sm" onClick={() => setDocOpen(true)}>
@@ -325,7 +342,10 @@ export function ProfileView() {
               {[
                 { title: "Submit", text: "Upload a document type that proves your identity or business." },
                 { title: "Review", text: "An administrator checks the document and approves or rejects it." },
-                { title: "Bid or sell", text: "Verified buyers can submit private offers; sellers build trust." },
+                {
+                  title: "Bid or manage",
+                  text: "Verified buyers can bid; verified business owners can create branches and assign managers.",
+                },
               ].map((step, index) => (
                 <div key={step.title} className="flex gap-3">
                   <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-700 text-[11px] font-bold text-white">
@@ -371,6 +391,14 @@ export function ProfileView() {
               <Input value={lastName} onChange={(event) => setLastName(event.target.value)} />
             </Field>
           </div>
+          <Field label="Birthdate">
+            <Input
+              type="date"
+              value={birthdate}
+              max={today || undefined}
+              onChange={(event) => setBirthdate(event.target.value)}
+            />
+          </Field>
           <Field label="Email" required>
             <Input type="email" value={email} onChange={(event) => setEmail(event.target.value)} />
           </Field>
@@ -381,7 +409,7 @@ export function ProfileView() {
         open={docOpen}
         onClose={() => setDocOpen(false)}
         title="Submit a verification document"
-        description="Choose the document type you are submitting. An administrator will review it."
+        description="Choose the document type you are submitting. An administrator will review it for buying or business approval."
         footer={
           <>
             <Button variant="outline" onClick={() => setDocOpen(false)} disabled={savingDocument}>

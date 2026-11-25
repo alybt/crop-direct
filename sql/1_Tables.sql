@@ -8,11 +8,24 @@ CREATE TABLE users (
     first_name VARCHAR(100) NOT NULL,
     middle_name VARCHAR(100) NULL,
     last_name VARCHAR(100) NOT NULL,
+    birthdate DATE NULL,
     email VARCHAR(255) NOT NULL UNIQUE,
     password VARCHAR(255) NOT NULL,
     role VARCHAR(50) NULL,
     verification VARCHAR(50) NULL,
     deleted_at TIMESTAMP NULL DEFAULT NULL
+);
+
+CREATE TABLE branches (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    owner_id BIGINT UNSIGNED NOT NULL,
+    manager_id BIGINT UNSIGNED NULL,
+    name VARCHAR(150) NOT NULL,
+    address VARCHAR(255) NULL,
+    created_at TIMESTAMP NULL DEFAULT NULL,
+    updated_at TIMESTAMP NULL DEFAULT NULL,
+    CONSTRAINT fk_branches_owner_id FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_branches_manager_id FOREIGN KEY (manager_id) REFERENCES users(id) ON DELETE SET NULL
 );
 
 CREATE TABLE password_reset_tokens (

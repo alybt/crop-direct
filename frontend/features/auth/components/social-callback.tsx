@@ -32,7 +32,10 @@ export function SocialCallback() {
       const nextParam = params.get("next");
       const nextPath = nextParam && nextParam.startsWith("/") ? nextParam : "/dashboard";
       const roleParam = params.get("role");
-      const role = roleParam === "manager" || roleParam === "buyer" ? (roleParam as Extract<Role, "manager" | "buyer">) : undefined;
+      const role =
+        roleParam === "manager" || roleParam === "buyer" || roleParam === "business_owner"
+          ? (roleParam as Extract<Role, "manager" | "buyer" | "business_owner">)
+          : undefined;
 
       if (params.get("error")) {
         setError(params.get("error_description") ?? "The social sign-in was cancelled. Please try again.");

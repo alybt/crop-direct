@@ -1,6 +1,7 @@
 import { api } from "@/shared/api/client";
 import type {
   Adjustment,
+  Branch,
   ChatMessage,
   Crop,
   Cycle,
@@ -71,6 +72,7 @@ export function createUser(payload: {
   first_name: string;
   middle_name?: string | null;
   last_name: string;
+  birthdate?: string | null;
   email: string;
   password: string;
   role: Role;
@@ -105,6 +107,38 @@ export function updateDocument(
 
 export function deleteDocument(id: number): Promise<void> {
   return remove(`/api/documents/${id}`);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Branches                                                                   */
+/* -------------------------------------------------------------------------- */
+
+export function listBranches(params?: Params): Promise<Branch[]> {
+  return getList<Branch>("/api/branches", params);
+}
+
+export function getBranch(id: number): Promise<Branch> {
+  return getOne<Branch>(`/api/branches/${id}`);
+}
+
+export function createBranch(payload: {
+  name: string;
+  address?: string | null;
+  manager_id?: number | null;
+  owner_id?: number;
+}): Promise<Branch> {
+  return postOne<Branch>("/api/branches", payload);
+}
+
+export function updateBranch(
+  id: number,
+  payload: Partial<Branch>,
+): Promise<Branch> {
+  return patchOne<Branch>(`/api/branches/${id}`, payload);
+}
+
+export function deleteBranch(id: number): Promise<void> {
+  return remove(`/api/branches/${id}`);
 }
 
 /* -------------------------------------------------------------------------- */

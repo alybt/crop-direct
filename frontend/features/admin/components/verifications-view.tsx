@@ -7,7 +7,13 @@ import { useAsync } from "@/shared/hooks/use-async";
 import { listDocuments, listUsers, updateDocument, updateUser } from "@/shared/api/resources";
 import { getErrorMessage } from "@/shared/api/client";
 import type { DocumentRecord, User } from "@/shared/types";
-import { DOCUMENT_TYPES, VERIFICATION_LABELS, VERIFICATION_TONES } from "@/shared/constants";
+import {
+  DOCUMENT_TYPES,
+  ROLE_LABELS,
+  ROLE_TONES,
+  VERIFICATION_LABELS,
+  VERIFICATION_TONES,
+} from "@/shared/constants";
 import { dateLabel, displayName, titleCase } from "@/shared/lib/format";
 import { PageHeader } from "@/shared/ui/page-header";
 import { StatCard } from "@/shared/ui/stat-card";
@@ -19,6 +25,7 @@ import { PageLoading } from "@/shared/ui/spinner";
 import { EmptyState } from "@/shared/ui/empty-state";
 import { Tabs } from "@/shared/ui/tabs";
 import {
+  Building,
   CheckCircle,
   Clock,
   FileText,
@@ -50,6 +57,7 @@ export function VerificationsView() {
   const documents = useMemo(() => data?.documents ?? [], [data]);
   const users = useMemo(() => data?.users ?? [], [data]);
   const buyers = users.filter((item) => item.role === "buyer");
+  const owners = users.filter((item) => item.role === "business_owner");
 
   const counts = {
     pending: documents.filter((document) => document.status === "pending" || !document.status).length,
@@ -98,9 +106,9 @@ export function VerificationsView() {
   if (user.role !== "admin") {
     return (
       <div className="space-y-4">
-        <PageHeader eyebrow="Administration" title="Buyer verification" />
+        <PageHeader eyebrow="Administration" title="Verification" />
         <Alert tone="warning" title="Administrator access required">
-          Only administrators can review buyer documents and verification status.
+          Only administrators can review buyer and business documents.
         </Alert>
       </div>
     );
@@ -114,8 +122,8 @@ export function VerificationsView() {
     <div className="space-y-6">
       <PageHeader
         eyebrow="Trust & safety"
-        title="Buyer verification queue"
-        description="Review buyer documents, approve legitimate businesses, and keep the marketplace trustworthy."
+        title="Verification queue"
+        description="Review buyer and business-owner documents, approve legitimate accounts, and keep the marketplace trustworthy."
         actions={
           <Button variant="outline" size="sm" onClick={refetch}>
             <RefreshCw size={14} /> Refresh
@@ -129,7 +137,7 @@ export function VerificationsView() {
         </Alert>
       ) : null}
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <StatCard
           label="Pending review"
           value={String(counts.pending)}
@@ -157,6 +165,13 @@ export function VerificationsView() {
           icon={<ShieldCheck size={17} />}
           tone="blue"
         />
+        <StatCard
+          label="Verified owners"
+          value={`${owners.filter((owner) => owner.verification === "verified").length}/${owners.length}`}
+          hint="Owners cleared to manage branches"
+          icon={<Building size={17} />}
+          tone="emerald"
+        />
       </div>
 
       <Tabs
@@ -174,7 +189,7 @@ export function VerificationsView() {
         <EmptyState
           icon={<ShieldCheck size={22} />}
           title={documents.length === 0 ? "No documents submitted" : "Nothing in this queue"}
-          description="Buyer documents submitted from the profile page will appear here for review."
+          description="Buyer and business documents submitted at signup or from the profile page will appear here."
         />
       ) : (
         <div className="grid gap-4 xl:grid-cols-2">
@@ -205,6 +220,9 @@ export function VerificationsView() {
                 </CardHeader>
                 <CardContent className="space-y-4">
                   <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500">
+                    {owner?.role ? (
+                      <Badge tone={ROLE_TONES[owner.role]}>{ROLE_LABELS[owner.role]}</Badge>
+                    ) : null}
                     <Badge tone={VERIFICATION_TONES[owner?.verification ?? "unverified"] ?? "stone"}>
                       {VERIFICATION_LABELS[owner?.verification ?? "unverified"] ?? "Not submitted"}
                     </Badge>

@@ -21,6 +21,7 @@ class User extends Authenticatable
         'first_name',
         'middle_name',
         'last_name',
+        'birthdate',
         'email',
         'phone',
         'password',
@@ -39,6 +40,7 @@ class User extends Authenticatable
     {
         return [
             'password' => 'hashed',
+            'birthdate' => 'date',
             'deleted_at' => 'datetime',
             'email_verified_at' => 'datetime',
             'phone_verified_at' => 'datetime',
@@ -58,6 +60,18 @@ class User extends Authenticatable
     public function cycles(): HasMany
     {
         return $this->hasMany(Cycle::class, 'farmer_id');
+    }
+
+    /** Branches this user owns as a business owner. */
+    public function ownedBranches(): HasMany
+    {
+        return $this->hasMany(Branch::class, 'owner_id');
+    }
+
+    /** Branches this user leads as a branch manager. */
+    public function managedBranches(): HasMany
+    {
+        return $this->hasMany(Branch::class, 'manager_id');
     }
 
     public function offers(): HasMany

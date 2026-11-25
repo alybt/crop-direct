@@ -3,6 +3,7 @@
 use Illuminate\Support\Facades\Route;
 
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\BranchController;
 use App\Http\Controllers\VerificationController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\DocumentController;
@@ -106,6 +107,9 @@ Route::post('payrex/checkout/{payment}/confirm', [PayrexController::class, 'conf
 // Users & Identity
 Route::apiResource('users', UserController::class);
 Route::apiResource('documents', DocumentController::class);
+
+// Branches are scoped by the authenticated actor (owner / manager / admin).
+Route::apiResource('branches', BranchController::class)->middleware('auth:sanctum');
 
 // Farming Setup & Cycles
 Route::apiResource('crops', CropController::class);

@@ -29,6 +29,7 @@ interface AuthContextValue {
   isAuthenticated: boolean;
   isManager: boolean;
   isBuyer: boolean;
+  isBusinessOwner: boolean;
   isAdmin: boolean;
   hasRole: (roles: Role | Role[]) => boolean;
   login: (payload: LoginPayload) => Promise<AuthResponse>;
@@ -131,6 +132,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isAuthenticated: Boolean(user),
       isManager: user?.role === "manager",
       isBuyer: user?.role === "buyer",
+      isBusinessOwner: user?.role === "business_owner",
       isAdmin: user?.role === "admin",
       hasRole: (roles) => {
         if (!user) return false;

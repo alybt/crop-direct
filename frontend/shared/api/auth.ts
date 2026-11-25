@@ -10,10 +10,11 @@ export interface RegisterPayload {
   first_name: string;
   middle_name?: string;
   last_name: string;
+  birthdate: string;
   email: string;
   phone: string;
   password: string;
-  role: Extract<Role, "manager" | "buyer">;
+  role: Extract<Role, "manager" | "buyer" | "business_owner">;
   verification?: string;
 }
 
@@ -42,7 +43,7 @@ export interface SocialLoginPayload {
   /** Supabase Auth access token obtained after the OAuth redirect. */
   access_token: string;
   /** Only used when the social sign-in creates a brand-new account. */
-  role?: Extract<Role, "manager" | "buyer">;
+  role?: Extract<Role, "manager" | "buyer" | "business_owner">;
 }
 
 /**

@@ -15,7 +15,7 @@ export function StatCard({
   hint?: string;
   icon?: React.ReactNode;
   trend?: { value: string; positive?: boolean };
-  tone?: "brand" | "mango" | "blue" | "violet" | "stone";
+  tone?: "brand" | "mango" | "blue" | "violet" | "stone" | "emerald" | "amber";
   className?: string;
 }) {
   const iconTones = {
@@ -23,6 +23,8 @@ export function StatCard({
     mango: "bg-mango-50 text-mango-700 ring-mango-100",
     blue: "bg-blue-50 text-blue-700 ring-blue-100",
     violet: "bg-violet-50 text-violet-700 ring-violet-100",
+    emerald: "bg-emerald-50 text-emerald-700 ring-emerald-100",
+    amber: "bg-amber-50 text-amber-700 ring-amber-100",
     stone: "bg-stone-100 text-stone-600 ring-stone-200",
   };
 
