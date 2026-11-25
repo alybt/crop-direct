@@ -5,6 +5,8 @@ import type {
   BusinessProfileFields,
   ChatMessage,
   Crop,
+  CropCategory,
+  CropType,
   Cycle,
   CycleCalculator,
   CycleMetric,
@@ -14,6 +16,7 @@ import type {
   DocumentRecord,
   Expense,
   ExpenseItem,
+  HarvestModel,
   Listing,
   LocalBuy,
   Offer,
@@ -146,12 +149,32 @@ export function deleteBranch(id: number): Promise<void> {
 /* Crops, cycles and calculators                                              */
 /* -------------------------------------------------------------------------- */
 
+export interface CropInput {
+  crop_name: string;
+  crop_category_id?: number | null;
+  scientific_name?: string | null;
+  crop_type?: CropType;
+  harvest_model?: HarvestModel;
+}
+
 export function listCrops(params?: Params): Promise<Crop[]> {
   return getList<Crop>("/api/crops", params);
 }
 
-export function createCrop(crop_name: string): Promise<Crop> {
-  return postOne<Crop>("/api/crops", { crop_name });
+export function createCrop(payload: CropInput): Promise<Crop> {
+  return postOne<Crop>("/api/crops", payload);
+}
+
+export function listCropCategories(params?: Params): Promise<CropCategory[]> {
+  return getList<CropCategory>("/api/crop-categories", params);
+}
+
+export function createCropCategory(payload: {
+  name: string;
+  slug?: string;
+  description?: string | null;
+}): Promise<CropCategory> {
+  return postOne<CropCategory>("/api/crop-categories", payload);
 }
 
 export function listCycles(params?: Params): Promise<Cycle[]> {

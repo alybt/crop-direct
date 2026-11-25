@@ -55,7 +55,7 @@ interface UsersData {
 }
 
 export function UsersView() {
-  const { user } = useAuth();
+  const { user, isAdmin, isStaff } = useAuth();
   const { toast } = useToast();
   const [tab, setTab] = useState<RoleTab>("all");
   const [search, setSearch] = useState("");
@@ -64,10 +64,10 @@ export function UsersView() {
   const [busyId, setBusyId] = useState<number | null>(null);
 
   const { data, loading, error, refetch } = useAsync<UsersData>(async () => {
-    if (!user || user.role !== "admin") return { users: [], documents: [] };
+    if (!user || !isStaff) return { users: [], documents: [] };
     const [users, documents] = await Promise.all([listUsers(), listDocuments()]);
     return { users, documents };
-  }, [user?.id, user?.role]);
+  }, [user?.id, user?.role, isStaff]);
 
   const users = useMemo(() => data?.users ?? [], [data]);
   const documents = useMemo(() => data?.documents ?? [], [data]);
@@ -92,7 +92,12 @@ export function UsersView() {
     buyer: users.filter((item) => item.role === "buyer").length,
     business_owner: users.filter((item) => item.role === "business_owner").length,
     admin: users.filter((item) => item.role === "admin").length,
+    assistant: users.filter((item) => item.role === "assistant").length,
   };
+
+  const isProtected = (item: User) => item.role === "admin" || item.role === "assistant";
+  const canEditUser = (item: User) => isAdmin || !isProtected(item);
+  const canVerifyUser = (item: User) => isStaff && !isProtected(item);
 
   async function quickVerify(item: User) {
     setBusyId(item.id);
@@ -127,12 +132,12 @@ export function UsersView() {
 
   if (!user) return null;
 
-  if (user.role !== "admin") {
+  if (!isStaff) {
     return (
       <div className="space-y-4">
         <PageHeader eyebrow="Administration" title="User management" />
-        <Alert tone="warning" title="Administrator access required">
-          Only administrators can manage accounts and roles.
+        <Alert tone="warning" title="Staff access required">
+          Only administrators and assistants can work with accounts.
         </Alert>
       </div>
     );
@@ -147,15 +152,21 @@ export function UsersView() {
       <PageHeader
         eyebrow="Accounts & roles"
         title="User management"
-        description="Search accounts, update roles, verify trusted users, and remove duplicates."
+        description={
+          isAdmin
+            ? "Search accounts, update roles, verify trusted users, and remove duplicates."
+            : "View accounts and care for ordinary users. Staff accounts and roles are admin-only."
+        }
         actions={
           <>
             <Button variant="outline" size="sm" onClick={refetch}>
               <RefreshCw size={14} /> Refresh
             </Button>
-            <Button size="sm" onClick={() => setCreating(true)}>
-              <Plus size={14} /> Add user
-            </Button>
+            {isAdmin ? (
+              <Button size="sm" onClick={() => setCreating(true)}>
+                <Plus size={14} /> Add user
+              </Button>
+            ) : null}
           </>
         }
       />
@@ -166,7 +177,7 @@ export function UsersView() {
         </Alert>
       ) : null}
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
         <StatCard label="Total accounts" value={String(users.length)} icon={<Users size={17} />} />
         <StatCard
           label="Managers / sellers"
@@ -192,9 +203,16 @@ export function UsersView() {
         <StatCard
           label="Administrators"
           value={String(counts.admin)}
-          hint="Verification and approvals"
+          hint="Full access"
           icon={<CheckCircle size={17} />}
           tone="violet"
+        />
+        <StatCard
+          label="Assistants"
+          value={String(counts.assistant)}
+          hint="Delegated staff"
+          icon={<ShieldCheck size={17} />}
+          tone="blue"
         />
       </div>
 
@@ -210,6 +228,7 @@ export function UsersView() {
                 { value: "buyer", label: "Buyers", count: counts.buyer },
                 { value: "business_owner", label: "Owners", count: counts.business_owner },
                 { value: "admin", label: "Admins", count: counts.admin },
+                { value: "assistant", label: "Assistants", count: counts.assistant },
               ]}
             />
             <div className="relative w-full sm:max-w-xs">
@@ -267,7 +286,7 @@ export function UsersView() {
                       <TD>{dateLabel(userDocuments.find((document) => document.verified_at)?.verified_at)}</TD>
                       <TD>
                         <div className="flex items-center justify-end gap-1">
-                          {item.verification !== "verified" ? (
+                          {item.verification !== "verified" && canVerifyUser(item) ? (
                             <Button
                               variant="ghost"
                               size="sm"
@@ -279,24 +298,28 @@ export function UsersView() {
                               <CheckCircle size={14} />
                             </Button>
                           ) : null}
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => setEditing(item)}
-                            aria-label="Edit user"
-                          >
-                            <Pencil size={14} />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            loading={busyId === item.id}
-                            onClick={() => remove(item)}
-                            className="text-red-600 hover:bg-red-50"
-                            aria-label="Delete user"
-                          >
-                            <Trash size={14} />
-                          </Button>
+                          {canEditUser(item) ? (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setEditing(item)}
+                              aria-label="Edit user"
+                            >
+                              <Pencil size={14} />
+                            </Button>
+                          ) : null}
+                          {isAdmin ? (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              loading={busyId === item.id}
+                              onClick={() => remove(item)}
+                              className="text-red-600 hover:bg-red-50"
+                              aria-label="Delete user"
+                            >
+                              <Trash size={14} />
+                            </Button>
+                          ) : null}
                         </div>
                       </TD>
                     </TR>
@@ -311,6 +334,7 @@ export function UsersView() {
       <UserFormModal
         open={creating || Boolean(editing)}
         user={editing}
+        canEditRole={isAdmin}
         onClose={() => {
           setCreating(false);
           setEditing(null);
@@ -328,11 +352,13 @@ export function UsersView() {
 function UserFormModal({
   open,
   user,
+  canEditRole,
   onClose,
   onSaved,
 }: {
   open: boolean;
   user: User | null;
+  canEditRole: boolean;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -395,7 +421,7 @@ function UserFormModal({
           last_name: lastName.trim(),
           birthdate: birthdate || null,
           email: email.trim(),
-          role,
+          ...(canEditRole ? { role } : {}),
           verification,
           ...(hasBusinessProfile(business) || !needsBusinessDetails
             ? businessProfilePayload(business)
@@ -430,7 +456,13 @@ function UserFormModal({
       open={open}
       onClose={onClose}
       title={user ? `Edit ${displayName(user)}` : "Add a user"}
-      description={user ? "Update account details, role, or verification." : "Create a new marketplace account."}
+      description={
+        user
+          ? canEditRole
+            ? "Update account details, role, or verification."
+            : "Update ordinary account details and verification. Roles are admin-only."
+          : "Create a new marketplace account."
+      }
       footer={
         <>
           <Button variant="outline" onClick={onClose} disabled={saving}>
@@ -469,12 +501,17 @@ function UserFormModal({
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Role" required>
-            <Select value={role} onChange={(event) => setRole(event.target.value as Role)}>
-              <option value="manager">{ROLE_LABELS.manager}</option>
-              <option value="buyer">{ROLE_LABELS.buyer}</option>
-              <option value="business_owner">{ROLE_LABELS.business_owner}</option>
-              <option value="admin">{ROLE_LABELS.admin}</option>
-            </Select>
+            {canEditRole ? (
+              <Select value={role} onChange={(event) => setRole(event.target.value as Role)}>
+                <option value="manager">{ROLE_LABELS.manager}</option>
+                <option value="buyer">{ROLE_LABELS.buyer}</option>
+                <option value="business_owner">{ROLE_LABELS.business_owner}</option>
+                <option value="assistant">{ROLE_LABELS.assistant}</option>
+                <option value="admin">{ROLE_LABELS.admin}</option>
+              </Select>
+            ) : (
+              <Input value={ROLE_LABELS[role]} disabled />
+            )}
           </Field>
           <Field label="Verification">
             <Select value={verification} onChange={(event) => setVerification(event.target.value)}>
@@ -493,18 +530,20 @@ function UserFormModal({
             required={needsBusinessDetails}
           />
         </div>
-        <Field
-          label={user ? "New password (optional)" : "Password"}
-          required={!user}
-          hint={user ? "Leave blank to keep the current password." : "At least 6 characters."}
-        >
-          <Input
-            type="password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            placeholder="••••••••"
-          />
-        </Field>
+        {canEditRole || !user ? (
+          <Field
+            label={user ? "New password (optional)" : "Password"}
+            required={!user}
+            hint={user ? "Leave blank to keep the current password." : "At least 6 characters."}
+          >
+            <Input
+              type="password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              placeholder="••••••••"
+            />
+          </Field>
+        ) : null}
         {user ? (
           <Alert tone="info" title={`Account #${user.id}`}>
             {titleCase(user.role)} · {user.email}

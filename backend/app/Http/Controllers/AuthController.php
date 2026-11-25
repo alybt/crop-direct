@@ -32,7 +32,7 @@ class AuthController extends Controller
             'email' => 'required|email|max:255|unique:users,email',
             'phone' => ['required', 'regex:/^(?:\+?63|0)?9\d{9}$/', 'unique:users,phone'],
             'password' => 'required|string|min:6',
-            'role' => 'required|in:admin,manager,buyer,business_owner',
+            'role' => 'required|in:manager,buyer,business_owner',
             'verification' => 'nullable|string|max:50',
         ], BusinessProfile::rules($presence)));
 

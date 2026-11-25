@@ -8,6 +8,7 @@ use App\Http\Controllers\VerificationController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\DocumentController;
 use App\Http\Controllers\CropController;
+use App\Http\Controllers\CropCategoryController;
 use App\Http\Controllers\WorkerController;
 use App\Http\Controllers\CycleController;
 use App\Http\Controllers\CycleCalculatorController;
@@ -56,9 +57,11 @@ Route::middleware('auth:sanctum')->group(function () {
 | Soft Delete Management Routes
 |--------------------------------------------------------------------------
 */
-Route::get('users/trashed', [UserController::class, 'trashed']);
-Route::post('users/{id}/restore', [UserController::class, 'restore']);
-Route::delete('users/{id}/force-delete', [UserController::class, 'forceDelete']);
+Route::middleware('auth:sanctum')->group(function () {
+    Route::get('users/trashed', [UserController::class, 'trashed']);
+    Route::post('users/{id}/restore', [UserController::class, 'restore']);
+    Route::delete('users/{id}/force-delete', [UserController::class, 'forceDelete']);
+});
 
 Route::get('cycles/trashed', [CycleController::class, 'trashed']);
 Route::post('cycles/{id}/restore', [CycleController::class, 'restore']);
@@ -104,15 +107,21 @@ Route::post('payrex/checkout/{payment}/confirm', [PayrexController::class, 'conf
 | Core API Resource Routes
 |--------------------------------------------------------------------------
 */
-// Users & Identity
-Route::apiResource('users', UserController::class);
-Route::apiResource('documents', DocumentController::class);
+// Users & Identity. Staff actions require a token; document submission stays
+// public so signup can record a document before verification issues a token.
+Route::apiResource('users', UserController::class)->middleware('auth:sanctum');
+Route::apiResource('documents', DocumentController::class)->except(['update', 'destroy']);
+Route::middleware('auth:sanctum')->group(function () {
+    Route::apiResource('documents', DocumentController::class)->only(['update', 'destroy']);
+});
 
 // Branches are scoped by the authenticated actor (owner / manager / admin).
 Route::apiResource('branches', BranchController::class)->middleware('auth:sanctum');
 
 // Farming Setup & Cycles
 Route::apiResource('crops', CropController::class);
+Route::apiResource('crop-categories', CropCategoryController::class)
+    ->parameters(['crop-categories' => 'cropCategory']);
 Route::apiResource('workers', WorkerController::class);
 Route::apiResource('cycles', CycleController::class);
 Route::apiResource('cycle-calculators', CycleCalculatorController::class);

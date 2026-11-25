@@ -1,6 +1,6 @@
 import type { Cycle } from "@/shared/types";
 import { CYCLE_STATUS_LABELS, CYCLE_STATUS_TONES } from "@/shared/constants";
-import { titleCase } from "@/shared/lib/format";
+import { dateLabel, titleCase } from "@/shared/lib/format";
 
 export type CycleStatusTone = "emerald" | "amber" | "stone" | "red" | "blue" | "violet";
 
@@ -44,29 +44,70 @@ export function cycleSeasonLabel(year: number | null, cycles: Cycle[] = []): str
     ...new Set(
       cycles
         .filter((cycle) => cycleSeasonYear(cycle) === year)
-        .map((cycle) => cycle.crop?.crop_name)
-        .filter((name): name is string => Boolean(name)),
+        .map(cropName)
+        .filter((name) => name !== "Unassigned crop"),
     ),
   ];
-  const crop = crops.length === 1 ? crops[0] : crops.length > 1 ? "Mixed crops" : "Mango";
+  const crop = crops.length === 1 ? crops[0] : crops.length > 1 ? "Mixed crops" : "Crop";
   return `${crop} · ${year} season`;
 }
 
-/** Pick the cycle the manager is currently working on. */
+/** Crop name used consistently across cycle dropdowns and portfolio cards. */
+export function cropName(cycle: Cycle): string {
+  return cycle.crop?.crop_name ?? "Unassigned crop";
+}
+
+export interface CropCycleGroup {
+  id: number;
+  name: string;
+  cycles: Cycle[];
+}
+
+/** Group cycles by crop so separate crop types can be tracked side by side. */
+export function groupCyclesByCrop(cycles: Cycle[]): CropCycleGroup[] {
+  const groups = new Map<number, CropCycleGroup>();
+  for (const cycle of cycles) {
+    const id = cycle.crop_id;
+    const group = groups.get(id) ?? { id, name: cropName(cycle), cycles: [] };
+    group.cycles.push(cycle);
+    groups.set(id, group);
+  }
+  return [...groups.values()]
+    .map((group) => ({
+      ...group,
+      cycles: [...group.cycles].sort((a, b) =>
+        (b.date_from ?? b.starting_date ?? "").localeCompare(a.date_from ?? a.starting_date ?? ""),
+      ),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * Pick the cycle that is actually active right now. A completed or archived
+ * cycle is never projected by default — dashboards stay empty until the user
+ * explicitly chooses one (or chooses "All cycles").
+ */
 export function currentCycle(cycles: Cycle[]): Cycle | null {
   if (cycles.length === 0) return null;
   const now = Date.now();
-  const latestFirst = [...cycles].sort((a, b) =>
-    (b.date_from ?? "").localeCompare(a.date_from ?? ""),
+  const ongoing = [...cycles]
+    .sort((a, b) => (b.date_from ?? "").localeCompare(a.date_from ?? ""))
+    .filter((cycle) => cycleStatusKey(cycle.status) === "ongoing");
+
+  return (
+    ongoing.find((cycle) => {
+      const end = dateValue(cycle.date_to);
+      return end === null || end >= now;
+    }) ?? null
   );
-  const ongoing = latestFirst.filter((cycle) => cycleStatusKey(cycle.status) === "ongoing");
-  const notEnded = ongoing.find((cycle) => {
-    const end = dateValue(cycle.date_to);
-    return end === null || end >= now;
-  });
-  if (notEnded) return notEnded;
-  if (ongoing.length > 0) return ongoing[0];
-  return latestFirst.find((cycle) => cycleStatusKey(cycle.status) !== "archived") ?? latestFirst[0];
+}
+
+/** Consistent label for cycle dropdown options. */
+export function cycleOptionLabel(cycle: Cycle): string {
+  const crop = cropName(cycle);
+  const dates = dateLabel(cycle.date_from ?? cycle.starting_date);
+  const suffix = dates && dates !== "—" ? ` · ${dates}` : "";
+  return `${crop} #${cycle.id}${suffix}`;
 }
 
 /** Percentage of the cycle's date range that has elapsed. */

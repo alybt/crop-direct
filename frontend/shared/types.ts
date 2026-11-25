@@ -1,4 +1,4 @@
-export type Role = "admin" | "manager" | "buyer" | "business_owner";
+export type Role = "admin" | "assistant" | "manager" | "buyer" | "business_owner";
 
 export type VerificationChannel = "email" | "phone";
 
@@ -59,9 +59,41 @@ export interface DocumentRecord {
   user?: User;
 }
 
+export type HarvestModel = "periodic_harvest" | "continuous_harvest" | "one_time";
+
+export type CropType =
+  | "fruit"
+  | "vegetable"
+  | "root_crop"
+  | "grain"
+  | "legume"
+  | "herb_spice"
+  | "plantation"
+  | "other";
+
+export interface CropCategory {
+  id: number;
+  name: string;
+  slug: string;
+  description?: string | null;
+  crops?: Crop[];
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+/** Generic catalogue entry: any harvestable produce that can be listed for bidding. */
 export interface Crop {
   id: number;
   crop_name: string;
+  crop_category_id?: number | null;
+  /** Convenience field returned by the API from the category relation. */
+  category_name?: string | null;
+  category?: CropCategory | null;
+  scientific_name?: string | null;
+  crop_type?: CropType | string | null;
+  harvest_model?: HarvestModel | string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
   cycles?: Cycle[];
 }
 
@@ -184,7 +216,7 @@ export interface LocalBuy {
 
 export interface Stock {
   id: number;
-  cycle_id: number;
+  cycle_id?: number | null;
   quantity_harvested_kg?: Numeric;
   quantity_remaining_kg?: Numeric;
   quality_grade?: string | null;

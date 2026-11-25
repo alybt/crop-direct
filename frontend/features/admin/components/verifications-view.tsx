@@ -43,36 +43,51 @@ interface VerificationData {
 }
 
 export function VerificationsView() {
-  const { user } = useAuth();
+  const { user, isStaff } = useAuth();
   const { toast } = useToast();
   const [tab, setTab] = useState<DocTab>("pending");
   const [busyId, setBusyId] = useState<number | null>(null);
 
   const { data, loading, error, refetch } = useAsync<VerificationData>(async () => {
-    if (!user || user.role !== "admin") return { documents: [], users: [] };
+    if (!user || !isStaff) return { documents: [], users: [] };
     const [documents, users] = await Promise.all([listDocuments(), listUsers()]);
     return { documents, users };
-  }, [user?.id, user?.role]);
+  }, [user?.id, user?.role, isStaff]);
 
   const documents = useMemo(() => data?.documents ?? [], [data]);
   const users = useMemo(() => data?.users ?? [], [data]);
+  const isAssistant = user?.role === "assistant";
+
+  // Assistants help with buyers and business owners; staff accounts stay hidden.
+  const visibleDocuments = useMemo(
+    () =>
+      isAssistant
+        ? documents.filter((document) => {
+            const role =
+              document.user?.role ?? users.find((item) => item.id === document.user_id)?.role;
+            return role !== "admin" && role !== "assistant";
+          })
+        : documents,
+    [documents, users, isAssistant],
+  );
+
   const buyers = users.filter((item) => item.role === "buyer");
   const owners = users.filter((item) => item.role === "business_owner");
 
   const counts = {
-    pending: documents.filter((document) => document.status === "pending" || !document.status).length,
-    approved: documents.filter((document) => document.status === "approved").length,
-    rejected: documents.filter((document) => document.status === "rejected").length,
+    pending: visibleDocuments.filter((document) => document.status === "pending" || !document.status).length,
+    approved: visibleDocuments.filter((document) => document.status === "approved").length,
+    rejected: visibleDocuments.filter((document) => document.status === "rejected").length,
   };
 
   const filtered = useMemo(() => {
-    const list = [...documents].sort((a, b) => b.id - a.id);
+    const list = [...visibleDocuments].sort((a, b) => b.id - a.id);
     if (tab === "all") return list;
     if (tab === "pending") {
       return list.filter((document) => document.status === "pending" || !document.status);
     }
     return list.filter((document) => document.status === tab);
-  }, [documents, tab]);
+  }, [visibleDocuments, tab]);
 
   async function setStatus(document: DocumentRecord, status: "approved" | "rejected" | "pending") {
     setBusyId(document.id);
@@ -103,12 +118,12 @@ export function VerificationsView() {
 
   if (!user) return null;
 
-  if (user.role !== "admin") {
+  if (!isStaff) {
     return (
       <div className="space-y-4">
         <PageHeader eyebrow="Administration" title="Verification" />
-        <Alert tone="warning" title="Administrator access required">
-          Only administrators can review buyer and business documents.
+        <Alert tone="warning" title="Staff access required">
+          Only administrators and assistants can review buyer and business documents.
         </Alert>
       </div>
     );
@@ -123,7 +138,11 @@ export function VerificationsView() {
       <PageHeader
         eyebrow="Trust & safety"
         title="Verification queue"
-        description="Review buyer and business-owner documents, approve legitimate accounts, and keep the marketplace trustworthy."
+        description={
+          isAssistant
+            ? "Help review buyer and business-owner documents. Staff accounts are handled by administrators."
+            : "Review buyer and business-owner documents, approve legitimate accounts, and keep the marketplace trustworthy."
+        }
         actions={
           <Button variant="outline" size="sm" onClick={refetch}>
             <RefreshCw size={14} /> Refresh
@@ -181,14 +200,14 @@ export function VerificationsView() {
           { value: "pending", label: "Pending", count: counts.pending },
           { value: "approved", label: "Approved", count: counts.approved },
           { value: "rejected", label: "Rejected", count: counts.rejected },
-          { value: "all", label: "All", count: documents.length },
+          { value: "all", label: "All", count: visibleDocuments.length },
         ]}
       />
 
       {filtered.length === 0 ? (
         <EmptyState
           icon={<ShieldCheck size={22} />}
-          title={documents.length === 0 ? "No documents submitted" : "Nothing in this queue"}
+          title={visibleDocuments.length === 0 ? "No documents submitted" : "Nothing in this queue"}
           description="Buyer and business documents submitted at signup or from the profile page will appear here."
         />
       ) : (

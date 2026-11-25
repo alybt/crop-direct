@@ -29,7 +29,7 @@ export interface NavSection {
   items: NavItem[];
 }
 
-const ALL: Role[] = ["manager", "buyer", "business_owner", "admin"];
+const ALL: Role[] = ["manager", "buyer", "business_owner", "admin", "assistant"];
 const SELLER: Role[] = ["manager"];
 const BRANCH_ROLES: Role[] = ["business_owner", "manager", "admin"];
 
@@ -82,7 +82,7 @@ export const NAV_SECTIONS: NavSection[] = [
         label: "Marketplace",
         icon: Store,
         roles: ALL,
-        hint: "Browse mango lots",
+        hint: "Browse crop lots",
       },
       {
         href: "/offers",
@@ -114,14 +114,14 @@ export const NAV_SECTIONS: NavSection[] = [
         href: "/admin/verifications",
         label: "Verification",
         icon: ShieldCheck,
-        roles: ["admin"],
+        roles: ["admin", "assistant"],
         hint: "Review documents",
       },
       {
         href: "/admin/users",
         label: "User management",
         icon: Users,
-        roles: ["admin"],
+        roles: ["admin", "assistant"],
         hint: "Accounts & roles",
       },
     ],

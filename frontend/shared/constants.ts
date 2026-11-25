@@ -1,6 +1,7 @@
-import type { Role } from "@/shared/types";
+import type { CropType, HarvestModel, Role } from "@/shared/types";
 
 export const ROLE_LABELS: Record<Role, string> = {
+  assistant: "Admin Assistant",
   manager: "Manager / Seller",
   buyer: "Buyer / Bidder",
   business_owner: "Business Owner",
@@ -8,6 +9,7 @@ export const ROLE_LABELS: Record<Role, string> = {
 };
 
 export const ROLE_SHORT_LABELS: Record<Role, string> = {
+  assistant: "Assistant",
   manager: "Manager",
   buyer: "Buyer",
   business_owner: "Owner",
@@ -15,6 +17,7 @@ export const ROLE_SHORT_LABELS: Record<Role, string> = {
 };
 
 export const ROLE_TONES: Record<Role, "emerald" | "blue" | "mango" | "violet"> = {
+  assistant: "blue",
   manager: "mango",
   buyer: "blue",
   business_owner: "emerald",
@@ -35,6 +38,58 @@ export const EXPENSE_CATEGORIES = [
   "Water & Utilities",
   "Other Production Cost",
 ] as const;
+
+/** How a crop yields produce across its production life. */
+export const HARVEST_MODELS: readonly {
+  value: HarvestModel;
+  label: string;
+  detail: string;
+}[] = [
+  {
+    value: "periodic_harvest",
+    label: "Periodic harvest",
+    detail: "Distinct harvest windows per production cycle.",
+  },
+  {
+    value: "continuous_harvest",
+    label: "Continuous harvest",
+    detail: "Produce is gathered repeatedly through the season.",
+  },
+  {
+    value: "one_time",
+    label: "One-time harvest",
+    detail: "A single harvest ends the crop.",
+  },
+] as const;
+
+export const HARVEST_MODEL_LABELS: Record<HarvestModel, string> = {
+  periodic_harvest: "Periodic harvest",
+  continuous_harvest: "Continuous harvest",
+  one_time: "One-time harvest",
+};
+
+/** Broad produce types; `other` keeps the catalogue open to new crops. */
+export const CROP_TYPES: readonly { value: CropType; label: string }[] = [
+  { value: "fruit", label: "Fruit" },
+  { value: "vegetable", label: "Vegetable" },
+  { value: "root_crop", label: "Root crop" },
+  { value: "grain", label: "Grain & cereal" },
+  { value: "legume", label: "Legume" },
+  { value: "herb_spice", label: "Herb & spice" },
+  { value: "plantation", label: "Plantation crop" },
+  { value: "other", label: "Other produce" },
+] as const;
+
+export const CROP_TYPE_LABELS: Record<CropType, string> = {
+  fruit: "Fruit",
+  vegetable: "Vegetable",
+  root_crop: "Root crop",
+  grain: "Grain & cereal",
+  legume: "Legume",
+  herb_spice: "Herb & spice",
+  plantation: "Plantation crop",
+  other: "Other produce",
+};
 
 /** Timeline stages adapted from the Mango Group Sibugay reference. */
 export const CYCLE_STAGES = [
@@ -240,6 +295,12 @@ export const VERIFICATION_TONES: Record<
 };
 
 export const DEMO_ACCOUNTS = [
+  {
+    role: "Admin Assistant",
+    email: "assistant@cropdirect.ph",
+    password: "password123",
+    note: "Review verifications and care for ordinary accounts",
+  },
   {
     role: "Manager",
     email: "manager@cropdirect.ph",

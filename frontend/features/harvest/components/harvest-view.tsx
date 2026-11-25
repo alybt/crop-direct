@@ -11,12 +11,25 @@ import {
   createListing,
   createLocalBuy,
   createStock,
+  listCrops,
   updateStock,
 } from "@/shared/api/resources";
 import { getErrorMessage } from "@/shared/api/client";
-import type { Cycle, Listing, Stock } from "@/shared/types";
+import type { Crop, Cycle, Listing, Stock } from "@/shared/types";
 import { GRADES } from "@/shared/constants";
 import { canCancelListing } from "@/shared/lib/listings";
+import {
+  cropName,
+  currentCycle,
+  cycleOptionLabel,
+  groupCyclesByCrop,
+} from "@/shared/lib/cycles";
+import {
+  ALL_CROPS,
+  CropScopeSelect,
+  cyclesForCrop,
+  type CropSelection,
+} from "@/shared/ui/crop-scope-select";
 import {
   breakEvenPrice,
   cyclePuhunan,
@@ -68,7 +81,9 @@ export function HarvestView() {
     () => (user ? loadFullCycles(user.id) : Promise.resolve([])),
     [user?.id],
   );
+  const { data: crops } = useAsync<Crop[]>(() => listCrops(), []);
 
+  const [cropId, setCropId] = useState<CropSelection>(ALL_CROPS);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [stockOpen, setStockOpen] = useState(false);
   const [listingStock, setListingStock] = useState<Stock | null>(null);
@@ -78,17 +93,31 @@ export function HarvestView() {
     null,
   );
 
+  const cropCycles = useMemo(
+    () => cyclesForCrop(cycles ?? [], cropId),
+    [cycles, cropId],
+  );
+  const cycleSignature = cropCycles.map((cycle) => cycle.id).sort().join(",");
+
   useEffect(() => {
-    if (cycles && cycles.length > 0 && !cycles.some((cycle) => cycle.id === selectedId)) {
-      setSelectedId(cycles[0].id);
+    if (cropCycles.length === 0) {
+      setSelectedId(null);
+      return;
     }
-  }, [cycles, selectedId]);
+    const preferred = currentCycle(cropCycles) ?? cropCycles[0];
+    setSelectedId(preferred.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cycleSignature]);
 
   const cycle = useMemo(
-    () => cycles?.find((item) => item.id === selectedId) ?? null,
-    [cycles, selectedId],
+    () => cropCycles.find((item) => item.id === selectedId) ?? null,
+    [cropCycles, selectedId],
   );
   const stocks = useMemo(() => cycle?.stocks ?? [], [cycle]);
+  const listableStock = useMemo(
+    () => stocks.find((stock) => num(stock.quantity_remaining_kg) > 0) ?? null,
+    [stocks],
+  );
 
   const harvested = totalHarvested(stocks);
   const remaining = totalRemaining(stocks);
@@ -125,8 +154,8 @@ export function HarvestView() {
     <div className="space-y-6">
       <PageHeader
         eyebrow="Harvest & inventory"
-        title="Mango stock by grade"
-        description="Record harvested kilos per grade, keep remaining stock accurate, and publish marketplace listings without overselling."
+        title="Harvest by crop"
+        description="Record harvested kilos per grade for each crop cycle, keep remaining stock accurate, and publish marketplace listings without overselling."
         actions={
           <>
             <Button
@@ -139,8 +168,8 @@ export function HarvestView() {
             </Button>
             <Button
               size="sm"
-              onClick={() => setListingStock(stocks[0] ?? null)}
-              disabled={!stocks.some((stock) => num(stock.quantity_remaining_kg) > 0)}
+              onClick={() => setListingStock(listableStock)}
+              disabled={!listableStock}
             >
               <Store size={14} /> Create listing
             </Button>
@@ -162,25 +191,46 @@ export function HarvestView() {
         />
       ) : null}
 
+      {cropCycles.length === 0 && (cycles?.length ?? 0) > 0 ? (
+        <EmptyState
+          icon={<Leaf size={22} />}
+          title="No cycle for this crop"
+          description="Create a cycle for this crop in Puhunan, or choose another crop workspace."
+        />
+      ) : null}
+
       {cycle ? (
         <>
           <Card>
-            <CardContent className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-              <div className="w-full sm:max-w-sm">
-                <Field label="Cycle">
+            <CardContent className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+              <div className="grid w-full gap-4 sm:grid-cols-2 lg:max-w-2xl">
+                <CropScopeSelect
+                  crops={crops ?? []}
+                  cycles={cycles ?? []}
+                  value={cropId}
+                  onChange={setCropId}
+                />
+                <Field label="Cycle in view">
                   <Select
                     value={selectedId ?? ""}
                     onChange={(event) => setSelectedId(Number(event.target.value))}
                   >
-                    {(cycles ?? []).map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.crop?.crop_name ?? "Mango cycle"} · {dateLabel(item.date_from)}
-                      </option>
+                    {groupCyclesByCrop(cropCycles).map((group) => (
+                      <optgroup key={group.id} label={group.name}>
+                        {group.cycles.map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {cycleOptionLabel(item)}
+                          </option>
+                        ))}
+                      </optgroup>
                     ))}
                   </Select>
                 </Field>
               </div>
               <div className="flex flex-wrap gap-2">
+                <Badge tone="emerald">
+                  <Leaf size={12} /> {cropName(cycle)}
+                </Badge>
                 <Badge tone="stone">
                   <Calendar size={12} /> {dateLabel(cycle.date_to)}
                 </Badge>
@@ -431,7 +481,7 @@ export function HarvestView() {
 
           <Card>
             <CardHeader>
-              <CardTitle>All listings this cycle</CardTitle>
+              <CardTitle>Listings in this crop cycle</CardTitle>
             </CardHeader>
             <CardContent className="px-0 pb-0 pt-3">
               <TableWrap>

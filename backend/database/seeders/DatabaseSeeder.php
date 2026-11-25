@@ -6,6 +6,7 @@ use App\Models\Adjustment;
 use App\Models\Branch;
 use App\Models\Chat;
 use App\Models\Crop;
+use App\Models\CropCategory;
 use App\Models\Cycle;
 use App\Models\CycleCalculator;
 use App\Models\CycleMetric;
@@ -23,6 +24,7 @@ use App\Models\Result;
 use App\Models\Stock;
 use App\Models\User;
 use App\Models\Worker;
+use App\Support\CropCatalog;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
 
@@ -41,6 +43,18 @@ class DatabaseSeeder extends Seeder
             'email' => 'admin@cropdirect.ph',
             'password' => Hash::make('password123'),
             'role' => 'admin',
+            'verification' => 'verified',
+        ]);
+
+        // A delegated assistant can review documents and care for ordinary
+        // accounts, but cannot make admin-level changes.
+        User::create([
+            'first_name' => 'Ana',
+            'middle_name' => 'Reyes',
+            'last_name' => 'Assistant',
+            'email' => 'assistant@cropdirect.ph',
+            'password' => Hash::make('password123'),
+            'role' => 'assistant',
             'verification' => 'verified',
         ]);
 
@@ -162,15 +176,49 @@ class DatabaseSeeder extends Seeder
             'status' => 'pending',
         ]);
 
-        // 3. Crops (Focused exclusively on Mango Tree)
-        $mango = Crop::create(['crop_name' => 'Mango Tree']);
+        // 3. Crop catalogue — any harvestable produce can be listed for bidding.
+        $this->call(CropCategorySeeder::class);
+        $fruitCategory = CropCategory::where('slug', 'fruits')->firstOrFail();
+        $rootCategory = CropCategory::where('slug', 'root-crops')->firstOrFail();
+        $legumeCategory = CropCategory::where('slug', 'legumes')->firstOrFail();
+
+        // One farm group can run several crop types at once.
+        $mango = Crop::create([
+            'crop_name' => 'Mango Tree',
+            'crop_category_id' => $fruitCategory->id,
+            'scientific_name' => 'Mangifera indica',
+            'crop_type' => CropCatalog::TYPE_FRUIT,
+            'harvest_model' => CropCatalog::HARVEST_PERIODIC,
+        ]);
+        $banana = Crop::create([
+            'crop_name' => 'Banana',
+            'crop_category_id' => $fruitCategory->id,
+            'scientific_name' => 'Musa acuminata',
+            'crop_type' => CropCatalog::TYPE_FRUIT,
+            'harvest_model' => CropCatalog::HARVEST_CONTINUOUS,
+        ]);
+        // A crop with a single harvest window; it has no cycles yet.
+        Crop::create([
+            'crop_name' => 'Cassava',
+            'crop_category_id' => $rootCategory->id,
+            'scientific_name' => 'Manihot esculenta',
+            'crop_type' => CropCatalog::TYPE_ROOT,
+            'harvest_model' => CropCatalog::HARVEST_ONE_TIME,
+        ]);
+        Crop::create([
+            'crop_name' => 'Peanut',
+            'crop_category_id' => $legumeCategory->id,
+            'scientific_name' => 'Arachis hypogaea',
+            'crop_type' => CropCatalog::TYPE_LEGUME,
+            'harvest_model' => CropCatalog::HARVEST_ONE_TIME,
+        ]);
 
         // 4. Workers
         $worker1 = Worker::create(['name' => 'Danilo Ramos', 'salary' => 12500.00]);
         $worker2 = Worker::create(['name' => 'Benigno Cruz', 'salary' => 11800.00]);
         $worker3 = Worker::create(['name' => 'Rodrigo Reyes', 'salary' => 13000.00]);
 
-        // 5. Cycles (Mango Tree Production Cycles)
+        // 5. Cycles (separate production runs per crop)
         $cycle1 = Cycle::create([
             'crop_id' => $mango->id,
             'farmer_id' => $manager->id,
@@ -201,6 +249,23 @@ class DatabaseSeeder extends Seeder
             'date_to' => now()->subDays(5)->toDateString(),
         ]);
 
+        // A second active cycle for a different crop. It is newer than the
+        // mango cycle, so the seeded dashboards open on Banana by default.
+        $bananaCycle = Cycle::create([
+            'crop_id' => $banana->id,
+            'farmer_id' => $manager->id,
+            'tree_count' => 150,
+            'total_puhunan' => 18000.00,
+            'status' => 'active',
+            'target_profit' => 12000.00,
+            'length_days' => 90,
+            'starting_date' => now()->subDays(25)->toDateString(),
+            'end_date' => now()->addDays(65)->toDateString(),
+            'stage' => 'maintenance',
+            'date_from' => now()->subDays(25)->toDateString(),
+            'date_to' => now()->addDays(65)->toDateString(),
+        ]);
+
         // 6. Cycle Calculators
         CycleCalculator::create([
             'cycle_id' => $cycle1->id,
@@ -217,6 +282,15 @@ class DatabaseSeeder extends Seeder
             'expected_yield_kg' => 5000.00,
             'target_selling_price_per_kg' => 58.00,
             'projected_roi_percentage' => 70.58,
+            'created_at' => now(),
+        ]);
+
+        CycleCalculator::create([
+            'cycle_id' => $bananaCycle->id,
+            'desired_profit' => 12000.00,
+            'expected_yield_kg' => 6000.00,
+            'target_selling_price_per_kg' => 50.00,
+            'projected_roi_percentage' => 66.67,
             'created_at' => now(),
         ]);
 
@@ -284,6 +358,34 @@ class DatabaseSeeder extends Seeder
             'input_date' => now()->subDays(6),
         ]);
 
+        // Banana cycle has its own costs; mango totals stay unchanged.
+        Expense::create([
+            'cycle_id' => $bananaCycle->id,
+            'category' => 'Planting Materials & Suckers',
+            'worker_id' => null,
+            'amount' => 6500.00,
+            'expense_date' => now()->subDays(25),
+            'input_date' => now()->subDays(25),
+        ]);
+
+        Expense::create([
+            'cycle_id' => $bananaCycle->id,
+            'category' => 'Fertilizer & Soil Nutrients',
+            'worker_id' => null,
+            'amount' => 4200.00,
+            'expense_date' => now()->subDays(18),
+            'input_date' => now()->subDays(18),
+        ]);
+
+        Expense::create([
+            'cycle_id' => $bananaCycle->id,
+            'category' => 'Labor - Weeding & Bunch Care',
+            'worker_id' => $worker2->id,
+            'amount' => 2800.00,
+            'expense_date' => now()->subDays(10),
+            'input_date' => now()->subDays(10),
+        ]);
+
         // 7a. Expense records + line items (reference structure)
         $stages = [
             'Flower' => 'flowering',
@@ -345,7 +447,7 @@ class DatabaseSeeder extends Seeder
         ]);
 
         // 8b. Profit-sharing rules (1 share owner : 4 shares spray team + financier)
-        foreach ([$cycle1, $cycle2] as $cycle) {
+        foreach ([$cycle1, $cycle2, $bananaCycle] as $cycle) {
             CycleProfitShare::create([
                 'cycle_id' => $cycle->id,
                 'stakeholder_role' => 'Tree owner',
@@ -365,7 +467,7 @@ class DatabaseSeeder extends Seeder
             ]);
         }
 
-        // 9. Stocks (Harvested per Grade in this Cycle)
+        // 9. Stocks (harvested per grade in each crop cycle)
         $stock1 = Stock::create([
             'cycle_id' => $cycle2->id,
             'quantity_harvested_kg' => 2500.00,
@@ -385,6 +487,13 @@ class DatabaseSeeder extends Seeder
             'quantity_harvested_kg' => 700.00,
             'quantity_remaining_kg' => 700.00,
             'quality_grade' => 'Class C', // Processing Grade
+        ]);
+
+        $bananaStock = Stock::create([
+            'cycle_id' => $bananaCycle->id,
+            'quantity_harvested_kg' => 900.00,
+            'quantity_remaining_kg' => 900.00,
+            'quality_grade' => 'Class A',
         ]);
 
         // 10. Local Buys

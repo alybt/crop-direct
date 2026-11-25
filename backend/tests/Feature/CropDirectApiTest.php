@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Crop;
+use App\Models\CropCategory;
 use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -62,16 +63,27 @@ class CropDirectApiTest extends TestCase
 
     public function test_crops_crud_api(): void
     {
+        $category = CropCategory::where('slug', 'fruits')->firstOrFail();
+
         // Index
         $response = $this->getJson('/api/crops');
         $response->assertStatus(200);
 
-        // Store
+        // Store with the full generic catalogue payload
         $createResponse = $this->postJson('/api/crops', [
             'crop_name' => 'Ampalaya (Bitter Gourd)',
+            'crop_category_id' => $category->id,
+            'scientific_name' => 'Momordica charantia',
+            'crop_type' => 'vegetable',
+            'harvest_model' => 'continuous_harvest',
         ]);
         $createResponse->assertStatus(201)
-            ->assertJsonPath('crop_name', 'Ampalaya (Bitter Gourd)');
+            ->assertJsonPath('crop_name', 'Ampalaya (Bitter Gourd)')
+            ->assertJsonPath('crop_category_id', $category->id)
+            ->assertJsonPath('category_name', 'Fruits')
+            ->assertJsonPath('scientific_name', 'Momordica charantia')
+            ->assertJsonPath('crop_type', 'vegetable')
+            ->assertJsonPath('harvest_model', 'continuous_harvest');
         $cropId = $createResponse->json('id');
 
         // Show
@@ -79,16 +91,62 @@ class CropDirectApiTest extends TestCase
         $showResponse->assertStatus(200)
             ->assertJsonPath('crop_name', 'Ampalaya (Bitter Gourd)');
 
-        // Update
+        // Update (partial payloads are allowed)
         $updateResponse = $this->putJson("/api/crops/{$cropId}", [
             'crop_name' => 'Ampalaya Native',
+            'harvest_model' => 'one_time',
         ]);
         $updateResponse->assertStatus(200)
-            ->assertJsonPath('crop_name', 'Ampalaya Native');
+            ->assertJsonPath('crop_name', 'Ampalaya Native')
+            ->assertJsonPath('harvest_model', 'one_time')
+            ->assertJsonPath('crop_type', 'vegetable');
 
         // Destroy
         $deleteResponse = $this->deleteJson("/api/crops/{$cropId}");
         $deleteResponse->assertStatus(204);
+    }
+
+    public function test_crops_validate_and_filter_harvest_models(): void
+    {
+        $this->postJson('/api/crops', [
+            'crop_name' => 'Unknown harvest',
+            'harvest_model' => 'yearly',
+        ])->assertStatus(422)->assertJsonValidationErrors('harvest_model');
+
+        $this->postJson('/api/crops', [
+            'crop_name' => 'Unknown type',
+            'crop_type' => 'mineral',
+        ])->assertStatus(422)->assertJsonValidationErrors('crop_type');
+
+        $this->getJson('/api/crops?harvest_model=continuous_harvest')
+            ->assertStatus(200)
+            ->assertJsonCount(1);
+
+        $this->getJson('/api/crops?crop_type=root_crop')
+            ->assertStatus(200)
+            ->assertJsonCount(1);
+    }
+
+    public function test_crop_categories_crud_api(): void
+    {
+        $createResponse = $this->postJson('/api/crop-categories', [
+            'name' => 'Herbs & Spices',
+        ]);
+        $createResponse->assertStatus(201)
+            ->assertJsonPath('name', 'Herbs & Spices')
+            ->assertJsonPath('slug', 'herbs-spices');
+        $categoryId = $createResponse->json('id');
+
+        $this->getJson('/api/crop-categories')->assertStatus(200);
+        $this->getJson("/api/crop-categories/{$categoryId}")
+            ->assertStatus(200)
+            ->assertJsonPath('slug', 'herbs-spices');
+
+        $this->putJson("/api/crop-categories/{$categoryId}", [
+            'name' => 'Culinary Herbs',
+        ])->assertStatus(200)->assertJsonPath('slug', 'culinary-herbs');
+
+        $this->deleteJson("/api/crop-categories/{$categoryId}")->assertStatus(204);
     }
 
     public function test_chats_conversation_endpoint(): void

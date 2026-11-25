@@ -14,7 +14,7 @@ See [`setup.md`](./setup.md) for local setup instructions.
 
 ## User roles
 
-The application has four login roles:
+The application has five login roles:
 
 | Role | UI label | Main responsibility |
 | --- | --- | --- |
@@ -22,15 +22,21 @@ The application has four login roles:
 | `buyer` | Buyer / Bidder | Browses lots, submits offers, pays, confirms delivery, and inspects goods |
 | `business_owner` | Business Owner | Signs up publicly, submits business documents for admin approval, then manages many branches and assigns one manager to each |
 | `admin` | Administrator | Verifies buyers and businesses, manages users, and oversees marketplace, deals, and analytics |
+| `assistant` | Admin Assistant | Delegated staff: reviews verification documents and cares for ordinary accounts, with admin-only limits |
 
 Demo accounts:
 
 | Role | Email | Password |
 | --- | --- | --- |
 | Admin | `admin@cropdirect.ph` | `password123` |
+| Admin Assistant | `assistant@cropdirect.ph` | `password123` |
 | Manager | `manager@cropdirect.ph` | `password123` |
 | Buyer | `buyer@cropdirect.ph` | `password123` |
 | Business Owner | `owner@cropdirect.ph` | `password123` |
+
+### Admin assistants
+
+Assistants are a global staff role created only by an administrator in `/admin/users` (not available on public signup). They can review approval documents and edit ordinary buyers, sellers, and business owners, including verification status. They cannot create or delete users, change any role, edit or reset passwords for other users, touch staff accounts, delete documents, or make admin-only marketplace/payment decisions. The API enforces these limits as well as the UI.
 
 ### Company / farm group details
 
@@ -55,13 +61,13 @@ Daily-wage sprayers are recorded as production costs and do not receive a profit
 
 | Module | Main pages | What it does |
 | --- | --- | --- |
-| Authentication and users | `/login`, `/verify`, `/register`, `/profile`, `/admin/users` | Login with email/SMS verification or code-only sign-in, registration with phone verification, profile editing, user creation/editing, role assignment, and password changes |
+| Authentication and users | `/login`, `/verify`, `/register`, `/profile`, `/admin/users` | Login with email/SMS verification or code-only sign-in, registration with phone verification, profile editing, admin user creation/editing, assistant account management, role assignment, and password changes |
 | Buyer & business verification | `/profile`, `/admin/verifications` | Buyers and business owners submit verification documents; admins approve, reject, or reset them. Owners can manage branches only after approval |
 | Branches | `/branches` | Business owners create many branches and assign one manager per branch; managers see their assigned branches; admins see all |
-| Dashboard | `/dashboard` | Role-specific summary of cycles, listings, offers, deals, capital, and verification work |
-| Production cycles and puhunan | `/puhunan` | Creates crop cycles, records workers, and tracks itemized production expenses by farming stage |
-| Break-even and cycle metrics | `/break-even` | Computes cost per tree, yield per tree, cost per kg, break-even price, ROI, and projected profit |
-| Harvest and stock | `/harvest` | Records kg by grade, remaining stock, local sales, and marketplace listings |
+| Dashboard | `/dashboard` | Role-specific, cycle- and crop-scoped summary of cycles, listings, offers, deals, capital, and verification work |
+| Crops and production cycles | `/puhunan` | Creates crop types and separate cycles per crop, records workers, and tracks itemized production expenses by farming stage |
+| Break-even and cycle metrics | `/break-even` | Computes cost per plant, yield per plant, cost per kg, break-even price, ROI, and projected profit |
+| Harvest and stock | `/harvest` | Records kg by grade per crop cycle, remaining stock, local sales, and marketplace listings |
 | Marketplace | `/marketplace`, `/marketplace/[id]` | Displays available lots with filters, lot details, seller/buyer info, and price information |
 | Offers / private bidding | `/offers`, `/marketplace/[id]` | Buyers submit private offers; sellers rank and accept/reject them |
 | Deals | `/deals`, `/deals/[id]` | Tracks the accepted offer through payment, transit, arrival, checking, inspection, completion, or cancellation |
@@ -72,6 +78,19 @@ Daily-wage sprayers are recorded as production costs and do not receive a profit
 | Delivery voucher | Deal detail | Generates route/location details and records transport cost as a deal adjustment |
 | Messaging | `/messages` | Chat between buyers, managers, and admins |
 | Analytics and profit sharing | `/analytics` | Reviews farm/platform economics, deal status mix, verification counts, and profit-share distribution |
+
+### Cycle-scoped dashboards and analytics
+
+`/dashboard` and `/analytics` open with a **Cycle scope** selector. The currently ongoing cycle is selected automatically; if none exists, no cycle-linked figures are projected until a cycle is chosen explicitly. Every manager, buyer, business owner, and admin dashboard panel that depends on a cycle (puhunan, harvest, listings, offers, deals, revenue, expenses, and profit sharing) follows the selected scope. Choose **All cycles** to review historical activity across every cycle in view. Non-cycle data such as users, documents, and branch assignments remains visible in every scope. Cycle options are grouped by crop so a cycle is always identifiable even when several crops are running at once.
+
+### Multiple crops per seller
+
+A manager can run several crop types in the same farm group without mixing their records:
+
+- `/puhunan` has a **Crop workspace** selector. Add a crop type from **New crop** or directly inside the cycle form, then create one or more cycles for it. Expenses always attach to the selected cycle, so puhunan and break-even stay per crop.
+- `/harvest` uses the same crop workspace. It opens on the active cycle for that crop, records grade lots only against that cycle, and prevents a listing from being created from a lot with no remaining stock.
+- `/dashboard` shows a **Crop portfolio** to managers and business owners. Cycles are grouped by crop with their own puhunan, harvested kilos, stock on hand, and listing counts. Business owners see the crops handled by managers assigned to their branches.
+- **All crops** remains available as a workspace option for a combined view; choosing one crop narrows cycles, costs, and harvest to that crop only.
 
 ### Sign-in verification
 
@@ -90,7 +109,7 @@ Daily-wage sprayers are recorded as production costs and do not receive a profit
 
 ```mermaid
 flowchart TD
-    A[Manager creates a production cycle] --> B[Manager records puhunan and expenses]
+    A[Manager adds a crop, then creates its production cycle] --> B[Manager records puhunan and expenses]
     B --> C[Manager computes break-even]
     C --> D[Manager records harvest and stock by grade]
     D --> E[Manager publishes an available lot]
@@ -126,6 +145,7 @@ A buyer may submit a new offer after a previous offer was rejected, withdrawn, e
 1. **Sign in** at `/login`.
 2. **Review the platform** from `/dashboard`.
    - See users, documents, deals, and listings across the whole system.
+   - Use the cycle selector to scope deals and listings to the active cycle, one historical cycle, or all cycles.
    - Get shortcuts to verification and user management.
 3. **Verify buyers** at `/admin/verifications`.
    - Review submitted verification documents.
@@ -145,7 +165,7 @@ A buyer may submit a new offer after a previous offer was rejected, withdrawn, e
      - cancel a deal or record a refund;
      - request a refund on a cancelled deal.
 6. **Review performance** at `/analytics`.
-   - Platform-wide economics, deal status mix, verification counts, and profit-share display.
+   - Cycle-scoped economics, deal status mix, and profit-share display; platform-wide verification counts stay visible.
 7. **Coordinate and maintain profile**.
    - `/messages` for conversations.
    - `/profile` for account details.
@@ -155,16 +175,19 @@ A buyer may submit a new offer after a previous offer was rejected, withdrawn, e
 1. **Register or sign in**.
    - Managers are marked `verified` on registration.
 2. **Review the workspace** at `/dashboard`.
-   - See own puhunan, break-even values, open offers, listings, and projected profit.
+   - See puhunan, break-even values, open offers, listings, and projected profit for the selected cycle; open **All cycles** to compare historical cycles.
+   - Use **Crop portfolio** to compare every crop type running under the farm group.
 3. **Set up production** at `/puhunan`.
-   - Create a crop cycle.
+   - Add a crop type, or pick an existing one from **Crop workspace**.
+   - Create one or more cycles for that crop. Each crop keeps separate cycles, expenses, and harvest.
    - Add workers.
    - Record itemized expenses by stage such as planning, flowering, fruit development, bagging, maintenance, and harvest.
-   - Expense totals update the cycle’s total puhunan.
+   - Expense totals update that cycle’s total puhunan, not another crop’s total.
 4. **Compute pricing** at `/break-even`.
    - Save expected yield, desired profit, target selling price, and projected ROI.
-   - Recalculate per-tree and per-kilogram metrics.
+   - Recalculate per-plant and per-kilogram metrics.
 5. **Record harvest** at `/harvest`.
+   - Choose the crop workspace; the page opens on that crop’s active cycle.
    - Enter harvested kilograms by grade.
    - Track remaining stock.
    - Record local sales.
@@ -216,6 +239,18 @@ A buyer may submit a new offer after a previous offer was rejected, withdrawn, e
    - `/messages` for seller/admin conversations.
    - `/profile` for account details and documents.
 
+### 4. Business Owner / Farm Group
+
+1. **Register, verify, and sign in**.
+   - Business documents start as `pending` until an admin approves them.
+2. **Review the grouped operation** at `/dashboard`.
+   - **Crop portfolio** groups the cycles of every assigned manager by crop, with puhunan, harvest, stock, and listing counts for each crop.
+   - The cycle selector still scopes deals, listings, and marketplace figures; **All cycles** compares the whole history.
+3. **Build the branch network** at `/branches`.
+   - Create sites and assign one manager per branch. A manager’s cycles become visible in the owner’s dashboard scope.
+4. **Coordinate with managers**.
+   - Crop types, cycles, expenses, and harvest entries are recorded by the manager in `/puhunan` and `/harvest`; the owner tracks the combined results by crop without mixing records.
+
 ---
 
 ## Status vocabulary
@@ -255,10 +290,11 @@ Only successful PayRex payments count as received gateway money. Pending, failed
 
 ## Current implementation notes
 
-- The frontend filters navigation and actions by role; most backend resource endpoints are generic and do not enforce role-based authorization. Branch endpoints are the exception: they require a Sanctum token and are scoped to the owner, manager, or admin making the request.
+- The frontend filters navigation and actions by role; most backend resource endpoints are generic and do not enforce role-based authorization. Branch endpoints are scoped by actor, and user/document staff actions now require a Sanctum token: only admins may create/delete users or delete documents; assistants may review ordinary users' documents and update ordinary accounts.
 - The frontend requires buyers to be `verified` before submitting offers, and branch management requires a `verified` business owner (or an admin).
 - Registration requires a birthdate. Buyers and business owners start with `pending` verification and submit a document at signup; an admin approves it from `/admin/verifications`.
 - Company/farm group details are stored directly on `users` and required at signup for sellers and business owners; other roles can add them later from `/profile`.
+- Crops are shared catalogue entries for any harvestable produce: each has a category, scientific name, produce type, and harvest model (`periodic_harvest`, `continuous_harvest`, or `one_time`). Cycles carry `crop_id` and `farmer_id`, while expenses and stocks attach to `cycle_id`. This keeps each seller’s crop records separate without duplicating crop names per branch.
 - Offer ranking, true-net-profit calculations, delivery-map generation, and some deal status transitions are computed or triggered in the frontend.
 - PayRex checkout and webhooks update payment and deal status on the server. Manual payments are recorded first, then the deal status is updated by the frontend.
 - Delivery route details are stored in browser `localStorage`; only the transport cost is persisted as a deal adjustment.

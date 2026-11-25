@@ -31,6 +31,8 @@ interface AuthContextValue {
   isBuyer: boolean;
   isBusinessOwner: boolean;
   isAdmin: boolean;
+  isAssistant: boolean;
+  isStaff: boolean;
   hasRole: (roles: Role | Role[]) => boolean;
   login: (payload: LoginPayload) => Promise<AuthResponse>;
   register: (payload: RegisterPayload) => Promise<AuthResponse>;
@@ -134,6 +136,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isBuyer: user?.role === "buyer",
       isBusinessOwner: user?.role === "business_owner",
       isAdmin: user?.role === "admin",
+      isAssistant: user?.role === "assistant",
+      isStaff: user?.role === "admin" || user?.role === "assistant",
       hasRole: (roles) => {
         if (!user) return false;
         return Array.isArray(roles) ? roles.includes(user.role) : roles === user.role;

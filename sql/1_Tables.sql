@@ -82,9 +82,25 @@ CREATE TABLE documents (
 -- Farm setup
 -- ------------------------------------------------------------
 
+CREATE TABLE crop_categories (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(100) NOT NULL UNIQUE,
+    slug VARCHAR(100) NOT NULL UNIQUE,
+    description VARCHAR(255) NULL,
+    created_at TIMESTAMP NULL DEFAULT NULL,
+    updated_at TIMESTAMP NULL DEFAULT NULL
+);
+
 CREATE TABLE crops (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    crop_name VARCHAR(100) NOT NULL
+    crop_name VARCHAR(100) NOT NULL,
+    crop_category_id BIGINT UNSIGNED NULL DEFAULT NULL,
+    scientific_name VARCHAR(150) NULL DEFAULT NULL,
+    crop_type VARCHAR(50) NOT NULL DEFAULT 'other',
+    harvest_model VARCHAR(50) NOT NULL DEFAULT 'periodic_harvest',
+    created_at TIMESTAMP NULL DEFAULT NULL,
+    updated_at TIMESTAMP NULL DEFAULT NULL,
+    CONSTRAINT fk_crops_crop_category_id FOREIGN KEY (crop_category_id) REFERENCES crop_categories(id) ON DELETE SET NULL
 );
 
 CREATE TABLE workers (

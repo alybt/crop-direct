@@ -3,19 +3,36 @@
 namespace App\Http\Controllers;
 
 use App\Models\Crop;
+use App\Support\CropCatalog;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class CropController extends Controller
 {
-    
     public function index(Request $request): JsonResponse
     {
         $query = Crop::query();
 
         if ($request->filled('search')) {
-            $query->where('crop_name', 'like', "%{$request->search}%");
+            $search = $request->input('search');
+            $query->where(function ($query) use ($search) {
+                $query->where('crop_name', 'like', "%{$search}%")
+                    ->orWhere('scientific_name', 'like', "%{$search}%");
+            });
+        }
+
+        if ($request->filled('crop_category_id')) {
+            $query->where('crop_category_id', $request->integer('crop_category_id'));
+        }
+
+        if ($request->filled('crop_type')) {
+            $query->where('crop_type', $request->input('crop_type'));
+        }
+
+        if ($request->filled('harvest_model')) {
+            $query->where('harvest_model', $request->input('harvest_model'));
         }
 
         if ($request->boolean('with_cycles')) {
@@ -31,11 +48,7 @@ class CropController extends Controller
 
     public function store(Request $request): JsonResponse
     {
-        $validated = $request->validate([
-            'crop_name' => 'required|string|max:100|unique:crops,crop_name',
-        ]);
-
-        $crop = Crop::create($validated);
+        $crop = Crop::create($request->validate($this->rules()));
 
         return response()->json($crop, 201);
     }
@@ -47,11 +60,7 @@ class CropController extends Controller
 
     public function update(Request $request, Crop $crop): JsonResponse
     {
-        $validated = $request->validate([
-            'crop_name' => 'required|string|max:100|unique:crops,crop_name,' . $crop->id,
-        ]);
-
-        $crop->update($validated);
+        $crop->update($request->validate($this->rules($crop)));
 
         return response()->json($crop);
     }
@@ -67,5 +76,24 @@ class CropController extends Controller
                 'error' => $e->getMessage()
             ], 409);
         }
+    }
+
+    /** @return array<string, mixed> */
+    private function rules(?Crop $crop = null): array
+    {
+        $nameRule = Rule::unique('crops', 'crop_name');
+        if ($crop !== null) {
+            $nameRule->ignore($crop->id);
+        }
+
+        $nameRules = $crop === null ? ['required'] : ['sometimes', 'required'];
+
+        return [
+            'crop_name' => array_merge($nameRules, ['string', 'max:100', $nameRule]),
+            'crop_category_id' => ['nullable', 'integer', 'exists:crop_categories,id'],
+            'scientific_name' => ['nullable', 'string', 'max:150'],
+            'crop_type' => ['sometimes', 'required', Rule::in(CropCatalog::CROP_TYPES)],
+            'harvest_model' => ['sometimes', 'required', Rule::in(CropCatalog::HARVEST_MODELS)],
+        ];
     }
 }
