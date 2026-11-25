@@ -6,7 +6,20 @@ export type VerificationFlow = "login_2fa" | "register" | "otp_login" | "social_
 
 export type Numeric = number | string | null | undefined;
 
-export interface User {
+/** One company / farm group per account; sellers and owners must complete it. */
+export interface BusinessProfileFields {
+  company_name?: string | null;
+  business_type?: string | null;
+  tin_dti_number?: string | null;
+  street?: string | null;
+  barangay?: string | null;
+  city_municipality?: string | null;
+  province?: string | null;
+  region?: string | null;
+  postal_code?: string | null;
+}
+
+export interface User extends BusinessProfileFields {
   id: number;
   first_name: string;
   middle_name?: string | null;

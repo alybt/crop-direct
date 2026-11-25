@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { useToast } from "@/shared/providers/toast-provider";
 import { getErrorMessage } from "@/shared/api/client";
+import { businessProfilePayload, isBusinessProfileComplete } from "@/shared/lib/business-profile";
 import { useToday } from "@/shared/hooks/use-today";
 import { isVerificationChallenge } from "@/shared/api/auth";
 import { saveVerificationChallenge } from "@/shared/lib/verification-challenge";
@@ -13,10 +14,11 @@ import { createDocument } from "@/shared/api/resources";
 import { DOCUMENT_TYPES } from "@/shared/constants";
 import { Alert } from "@/shared/ui/alert";
 import { Button } from "@/shared/ui/button";
+import { BusinessFields, type BusinessFieldKey } from "@/shared/ui/business-fields";
 import { Field, Input, Select } from "@/shared/ui/input";
 import { cn } from "@/shared/lib/cn";
 import { ArrowRight, Building, CheckCircle, Leaf, ShieldCheck, Store } from "@/shared/ui/icons";
-import type { Role } from "@/shared/types";
+import type { BusinessProfileFields, Role } from "@/shared/types";
 import { SocialSignIn } from "@/features/auth/components/social-sign-in";
 
 type PublicRole = Extract<Role, "manager" | "buyer" | "business_owner">;
@@ -72,9 +74,11 @@ export function RegisterForm() {
   const [confirm, setConfirm] = useState("");
   const [documentType, setDocumentType] = useState<string>(DOCUMENT_TYPES[0]);
   const [documentReference, setDocumentReference] = useState("");
+  const [business, setBusiness] = useState<BusinessProfileFields>({});
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
+  const needsBusinessDetails = role === "manager" || role === "business_owner";
   const needsDocuments = role === "buyer" || role === "business_owner";
   const documentTypes = role === "business_owner" ? BUSINESS_DOCUMENT_TYPES : DOCUMENT_TYPES;
 
@@ -83,6 +87,10 @@ export function RegisterForm() {
     if (value === "business_owner" && !BUSINESS_DOCUMENT_TYPES.some((type) => type === documentType)) {
       setDocumentType(BUSINESS_DOCUMENT_TYPES[0] ?? DOCUMENT_TYPES[0]);
     }
+  }
+
+  function updateBusiness(key: BusinessFieldKey, value: string) {
+    setBusiness((current) => ({ ...current, [key]: value }));
   }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -101,6 +109,10 @@ export function RegisterForm() {
       setError("Birthdate is required.");
       return;
     }
+    if (needsBusinessDetails && !isBusinessProfileComplete(business)) {
+      setError("Complete the company/farm group name, business type, TIN/DTI number, and full address.");
+      return;
+    }
 
     setLoading(true);
     try {
@@ -114,6 +126,7 @@ export function RegisterForm() {
         password,
         role,
         verification: needsDocuments ? "pending" : "verified",
+        ...businessProfilePayload(business),
       });
 
       const created = response.user;
@@ -306,6 +319,14 @@ export function RegisterForm() {
             autoComplete="new-password"
           />
         </Field>
+      </div>
+
+      <div className="rounded-xl border border-stone-200 bg-stone-50/60 p-4">
+        <BusinessFields
+          values={business}
+          onChange={updateBusiness}
+          required={needsBusinessDetails}
+        />
       </div>
 
       {needsDocuments ? (

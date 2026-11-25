@@ -78,6 +78,36 @@ export const DOCUMENT_TYPES = [
   "Other Supporting Document",
 ] as const;
 
+export const BUSINESS_TYPES = [
+  "Sole Proprietorship",
+  "Partnership",
+  "Corporation",
+  "Cooperative",
+  "Farm Group / Association",
+  "Other",
+] as const;
+
+export const PH_REGIONS = [
+  "NCR — National Capital Region",
+  "CAR — Cordillera Administrative Region",
+  "Region I — Ilocos",
+  "Region II — Cagayan Valley",
+  "Region III — Central Luzon",
+  "Region IV-A — CALABARZON",
+  "Region IV-B — MIMAROPA",
+  "Region V — Bicol",
+  "Region VI — Western Visayas",
+  "Region VII — Central Visayas",
+  "Region VIII — Eastern Visayas",
+  "Region IX — Zamboanga Peninsula",
+  "Region X — Northern Mindanao",
+  "Region XI — Davao",
+  "Region XII — SOCCSKSARGEN",
+  "Region XIII — Caraga",
+  "BARMM — Bangsamoro",
+  "NIR — Negros Island Region",
+] as const;
+
 export const PAYMENT_TYPES = ["Downpayment", "Partial Payment", "Final Payment"] as const;
 
 export const PAYMENT_CHANNELS = ["Cash", "Bank Transfer", "GCash", "Maya", "Other E-Wallet"] as const;

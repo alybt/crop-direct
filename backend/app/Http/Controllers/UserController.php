@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Support\BusinessProfile;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -24,6 +25,7 @@ class UserController extends Controller
             $query->where(function ($q) use ($search) {
                 $q->where('first_name', 'like', "%{$search}%")
                   ->orWhere('last_name', 'like', "%{$search}%")
+                  ->orWhere('company_name', 'like', "%{$search}%")
                   ->orWhere('email', 'like', "%{$search}%");
             });
         }
@@ -41,7 +43,9 @@ class UserController extends Controller
 
     public function store(Request $request): JsonResponse
     {
-        $validated = $request->validate([
+        $presence = BusinessProfile::requiredFor($request->input('role')) ? 'required' : 'nullable';
+
+        $validated = $request->validate(array_merge([
             'first_name' => 'required|string|max:100',
             'middle_name' => 'nullable|string|max:100',
             'last_name' => 'required|string|max:100',
@@ -50,7 +54,7 @@ class UserController extends Controller
             'password' => 'required|string|min:6',
             'role' => 'required|in:admin,manager,buyer,business_owner',
             'verification' => 'nullable|string|max:50',
-        ]);
+        ], BusinessProfile::rules($presence)));
 
         $user = User::create($validated);
 
@@ -64,7 +68,13 @@ class UserController extends Controller
 
     public function update(Request $request, User $user): JsonResponse
     {
-        $validated = $request->validate([
+        // When business fields are supplied for a seller/owner, the whole set
+        // must be complete. Existing accounts can still update other details
+        // before they have filled in their company profile.
+        $role = $request->input('role', $user->role);
+        $mode = BusinessProfile::requiredFor($role) ? 'complete_set' : 'nullable';
+
+        $validated = $request->validate(array_merge([
             'first_name' => 'sometimes|required|string|max:100',
             'middle_name' => 'nullable|string|max:100',
             'last_name' => 'sometimes|required|string|max:100',
@@ -73,7 +83,7 @@ class UserController extends Controller
             'birthdate' => 'nullable|date|before:today',
             'role' => 'sometimes|required|in:admin,manager,buyer,business_owner',
             'verification' => 'nullable|string|max:50',
-        ]);
+        ], BusinessProfile::rules($mode)));
 
         if (empty($validated['password'])) {
             unset($validated['password']);

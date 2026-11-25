@@ -2,6 +2,7 @@ import { api } from "@/shared/api/client";
 import type {
   Adjustment,
   Branch,
+  BusinessProfileFields,
   ChatMessage,
   Crop,
   Cycle,
@@ -68,7 +69,7 @@ export function updateUser(id: number, payload: Partial<User> & { password?: str
   return patchOne<User>(`/api/users/${id}`, payload);
 }
 
-export function createUser(payload: {
+export function createUser(payload: BusinessProfileFields & {
   first_name: string;
   middle_name?: string | null;
   last_name: string;

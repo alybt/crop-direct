@@ -13,7 +13,13 @@ import {
   updateUser,
 } from "@/shared/api/resources";
 import { getErrorMessage } from "@/shared/api/client";
-import type { DocumentRecord, Role, User } from "@/shared/types";
+import {
+  businessProfileFromUser,
+  businessProfilePayload,
+  hasBusinessProfile,
+  isBusinessProfileComplete,
+} from "@/shared/lib/business-profile";
+import type { BusinessProfileFields, DocumentRecord, Role, User } from "@/shared/types";
 import { ROLE_LABELS, ROLE_TONES, VERIFICATION_LABELS, VERIFICATION_TONES } from "@/shared/constants";
 import { dateLabel, displayName, titleCase } from "@/shared/lib/format";
 import { PageHeader } from "@/shared/ui/page-header";
@@ -21,6 +27,7 @@ import { StatCard } from "@/shared/ui/stat-card";
 import { Card, CardContent } from "@/shared/ui/card";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
+import { BusinessFields, type BusinessFieldKey } from "@/shared/ui/business-fields";
 import { Field, Input, Select } from "@/shared/ui/input";
 import { Modal } from "@/shared/ui/modal";
 import { Alert } from "@/shared/ui/alert";
@@ -73,6 +80,7 @@ export function UsersView() {
         if (!query) return true;
         return (
           displayName(item).toLowerCase().includes(query) ||
+          (item.company_name ?? "").toLowerCase().includes(query) ||
           item.email.toLowerCase().includes(query)
         );
       })
@@ -209,7 +217,7 @@ export function UsersView() {
               <Input
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search name or email"
+                placeholder="Search name, company, or email"
                 className="pl-9"
               />
             </div>
@@ -240,7 +248,10 @@ export function UsersView() {
                     <TR key={item.id}>
                       <TD>
                         <p className="font-semibold text-stone-900">{displayName(item)}</p>
-                        <p className="text-[11px] text-stone-400">{item.email}</p>
+                        <p className="text-[11px] text-stone-400">
+                          {item.company_name ? `${item.company_name} · ` : ""}
+                          {item.email}
+                        </p>
                       </TD>
                       <TD>
                         <Badge tone={ROLE_TONES[item.role]}>
@@ -335,8 +346,15 @@ function UserFormModal({
   const [role, setRole] = useState<Role>("buyer");
   const [verification, setVerification] = useState("unverified");
   const [password, setPassword] = useState("");
+  const [business, setBusiness] = useState<BusinessProfileFields>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const needsBusinessDetails = role === "manager" || role === "business_owner";
+
+  function updateBusiness(key: BusinessFieldKey, value: string) {
+    setBusiness((current) => ({ ...current, [key]: value }));
+  }
 
   // Reset the form whenever a different user is opened.
   useEffect(() => {
@@ -348,6 +366,7 @@ function UserFormModal({
     setEmail(user?.email ?? "");
     setRole(user?.role ?? "buyer");
     setVerification(user?.verification ?? "unverified");
+    setBusiness(businessProfileFromUser(user ?? {}));
     setPassword("");
     setError(null);
   }, [open, user]);
@@ -359,6 +378,10 @@ function UserFormModal({
     }
     if (!user && password.length < 6) {
       setError("Set a password with at least 6 characters.");
+      return;
+    }
+    if (needsBusinessDetails && !isBusinessProfileComplete(business)) {
+      setError("Complete all company/farm group and address fields for this role.");
       return;
     }
 
@@ -374,6 +397,9 @@ function UserFormModal({
           email: email.trim(),
           role,
           verification,
+          ...(hasBusinessProfile(business) || !needsBusinessDetails
+            ? businessProfilePayload(business)
+            : {}),
           ...(password ? { password } : {}),
         });
         toast({ title: "User updated", variant: "success" });
@@ -387,6 +413,7 @@ function UserFormModal({
           password,
           role,
           verification,
+          ...businessProfilePayload(business),
         });
         toast({ title: "User created", variant: "success" });
       }
@@ -458,6 +485,13 @@ function UserFormModal({
               ))}
             </Select>
           </Field>
+        </div>
+        <div className="border-t border-stone-200 pt-4">
+          <BusinessFields
+            values={business}
+            onChange={updateBusiness}
+            required={needsBusinessDetails}
+          />
         </div>
         <Field
           label={user ? "New password (optional)" : "Password"}

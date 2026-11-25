@@ -1,12 +1,18 @@
 import { api, ensureCsrfCookie, TOKEN_KEY } from "@/shared/api/client";
-import type { Role, User, VerificationChannel, VerificationFlow } from "@/shared/types";
+import type {
+  BusinessProfileFields,
+  Role,
+  User,
+  VerificationChannel,
+  VerificationFlow,
+} from "@/shared/types";
 
 export interface LoginPayload {
   email: string;
   password: string;
 }
 
-export interface RegisterPayload {
+export interface RegisterPayload extends BusinessProfileFields {
   first_name: string;
   middle_name?: string;
   last_name: string;

@@ -32,6 +32,10 @@ Demo accounts:
 | Buyer | `buyer@cropdirect.ph` | `password123` |
 | Business Owner | `owner@cropdirect.ph` | `password123` |
 
+### Company / farm group details
+
+Each account stores one company/farm group profile: company name, business type, TIN/DTI registration number, and a structured address (street, barangay, city/municipality, province, region, postal code). Sellers (`manager`) and business owners must complete the full set at registration; buyers and admins may leave it blank. Anyone can add or update the details later in `/profile`, and admins can edit them in `/admin/users`. Additional sites belong on branches, not on a second company for the same account.
+
 ### Non-login stakeholders
 
 The tree owner and the combined spray team + financier are profit-share stakeholders, not login accounts. They appear in cycle profit sharing and analytics.
@@ -254,6 +258,7 @@ Only successful PayRex payments count as received gateway money. Pending, failed
 - The frontend filters navigation and actions by role; most backend resource endpoints are generic and do not enforce role-based authorization. Branch endpoints are the exception: they require a Sanctum token and are scoped to the owner, manager, or admin making the request.
 - The frontend requires buyers to be `verified` before submitting offers, and branch management requires a `verified` business owner (or an admin).
 - Registration requires a birthdate. Buyers and business owners start with `pending` verification and submit a document at signup; an admin approves it from `/admin/verifications`.
+- Company/farm group details are stored directly on `users` and required at signup for sellers and business owners; other roles can add them later from `/profile`.
 - Offer ranking, true-net-profit calculations, delivery-map generation, and some deal status transitions are computed or triggered in the frontend.
 - PayRex checkout and webhooks update payment and deal status on the server. Manual payments are recorded first, then the deal status is updated by the frontend.
 - Delivery route details are stored in browser `localStorage`; only the transport cost is persisted as a deal adjustment.

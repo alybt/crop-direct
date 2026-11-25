@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Services\SmsService;
 use App\Services\SupabaseAuthService;
 use App\Services\VerificationService;
+use App\Support\BusinessProfile;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -21,7 +22,9 @@ class AuthController extends Controller
 
     public function register(Request $request): JsonResponse
     {
-        $validated = $request->validate([
+        $presence = BusinessProfile::requiredFor($request->input('role')) ? 'required' : 'nullable';
+
+        $validated = $request->validate(array_merge([
             'first_name' => 'required|string|max:100',
             'middle_name' => 'nullable|string|max:100',
             'last_name' => 'required|string|max:100',
@@ -31,7 +34,7 @@ class AuthController extends Controller
             'password' => 'required|string|min:6',
             'role' => 'required|in:admin,manager,buyer,business_owner',
             'verification' => 'nullable|string|max:50',
-        ]);
+        ], BusinessProfile::rules($presence)));
 
         $validated['phone'] = app(SmsService::class)->normalize($validated['phone']);
         // Buyers and business owners start pending until an admin approves their documents.
