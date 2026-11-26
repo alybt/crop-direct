@@ -8,11 +8,33 @@ CREATE TABLE users (
     first_name VARCHAR(100) NOT NULL,
     middle_name VARCHAR(100) NULL,
     last_name VARCHAR(100) NOT NULL,
+    birthdate DATE NULL,
+    company_name VARCHAR(150) NULL,
+    business_type VARCHAR(100) NULL,
+    tin_dti_number VARCHAR(100) NULL,
+    street VARCHAR(255) NULL,
+    barangay VARCHAR(100) NULL,
+    city_municipality VARCHAR(100) NULL,
+    province VARCHAR(100) NULL,
+    region VARCHAR(100) NULL,
+    postal_code VARCHAR(20) NULL,
     email VARCHAR(255) NOT NULL UNIQUE,
     password VARCHAR(255) NOT NULL,
     role VARCHAR(50) NULL,
     verification VARCHAR(50) NULL,
     deleted_at TIMESTAMP NULL DEFAULT NULL
+);
+
+CREATE TABLE branches (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    owner_id BIGINT UNSIGNED NOT NULL,
+    manager_id BIGINT UNSIGNED NULL,
+    name VARCHAR(150) NOT NULL,
+    address VARCHAR(255) NULL,
+    created_at TIMESTAMP NULL DEFAULT NULL,
+    updated_at TIMESTAMP NULL DEFAULT NULL,
+    CONSTRAINT fk_branches_owner_id FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_branches_manager_id FOREIGN KEY (manager_id) REFERENCES users(id) ON DELETE SET NULL
 );
 
 CREATE TABLE password_reset_tokens (
@@ -60,9 +82,25 @@ CREATE TABLE documents (
 -- Farm setup
 -- ------------------------------------------------------------
 
+CREATE TABLE crop_categories (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(100) NOT NULL UNIQUE,
+    slug VARCHAR(100) NOT NULL UNIQUE,
+    description VARCHAR(255) NULL,
+    created_at TIMESTAMP NULL DEFAULT NULL,
+    updated_at TIMESTAMP NULL DEFAULT NULL
+);
+
 CREATE TABLE crops (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    crop_name VARCHAR(100) NOT NULL
+    crop_name VARCHAR(100) NOT NULL,
+    crop_category_id BIGINT UNSIGNED NULL DEFAULT NULL,
+    scientific_name VARCHAR(150) NULL DEFAULT NULL,
+    crop_type VARCHAR(50) NOT NULL DEFAULT 'other',
+    harvest_model VARCHAR(50) NOT NULL DEFAULT 'periodic_harvest',
+    created_at TIMESTAMP NULL DEFAULT NULL,
+    updated_at TIMESTAMP NULL DEFAULT NULL,
+    CONSTRAINT fk_crops_crop_category_id FOREIGN KEY (crop_category_id) REFERENCES crop_categories(id) ON DELETE SET NULL
 );
 
 CREATE TABLE workers (
@@ -211,7 +249,7 @@ CREATE TABLE offers (
 );
 
 -- ------------------------------------------------------------
--- Deals, inspections, adjustments and payments
+-- Deals, split deliveries, inspections, adjustments and payments
 -- ------------------------------------------------------------
 
 CREATE TABLE deals (
@@ -222,6 +260,10 @@ CREATE TABLE deals (
     delivery_date DATE NULL,
     status VARCHAR(50) NULL,
     cancellation_reason TEXT NULL,
+    return_reason TEXT NULL,
+    due_date DATE NULL,
+    payment_terms VARCHAR(200) NULL DEFAULT NULL,
+    collect_on_delivery BOOLEAN NOT NULL DEFAULT FALSE,
     CONSTRAINT fk_deals_offer_id FOREIGN KEY (offer_id) REFERENCES offers(id) ON DELETE RESTRICT
 );
 
@@ -245,6 +287,30 @@ CREATE TABLE deal_inspections (
     CONSTRAINT fk_deal_inspections_deal_id FOREIGN KEY (deal_id) REFERENCES deals(id) ON DELETE RESTRICT
 );
 
+/*
+ * One deal can be carried by several vehicles/trips. Each row is part of the
+ * ordered quantity with its own transit and inspection outcome.
+ */
+CREATE TABLE deal_deliveries (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    deal_id BIGINT UNSIGNED NOT NULL,
+    trip_number INT UNSIGNED NOT NULL,
+    quantity_kg DECIMAL(10, 2) NOT NULL,
+    vehicle VARCHAR(100) NULL DEFAULT NULL,
+    driver VARCHAR(100) NULL DEFAULT NULL,
+    departure_date DATE NULL DEFAULT NULL,
+    arrival_date DATE NULL DEFAULT NULL,
+    status VARCHAR(50) NOT NULL DEFAULT 'planned',
+    inspection_status VARCHAR(50) NULL DEFAULT NULL,
+    accepted BOOLEAN NULL DEFAULT NULL,
+    reason TEXT NULL,
+    notes TEXT NULL,
+    created_at TIMESTAMP NULL DEFAULT NULL,
+    updated_at TIMESTAMP NULL DEFAULT NULL,
+    UNIQUE KEY uq_deal_deliveries_deal_trip (deal_id, trip_number),
+    CONSTRAINT fk_deal_deliveries_deal_id FOREIGN KEY (deal_id) REFERENCES deals(id) ON DELETE RESTRICT
+);
+
 CREATE TABLE payments (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     deal_id_local_id BIGINT UNSIGNED NOT NULL,
@@ -259,10 +325,37 @@ CREATE TABLE payments (
     payrex_payment_id VARCHAR(255) NULL DEFAULT NULL,
     payrex_status VARCHAR(30) NULL DEFAULT NULL,
     failure_reason TEXT NULL,
+    proof_path VARCHAR(255) NULL DEFAULT NULL,
+    proof_name VARCHAR(255) NULL DEFAULT NULL,
+    proof_mime VARCHAR(100) NULL DEFAULT NULL,
+    proof_uploaded_at TIMESTAMP NULL DEFAULT NULL,
     UNIQUE KEY uq_payments_payrex_checkout_id (payrex_checkout_id),
     KEY idx_payments_payrex_payment_intent_id (payrex_payment_intent_id),
     KEY idx_payments_payrex_payment_id (payrex_payment_id),
     CONSTRAINT fk_payments_deal_id FOREIGN KEY (deal_id_local_id) REFERENCES deals(id) ON DELETE RESTRICT
+);
+
+/*
+ * A buyer may owe part of a deal ("utang"). Each installment is one scheduled
+ * slice of that balance with its own deadline and partial-payment progress.
+ */
+CREATE TABLE deal_installments (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    deal_id BIGINT UNSIGNED NOT NULL,
+    installment_number INT UNSIGNED NOT NULL,
+    label VARCHAR(100) NULL DEFAULT NULL,
+    amount DECIMAL(12, 2) NOT NULL,
+    paid_amount DECIMAL(12, 2) NOT NULL DEFAULT 0,
+    due_date DATE NULL DEFAULT NULL,
+    status VARCHAR(50) NOT NULL DEFAULT 'pending',
+    paid_at TIMESTAMP NULL DEFAULT NULL,
+    payment_id BIGINT UNSIGNED NULL DEFAULT NULL,
+    notes TEXT NULL,
+    created_at TIMESTAMP NULL DEFAULT NULL,
+    updated_at TIMESTAMP NULL DEFAULT NULL,
+    UNIQUE KEY uq_deal_installments_deal_number (deal_id, installment_number),
+    CONSTRAINT fk_deal_installments_deal_id FOREIGN KEY (deal_id) REFERENCES deals(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_deal_installments_payment_id FOREIGN KEY (payment_id) REFERENCES payments(id) ON DELETE SET NULL
 );
 
 -- ------------------------------------------------------------

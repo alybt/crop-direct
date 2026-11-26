@@ -7,6 +7,7 @@ import { DEMO_ACCOUNTS } from "@/shared/constants";
 import {
   ArrowRight,
   BarChart,
+  Building,
   Calculator,
   CheckCircle,
   Handshake,
@@ -459,6 +460,8 @@ export default function LandingPage() {
                         <Leaf size={17} />
                       ) : account.role === "Buyer" ? (
                         <Store size={17} />
+                      ) : account.role === "Business Owner" ? (
+                        <Building size={17} />
                       ) : (
                         <ShieldCheck size={17} />
                       )}

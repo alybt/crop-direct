@@ -1,43 +1,125 @@
 import { api, ensureCsrfCookie, TOKEN_KEY } from "@/shared/api/client";
-import type { Role, User } from "@/shared/types";
+import type {
+  BusinessProfileFields,
+  Role,
+  User,
+  VerificationChannel,
+  VerificationFlow,
+} from "@/shared/types";
 
 export interface LoginPayload {
   email: string;
   password: string;
 }
 
-export interface RegisterPayload {
+export interface RegisterPayload extends BusinessProfileFields {
   first_name: string;
   middle_name?: string;
   last_name: string;
+  birthdate: string;
   email: string;
+  phone: string;
   password: string;
-  role: Extract<Role, "manager" | "buyer">;
+  role: Extract<Role, "manager" | "buyer" | "business_owner">;
   verification?: string;
 }
 
+export interface OtpLoginPayload {
+  identifier: string;
+}
+
+export interface OtpVerifyPayload {
+  challenge_token: string;
+  code: string;
+}
+
+export interface LoginVerificationPayload {
+  challenge_token: string;
+  email_code?: string;
+  sms_code?: string;
+  phone?: string;
+}
+
+export interface ResendCodePayload {
+  challenge_token: string;
+  channel: VerificationChannel;
+}
+
+export interface SocialLoginPayload {
+  /** Supabase Auth access token obtained after the OAuth redirect. */
+  access_token: string;
+  /** Only used when the social sign-in creates a brand-new account. */
+  role?: Extract<Role, "manager" | "buyer" | "business_owner">;
+}
+
+/**
+ * Login/register either return a token (verification already complete) or a
+ * verification challenge that must be completed on the /verify page.
+ */
 export interface AuthResponse {
   message: string;
-  user: User;
-  token: string;
+  user?: User;
+  token?: string;
+  verification_required?: boolean;
+  flow?: VerificationFlow;
+  challenge_token?: string;
+  channels?: VerificationChannel[];
+  phone_required?: boolean;
+  destination?: { email?: string | null; phone?: string | null };
+  expires_in?: number;
+  /** Only present when the backend is configured with OTP_EXPOSE_CODES (local dev). */
+  codes?: Partial<Record<VerificationChannel, string>>;
 }
 
-export async function loginRequest(payload: LoginPayload): Promise<AuthResponse> {
-  await ensureCsrfCookie();
-  const { data } = await api.post<AuthResponse>("/api/login", payload);
-  if (typeof window !== "undefined" && data.token) {
-    window.localStorage.setItem(TOKEN_KEY, data.token);
+export type AuthChallenge = AuthResponse & {
+  verification_required: true;
+  challenge_token: string;
+  flow: VerificationFlow;
+};
+
+export function isVerificationChallenge(response: AuthResponse): response is AuthChallenge {
+  return response.verification_required === true && Boolean(response.challenge_token);
+}
+
+function persistToken(response: AuthResponse): void {
+  if (typeof window !== "undefined" && response.token) {
+    window.localStorage.setItem(TOKEN_KEY, response.token);
   }
+}
+
+async function postAuth(path: string, payload: object): Promise<AuthResponse> {
+  await ensureCsrfCookie();
+  const { data } = await api.post<AuthResponse>(path, payload);
+  persistToken(data);
   return data;
 }
 
-export async function registerRequest(payload: RegisterPayload): Promise<AuthResponse> {
-  await ensureCsrfCookie();
-  const { data } = await api.post<AuthResponse>("/api/register", payload);
-  if (typeof window !== "undefined" && data.token) {
-    window.localStorage.setItem(TOKEN_KEY, data.token);
-  }
-  return data;
+export function loginRequest(payload: LoginPayload): Promise<AuthResponse> {
+  return postAuth("/api/login", payload);
+}
+
+export function registerRequest(payload: RegisterPayload): Promise<AuthResponse> {
+  return postAuth("/api/register", payload);
+}
+
+export function requestOtpLogin(payload: OtpLoginPayload): Promise<AuthResponse> {
+  return postAuth("/api/otp/request", payload);
+}
+
+export function verifyOtpLogin(payload: OtpVerifyPayload): Promise<AuthResponse> {
+  return postAuth("/api/otp/verify", payload);
+}
+
+export function verifyLoginChallenge(payload: LoginVerificationPayload): Promise<AuthResponse> {
+  return postAuth("/api/verification/login", payload);
+}
+
+export function resendVerificationCode(payload: ResendCodePayload): Promise<AuthResponse> {
+  return postAuth("/api/verification/resend", payload);
+}
+
+export function socialLoginRequest(payload: SocialLoginPayload): Promise<AuthResponse> {
+  return postAuth("/api/auth/social", payload);
 }
 
 export async function meRequest(): Promise<User> {

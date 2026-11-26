@@ -116,7 +116,7 @@ export function stepIndex(status: string): number {
   if (status === "discount_approved" || status === "discount_rejected") return 1;
   const index = DEAL_STEPS.findIndex((step) => step.value === status);
   if (index >= 0) return index;
-  if (status === "cancelled") return -1;
+  if (status === "cancelled" || status === "returned") return -1;
   return 0;
 }
 

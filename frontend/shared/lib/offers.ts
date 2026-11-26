@@ -7,13 +7,14 @@ function normalized(value?: string | null): string {
   return (value ?? "").trim().toLowerCase();
 }
 
+/** Cancelled deals and refused/returned lots both close the bid. */
 export function isCancelledDeal(status?: string | null): boolean {
-  return normalized(status) === "cancelled";
+  return ["cancelled", "returned"].includes(normalized(status));
 }
 
 /**
- * An accepted offer is reopened when every deal created from it was cancelled.
- * An accepted offer with no deal yet is still considered active.
+ * An accepted offer is reopened when every deal created from it was cancelled
+ * or its lot was returned. An accepted offer with no deal yet is still active.
  */
 export function offerWasReopened(offer: Offer): boolean {
   const status = normalized(offer.status);
@@ -58,7 +59,7 @@ export function buyerCanSubmitOffer(offers: Offer[], buyerId?: number): boolean 
 
 export function offerClosedMessage(offer: Offer): string {
   if (offerWasReopened(offer) && normalized(offer.status) === "accepted") {
-    return "The deal from this offer was cancelled. You can submit a new offer below.";
+    return "The deal from this offer was closed or its lot was returned. You can submit a new offer below.";
   }
 
   return `Your previous offer was ${normalized(offer.status) || "closed"}. You can submit a new offer below.`;

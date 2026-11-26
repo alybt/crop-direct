@@ -3,9 +3,12 @@
 use Illuminate\Support\Facades\Route;
 
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\BranchController;
+use App\Http\Controllers\VerificationController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\DocumentController;
 use App\Http\Controllers\CropController;
+use App\Http\Controllers\CropCategoryController;
 use App\Http\Controllers\WorkerController;
 use App\Http\Controllers\CycleController;
 use App\Http\Controllers\CycleCalculatorController;
@@ -19,6 +22,8 @@ use App\Http\Controllers\LocalBuyController;
 use App\Http\Controllers\ListingController;
 use App\Http\Controllers\OfferController;
 use App\Http\Controllers\DealController;
+use App\Http\Controllers\DealDeliveryController;
+use App\Http\Controllers\DealInstallmentController;
 use App\Http\Controllers\AdjustmentController;
 use App\Http\Controllers\DealInspectionController;
 use App\Http\Controllers\PaymentController;
@@ -32,7 +37,17 @@ use App\Http\Controllers\ChatController;
 |--------------------------------------------------------------------------
 */
 Route::post('/register', [AuthController::class, 'register']);
-Route::post('/login', [AuthController::class, 'login']);
+Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
+
+// Social sign-in (Google, etc.) — the frontend completes OAuth with Supabase
+// Auth and exchanges the resulting access token here for a Sanctum token.
+Route::post('/auth/social', [AuthController::class, 'socialLogin'])->middleware('throttle:10,1');
+
+// Email + SMS verification, including passwordless (code-only) sign-in.
+Route::post('/otp/request', [VerificationController::class, 'requestOtpLogin'])->middleware('throttle:5,1');
+Route::post('/otp/verify', [VerificationController::class, 'verifyOtpLogin'])->middleware('throttle:10,1');
+Route::post('/verification/login', [VerificationController::class, 'verifyLogin'])->middleware('throttle:10,1');
+Route::post('/verification/resend', [VerificationController::class, 'resend'])->middleware('throttle:10,1');
 
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/user', [AuthController::class, 'me']);
@@ -44,9 +59,11 @@ Route::middleware('auth:sanctum')->group(function () {
 | Soft Delete Management Routes
 |--------------------------------------------------------------------------
 */
-Route::get('users/trashed', [UserController::class, 'trashed']);
-Route::post('users/{id}/restore', [UserController::class, 'restore']);
-Route::delete('users/{id}/force-delete', [UserController::class, 'forceDelete']);
+Route::middleware('auth:sanctum')->group(function () {
+    Route::get('users/trashed', [UserController::class, 'trashed']);
+    Route::post('users/{id}/restore', [UserController::class, 'restore']);
+    Route::delete('users/{id}/force-delete', [UserController::class, 'forceDelete']);
+});
 
 Route::get('cycles/trashed', [CycleController::class, 'trashed']);
 Route::post('cycles/{id}/restore', [CycleController::class, 'restore']);
@@ -78,6 +95,13 @@ Route::post('deals/{deal}/request-refund', [RefundController::class, 'requestRef
 Route::post('deals/{deal}/refund', [RefundController::class, 'refund']);
 
 /*
+| Payment receipts (photos or PDFs) can be attached when a payment is recorded
+| or added later to an existing ledger entry.
+*/
+Route::post('payments/{payment}/proof', [PaymentController::class, 'uploadProof']);
+Route::delete('payments/{payment}/proof', [PaymentController::class, 'removeProof']);
+
+/*
 |--------------------------------------------------------------------------
 | PayRex Payment Routes
 |--------------------------------------------------------------------------
@@ -92,12 +116,21 @@ Route::post('payrex/checkout/{payment}/confirm', [PayrexController::class, 'conf
 | Core API Resource Routes
 |--------------------------------------------------------------------------
 */
-// Users & Identity
-Route::apiResource('users', UserController::class);
-Route::apiResource('documents', DocumentController::class);
+// Users & Identity. Staff actions require a token; document submission stays
+// public so signup can record a document before verification issues a token.
+Route::apiResource('users', UserController::class)->middleware('auth:sanctum');
+Route::apiResource('documents', DocumentController::class)->except(['update', 'destroy']);
+Route::middleware('auth:sanctum')->group(function () {
+    Route::apiResource('documents', DocumentController::class)->only(['update', 'destroy']);
+});
+
+// Branches are scoped by the authenticated actor (owner / manager / admin).
+Route::apiResource('branches', BranchController::class)->middleware('auth:sanctum');
 
 // Farming Setup & Cycles
 Route::apiResource('crops', CropController::class);
+Route::apiResource('crop-categories', CropCategoryController::class)
+    ->parameters(['crop-categories' => 'cropCategory']);
 Route::apiResource('workers', WorkerController::class);
 Route::apiResource('cycles', CycleController::class);
 Route::apiResource('cycle-calculators', CycleCalculatorController::class);
@@ -115,6 +148,10 @@ Route::apiResource('local-buys', LocalBuyController::class);
 Route::apiResource('listings', ListingController::class);
 Route::apiResource('offers', OfferController::class);
 Route::apiResource('deals', DealController::class);
+Route::apiResource('deal-deliveries', DealDeliveryController::class)
+    ->parameters(['deal-deliveries' => 'dealDelivery']);
+Route::apiResource('deal-installments', DealInstallmentController::class)
+    ->parameters(['deal-installments' => 'dealInstallment']);
 Route::apiResource('adjustments', AdjustmentController::class);
 Route::apiResource('deal-inspections', DealInspectionController::class);
 Route::apiResource('payments', PaymentController::class);

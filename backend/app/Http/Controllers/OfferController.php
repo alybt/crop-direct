@@ -98,8 +98,9 @@ class OfferController extends Controller
 
     /**
      * A buyer may bid again after a rejected, withdrawn, expired or cancelled
-     * offer, or after the deal from an accepted offer was cancelled. Pending
-     * offers and offers with an active deal still block a duplicate bid.
+     * offer, or after the deal from an accepted offer was cancelled or the lot
+     * was returned. Pending offers and offers with an active deal still block
+     * a duplicate bid.
      */
     private function hasActiveOffer(int $buyerId, int $listingId): bool
     {
@@ -125,7 +126,7 @@ class OfferController extends Controller
                 }
 
                 return $deals->contains(
-                    fn ($deal) => strtolower((string) $deal->status) !== 'cancelled'
+                    fn ($deal) => ! in_array(strtolower((string) $deal->status), ['cancelled', 'returned'], true)
                 );
             });
     }

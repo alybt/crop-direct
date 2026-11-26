@@ -1,17 +1,24 @@
 import { api } from "@/shared/api/client";
 import type {
   Adjustment,
+  Branch,
+  BusinessProfileFields,
   ChatMessage,
   Crop,
+  CropCategory,
+  CropType,
   Cycle,
   CycleCalculator,
   CycleMetric,
   CycleProfitShare,
   Deal,
+  DealDelivery,
+  DealInstallment,
   DealInspection,
   DocumentRecord,
   Expense,
   ExpenseItem,
+  HarvestModel,
   Listing,
   LocalBuy,
   Offer,
@@ -42,6 +49,14 @@ async function postOne<T>(path: string, payload: unknown): Promise<T> {
   return data;
 }
 
+/** Clear the JSON default so the browser sets the multipart boundary. */
+async function postForm<T>(path: string, form: FormData): Promise<T> {
+  const { data } = await api.post<T>(path, form, {
+    headers: { "Content-Type": undefined },
+  });
+  return data;
+}
+
 async function patchOne<T>(path: string, payload: unknown): Promise<T> {
   const { data } = await api.patch<T>(path, payload);
   return data;
@@ -67,10 +82,11 @@ export function updateUser(id: number, payload: Partial<User> & { password?: str
   return patchOne<User>(`/api/users/${id}`, payload);
 }
 
-export function createUser(payload: {
+export function createUser(payload: BusinessProfileFields & {
   first_name: string;
   middle_name?: string | null;
   last_name: string;
+  birthdate?: string | null;
   email: string;
   password: string;
   role: Role;
@@ -108,15 +124,67 @@ export function deleteDocument(id: number): Promise<void> {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Branches                                                                   */
+/* -------------------------------------------------------------------------- */
+
+export function listBranches(params?: Params): Promise<Branch[]> {
+  return getList<Branch>("/api/branches", params);
+}
+
+export function getBranch(id: number): Promise<Branch> {
+  return getOne<Branch>(`/api/branches/${id}`);
+}
+
+export function createBranch(payload: {
+  name: string;
+  address?: string | null;
+  manager_id?: number | null;
+  owner_id?: number;
+}): Promise<Branch> {
+  return postOne<Branch>("/api/branches", payload);
+}
+
+export function updateBranch(
+  id: number,
+  payload: Partial<Branch>,
+): Promise<Branch> {
+  return patchOne<Branch>(`/api/branches/${id}`, payload);
+}
+
+export function deleteBranch(id: number): Promise<void> {
+  return remove(`/api/branches/${id}`);
+}
+
+/* -------------------------------------------------------------------------- */
 /* Crops, cycles and calculators                                              */
 /* -------------------------------------------------------------------------- */
+
+export interface CropInput {
+  crop_name: string;
+  crop_category_id?: number | null;
+  scientific_name?: string | null;
+  crop_type?: CropType;
+  harvest_model?: HarvestModel;
+}
 
 export function listCrops(params?: Params): Promise<Crop[]> {
   return getList<Crop>("/api/crops", params);
 }
 
-export function createCrop(crop_name: string): Promise<Crop> {
-  return postOne<Crop>("/api/crops", { crop_name });
+export function createCrop(payload: CropInput): Promise<Crop> {
+  return postOne<Crop>("/api/crops", payload);
+}
+
+export function listCropCategories(params?: Params): Promise<CropCategory[]> {
+  return getList<CropCategory>("/api/crop-categories", params);
+}
+
+export function createCropCategory(payload: {
+  name: string;
+  slug?: string;
+  description?: string | null;
+}): Promise<CropCategory> {
+  return postOne<CropCategory>("/api/crop-categories", payload);
 }
 
 export function listCycles(params?: Params): Promise<Cycle[]> {
@@ -423,7 +491,7 @@ export function updateDeal(id: number, payload: Partial<Deal>): Promise<Deal> {
 export function resolveDeal(
   id: number,
   payload: {
-    action: "cancel" | "lower_price";
+    action: "cancel" | "lower_price" | "return_lot";
     reason: string;
     revised_price_per_kg?: number;
     record_inspection?: boolean;
@@ -437,6 +505,60 @@ export function resolveDeal(
 
 export function deleteDeal(id: number): Promise<void> {
   return remove(`/api/deals/${id}`);
+}
+
+export function listDealDeliveries(params?: Params): Promise<DealDelivery[]> {
+  return getList<DealDelivery>("/api/deal-deliveries", params);
+}
+
+export function createDealDelivery(payload: {
+  deal_id: number;
+  trip_number?: number;
+  quantity_kg: number;
+  vehicle?: string | null;
+  driver?: string | null;
+  departure_date?: string | null;
+  arrival_date?: string | null;
+  status?: "planned" | "in_transit" | "arrived" | "inspected" | "returned";
+  notes?: string | null;
+}): Promise<DealDelivery> {
+  return postOne<DealDelivery>("/api/deal-deliveries", payload);
+}
+
+export function updateDealDelivery(
+  id: number,
+  payload: Partial<DealDelivery>,
+): Promise<DealDelivery> {
+  return patchOne<DealDelivery>(`/api/deal-deliveries/${id}`, payload);
+}
+
+export function deleteDealDelivery(id: number): Promise<void> {
+  return remove(`/api/deal-deliveries/${id}`);
+}
+
+export function listDealInstallments(params?: Params): Promise<DealInstallment[]> {
+  return getList<DealInstallment>("/api/deal-installments", params);
+}
+
+export function createDealInstallment(payload: {
+  deal_id: number;
+  amount: number;
+  label?: string | null;
+  due_date?: string | null;
+  notes?: string | null;
+}): Promise<DealInstallment> {
+  return postOne<DealInstallment>("/api/deal-installments", payload);
+}
+
+export function updateDealInstallment(
+  id: number,
+  payload: Partial<DealInstallment>,
+): Promise<DealInstallment> {
+  return patchOne<DealInstallment>(`/api/deal-installments/${id}`, payload);
+}
+
+export function deleteDealInstallment(id: number): Promise<void> {
+  return remove(`/api/deal-installments/${id}`);
 }
 
 export function listAdjustments(params?: Params): Promise<Adjustment[]> {
@@ -488,8 +610,31 @@ export function createPayment(payload: {
   amount: number;
   paid_in?: string;
   paid_at?: string | null;
+  proof?: File | null;
 }): Promise<Payment> {
-  return postOne<Payment>("/api/payments", payload);
+  const { proof, ...fields } = payload;
+
+  if (proof) {
+    const form = new FormData();
+    Object.entries(fields).forEach(([key, value]) => {
+      if (value !== undefined && value !== null) form.append(key, String(value));
+    });
+    form.append("proof", proof, proof.name);
+    return postForm<Payment>("/api/payments", form);
+  }
+
+  return postOne<Payment>("/api/payments", fields);
+}
+
+export function uploadPaymentProof(id: number, proof: File): Promise<Payment> {
+  const form = new FormData();
+  form.append("proof", proof, proof.name);
+  return postForm<Payment>(`/api/payments/${id}/proof`, form);
+}
+
+export async function removePaymentProof(id: number): Promise<Payment> {
+  const { data } = await api.delete<Payment>(`/api/payments/${id}/proof`);
+  return data;
 }
 
 export function deletePayment(id: number): Promise<void> {

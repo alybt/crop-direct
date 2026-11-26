@@ -6,17 +6,29 @@ import Link from "next/link";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { useToast } from "@/shared/providers/toast-provider";
 import { getErrorMessage } from "@/shared/api/client";
+import { businessProfilePayload, isBusinessProfileComplete } from "@/shared/lib/business-profile";
+import { useToday } from "@/shared/hooks/use-today";
+import { isVerificationChallenge } from "@/shared/api/auth";
+import { saveVerificationChallenge } from "@/shared/lib/verification-challenge";
 import { createDocument } from "@/shared/api/resources";
 import { DOCUMENT_TYPES } from "@/shared/constants";
 import { Alert } from "@/shared/ui/alert";
 import { Button } from "@/shared/ui/button";
+import { BusinessFields, type BusinessFieldKey } from "@/shared/ui/business-fields";
 import { Field, Input, Select } from "@/shared/ui/input";
 import { cn } from "@/shared/lib/cn";
-import { ArrowRight, CheckCircle, Leaf, ShieldCheck, Store } from "@/shared/ui/icons";
-import type { Role } from "@/shared/types";
+import { ArrowRight, Building, CheckCircle, Leaf, ShieldCheck, Store } from "@/shared/ui/icons";
+import type { BusinessProfileFields, Role } from "@/shared/types";
+import { SocialSignIn } from "@/features/auth/components/social-sign-in";
+
+type PublicRole = Extract<Role, "manager" | "buyer" | "business_owner">;
+
+const BUSINESS_DOCUMENT_TYPES = DOCUMENT_TYPES.filter((type) =>
+  ["Business Permit", "DTI Business Registration", "Barangay Certificate"].includes(type),
+);
 
 const roleOptions: {
-  value: Extract<Role, "manager" | "buyer">;
+  value: PublicRole;
   title: string;
   description: string;
   icon: typeof Leaf;
@@ -36,24 +48,50 @@ const roleOptions: {
     icon: Store,
     bullets: ["Browse verified listings", "Submit private offers", "Lock in delivery deals"],
   },
+  {
+    value: "business_owner",
+    title: "Business Owner",
+    description: "I own several branches with their own managers.",
+    icon: Building,
+    bullets: ["Manage many branches", "Assign a manager per branch", "Get approved by an admin"],
+  },
 ];
 
 export function RegisterForm() {
+  const today = useToday();
   const { register } = useAuth();
   const { toast } = useToast();
   const router = useRouter();
 
-  const [role, setRole] = useState<Extract<Role, "manager" | "buyer">>("manager");
+  const [role, setRole] = useState<PublicRole>("manager");
   const [firstName, setFirstName] = useState("");
   const [middleName, setMiddleName] = useState("");
   const [lastName, setLastName] = useState("");
+  const [birthdate, setBirthdate] = useState("");
   const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [documentType, setDocumentType] = useState<string>(DOCUMENT_TYPES[0]);
   const [documentReference, setDocumentReference] = useState("");
+  const [business, setBusiness] = useState<BusinessProfileFields>({});
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  const needsBusinessDetails = role === "manager" || role === "business_owner";
+  const needsDocuments = role === "buyer" || role === "business_owner";
+  const documentTypes = role === "business_owner" ? BUSINESS_DOCUMENT_TYPES : DOCUMENT_TYPES;
+
+  function selectRole(value: PublicRole) {
+    setRole(value);
+    if (value === "business_owner" && !BUSINESS_DOCUMENT_TYPES.some((type) => type === documentType)) {
+      setDocumentType(BUSINESS_DOCUMENT_TYPES[0] ?? DOCUMENT_TYPES[0]);
+    }
+  }
+
+  function updateBusiness(key: BusinessFieldKey, value: string) {
+    setBusiness((current) => ({ ...current, [key]: value }));
+  }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -67,20 +105,37 @@ export function RegisterForm() {
       setError("Passwords do not match.");
       return;
     }
+    if (!birthdate) {
+      setError("Birthdate is required.");
+      return;
+    }
+    if (needsBusinessDetails && !isBusinessProfileComplete(business)) {
+      setError("Complete the company/farm group name, business type, TIN/DTI number, and full address.");
+      return;
+    }
 
     setLoading(true);
     try {
-      const created = await register({
+      const response = await register({
         first_name: firstName.trim(),
         middle_name: middleName.trim() || undefined,
         last_name: lastName.trim(),
+        birthdate,
         email: email.trim(),
+        phone: phone.trim(),
         password,
         role,
-        verification: role === "buyer" ? "pending" : "verified",
+        verification: needsDocuments ? "pending" : "verified",
+        ...businessProfilePayload(business),
       });
 
-      if (role === "buyer") {
+      const created = response.user;
+      if (!created) {
+        setError("We could not create your account. Please try again.");
+        return;
+      }
+
+      if (needsDocuments) {
         try {
           await createDocument({
             user_id: created.id,
@@ -92,7 +147,9 @@ export function RegisterForm() {
           toast({
             title: "Account created",
             description:
-              "Your buyer documents were submitted for admin review. You can browse listings while you wait.",
+              role === "business_owner"
+                ? "Your business documents were submitted. An admin must approve them before you can manage branches."
+                : "Your buyer documents were submitted for admin review. You can browse listings while you wait.",
             variant: "success",
           });
         } catch {
@@ -105,10 +162,16 @@ export function RegisterForm() {
         }
       } else {
         toast({
-          title: "Welcome to CropDirect",
-          description: "Start by creating a production cycle in the Puhunan tracker.",
+          title: "Account created",
+          description: "Verify your email and mobile number to activate your account.",
           variant: "success",
         });
+      }
+
+      if (isVerificationChallenge(response)) {
+        saveVerificationChallenge(response, "/dashboard");
+        router.push("/verify");
+        return;
       }
 
       router.replace("/dashboard");
@@ -121,11 +184,13 @@ export function RegisterForm() {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
+      <SocialSignIn mode="register" role={role} nextPath="/dashboard" />
+
       {error ? <Alert tone="error">{error}</Alert> : null}
 
       <div>
         <p className="mb-2 text-sm font-medium text-stone-700">I am registering as</p>
-        <div className="grid gap-2.5 sm:grid-cols-2">
+        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
           {roleOptions.map((option) => {
             const Icon = option.icon;
             const selected = role === option.value;
@@ -133,7 +198,7 @@ export function RegisterForm() {
               <button
                 key={option.value}
                 type="button"
-                onClick={() => setRole(option.value)}
+                onClick={() => selectRole(option.value)}
                 className={cn(
                   "rounded-xl border p-3 text-left transition",
                   selected
@@ -184,14 +249,26 @@ export function RegisterForm() {
         </Field>
       </div>
 
-      <Field label="Middle name" hint="Optional">
-        <Input
-          value={middleName}
-          onChange={(event) => setMiddleName(event.target.value)}
-          placeholder="Clara"
-          autoComplete="additional-name"
-        />
-      </Field>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Middle name" hint="Optional">
+          <Input
+            value={middleName}
+            onChange={(event) => setMiddleName(event.target.value)}
+            placeholder="Clara"
+            autoComplete="additional-name"
+          />
+        </Field>
+        <Field label="Birthdate" required>
+          <Input
+            type="date"
+            required
+            value={birthdate}
+            max={today || undefined}
+            onChange={(event) => setBirthdate(event.target.value)}
+            autoComplete="bday"
+          />
+        </Field>
+      </div>
 
       <Field label="Email address" required>
         <Input
@@ -201,6 +278,23 @@ export function RegisterForm() {
           onChange={(event) => setEmail(event.target.value)}
           placeholder="you@cropdirect.ph"
           autoComplete="email"
+        />
+      </Field>
+
+      <Field
+        label="Mobile number"
+        hint="Philippine mobile number, e.g. 09XX XXX XXXX. We'll text a verification code."
+        required
+      >
+        <Input
+          type="tel"
+          required
+          value={phone}
+          onChange={(event) => setPhone(event.target.value)}
+          placeholder="0917 123 4567"
+          autoComplete="tel"
+          pattern={String.raw`(?:\+?63|0)?9\d{9}`}
+          title="Enter a valid Philippine mobile number"
         />
       </Field>
 
@@ -227,19 +321,29 @@ export function RegisterForm() {
         </Field>
       </div>
 
-      {role === "buyer" ? (
+      <div className="rounded-xl border border-stone-200 bg-stone-50/60 p-4">
+        <BusinessFields
+          values={business}
+          onChange={updateBusiness}
+          required={needsBusinessDetails}
+        />
+      </div>
+
+      {needsDocuments ? (
         <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4">
           <p className="flex items-center gap-2 text-sm font-semibold text-amber-900">
-            <ShieldCheck size={16} /> Buyer verification
+            <ShieldCheck size={16} />
+            {role === "business_owner" ? "Business verification" : "Buyer verification"}
           </p>
           <p className="mt-1 text-xs leading-5 text-amber-800">
-            Tell us which document you will present. An admin reviews buyer documents before your
-            bidding privileges are trusted. Scanned uploads are handled outside this pilot.
+            {role === "business_owner"
+              ? "Tell us which business document you will present. An admin must approve it before you can create branches and assign managers. Scanned uploads are handled outside this pilot."
+              : "Tell us which document you will present. An admin reviews buyer documents before your bidding privileges are trusted. Scanned uploads are handled outside this pilot."}
           </p>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <Field label="Document type" required>
               <Select value={documentType} onChange={(event) => setDocumentType(event.target.value)}>
-                {DOCUMENT_TYPES.map((type) => (
+                {documentTypes.map((type) => (
                   <option key={type} value={type}>
                     {type}
                   </option>

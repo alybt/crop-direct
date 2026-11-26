@@ -4,26 +4,43 @@ import { useEffect, useState } from "react";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { useToast } from "@/shared/providers/toast-provider";
 import { useAsync } from "@/shared/hooks/use-async";
+import { useToday } from "@/shared/hooks/use-today";
 import { createDocument, listDocuments, updateUser } from "@/shared/api/resources";
 import { getErrorMessage } from "@/shared/api/client";
-import type { DocumentRecord } from "@/shared/types";
-import { DOCUMENT_TYPES, ROLE_LABELS, VERIFICATION_LABELS, VERIFICATION_TONES } from "@/shared/constants";
+import {
+  businessProfileFromUser,
+  businessProfilePayload,
+  hasBusinessProfile,
+  isBusinessProfileComplete,
+} from "@/shared/lib/business-profile";
+import type { BusinessProfileFields, DocumentRecord } from "@/shared/types";
+import {
+  DOCUMENT_TYPES,
+  ROLE_LABELS,
+  ROLE_TONES,
+  VERIFICATION_LABELS,
+  VERIFICATION_TONES,
+} from "@/shared/constants";
 import { dateLabel, displayName, titleCase } from "@/shared/lib/format";
 import { PageHeader } from "@/shared/ui/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Avatar } from "@/shared/ui/avatar";
+import { BusinessFields, type BusinessFieldKey } from "@/shared/ui/business-fields";
 import { Field, Input, Select } from "@/shared/ui/input";
 import { Modal } from "@/shared/ui/modal";
 import { Alert } from "@/shared/ui/alert";
 import { PageLoading } from "@/shared/ui/spinner";
 import { EmptyState } from "@/shared/ui/empty-state";
 import {
+  Building,
+  Calendar,
   CheckCircle,
   FileText,
   Lock,
   Mail,
+  MapPin,
   Pencil,
   Plus,
   RefreshCw,
@@ -32,6 +49,7 @@ import {
 } from "@/shared/ui/icons";
 
 export function ProfileView() {
+  const today = useToday();
   const { user, refresh } = useAuth();
   const { toast } = useToast();
   const [editing, setEditing] = useState(false);
@@ -45,7 +63,11 @@ export function ProfileView() {
   const [firstName, setFirstName] = useState(user?.first_name ?? "");
   const [middleName, setMiddleName] = useState(user?.middle_name ?? "");
   const [lastName, setLastName] = useState(user?.last_name ?? "");
+  const [birthdate, setBirthdate] = useState(user?.birthdate?.slice(0, 10) ?? "");
   const [email, setEmail] = useState(user?.email ?? "");
+  const [business, setBusiness] = useState<BusinessProfileFields>(() =>
+    businessProfileFromUser(user ?? {}),
+  );
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
 
@@ -62,19 +84,42 @@ export function ProfileView() {
     setFirstName(user?.first_name ?? "");
     setMiddleName(user?.middle_name ?? "");
     setLastName(user?.last_name ?? "");
+    setBirthdate(user?.birthdate?.slice(0, 10) ?? "");
     setEmail(user?.email ?? "");
+    setBusiness(businessProfileFromUser(user ?? {}));
   }, [user]);
 
   if (!user) return null;
 
   const verification = user.verification ?? "unverified";
   const currentUser = user;
+  const needsBusinessDetails = user.role === "manager" || user.role === "business_owner";
+
+  function updateBusiness(key: BusinessFieldKey, value: string) {
+    setBusiness((current) => ({ ...current, [key]: value }));
+  }
+
+  const fullAddress = [
+    user.street,
+    user.barangay,
+    user.city_municipality,
+    user.province,
+    user.region,
+    user.postal_code,
+  ]
+    .filter((part) => Boolean(part?.trim()))
+    .join(", ");
 
   async function saveProfile() {
     if (!firstName.trim() || !lastName.trim() || !email.trim()) {
       setProfileError("First name, last name, and email are required.");
       return;
     }
+    if (hasBusinessProfile(business) && !isBusinessProfileComplete(business)) {
+      setProfileError("Complete all company/farm group and address fields, or leave them all blank.");
+      return;
+    }
+
     setSavingProfile(true);
     setProfileError(null);
     try {
@@ -82,7 +127,12 @@ export function ProfileView() {
         first_name: firstName.trim(),
         middle_name: middleName.trim() || null,
         last_name: lastName.trim(),
+        birthdate: birthdate || null,
         email: email.trim(),
+        // Legacy sellers/owners can update other details before filling this in.
+        ...(hasBusinessProfile(business) || !needsBusinessDetails
+          ? businessProfilePayload(business)
+          : {}),
       });
       await refresh();
       setEditing(false);
@@ -181,7 +231,7 @@ export function ProfileView() {
               <h2 className="mt-4 text-xl font-semibold text-stone-900">{displayName(user)}</h2>
               <p className="mt-1 text-sm text-stone-500">{user.email}</p>
               <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
-                <Badge tone={user.role === "admin" ? "violet" : user.role === "buyer" ? "blue" : "mango"}>
+                <Badge tone={ROLE_TONES[user.role]}>
                   {ROLE_LABELS[user.role]}
                 </Badge>
                 <Badge tone={VERIFICATION_TONES[verification] ?? "stone"} dot>
@@ -201,6 +251,11 @@ export function ProfileView() {
             </CardHeader>
             <CardContent className="space-y-3 text-sm">
               <Detail icon={<UserCircle size={14} />} label="Full name" value={displayName(user)} />
+              <Detail
+                icon={<Calendar size={14} />}
+                label="Birthdate"
+                value={user.birthdate ? dateLabel(user.birthdate) : "Not provided"}
+              />
               <Detail icon={<Mail size={14} />} label="Email" value={user.email} />
               <Detail icon={<ShieldCheck size={14} />} label="Role" value={ROLE_LABELS[user.role]} />
               <Detail
@@ -208,6 +263,51 @@ export function ProfileView() {
                 label="Verification"
                 value={VERIFICATION_LABELS[verification] ?? "Not submitted"}
               />
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Company &amp; address</CardTitle>
+              <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
+                <Pencil size={13} /> Edit
+              </Button>
+            </CardHeader>
+            <CardContent className="space-y-3 text-sm">
+              {user.company_name || fullAddress ? (
+                <>
+                  <Detail
+                    icon={<Building size={14} />}
+                    label="Company / farm group"
+                    value={user.company_name || "Not provided"}
+                  />
+                  <Detail
+                    icon={<ShieldCheck size={14} />}
+                    label="Business type"
+                    value={user.business_type || "Not provided"}
+                  />
+                  <Detail
+                    icon={<FileText size={14} />}
+                    label="TIN / DTI no."
+                    value={user.tin_dti_number || "Not provided"}
+                  />
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="inline-flex items-center gap-2 whitespace-nowrap text-stone-500">
+                      <MapPin size={14} /> Address
+                    </span>
+                    <span className="max-w-[65%] text-right font-medium text-stone-900">
+                      {fullAddress || "Not provided"}
+                    </span>
+                  </div>
+                </>
+              ) : (
+                <p className="text-sm leading-6 text-stone-500">
+                  No company or address details yet.{" "}
+                  {needsBusinessDetails
+                    ? "Add them from Edit profile — sellers and business owners need these details."
+                    : "You can add them from Edit profile."}
+                </p>
+              )}
             </CardContent>
           </Card>
 
@@ -251,7 +351,7 @@ export function ProfileView() {
               <div>
                 <CardTitle>Verification documents</CardTitle>
                 <p className="mt-1 text-sm text-stone-500">
-                  Buyers need an approved document before submitting private offers.
+                  Buyers need an approved document to bid; business owners need one before managing branches.
                 </p>
               </div>
               <Button size="sm" onClick={() => setDocOpen(true)}>
@@ -325,7 +425,10 @@ export function ProfileView() {
               {[
                 { title: "Submit", text: "Upload a document type that proves your identity or business." },
                 { title: "Review", text: "An administrator checks the document and approves or rejects it." },
-                { title: "Bid or sell", text: "Verified buyers can submit private offers; sellers build trust." },
+                {
+                  title: "Bid or manage",
+                  text: "Verified buyers can bid; verified business owners can create branches and assign managers.",
+                },
               ].map((step, index) => (
                 <div key={step.title} className="flex gap-3">
                   <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-700 text-[11px] font-bold text-white">
@@ -346,7 +449,7 @@ export function ProfileView() {
         open={editing}
         onClose={() => setEditing(false)}
         title="Edit profile"
-        description="Update the name and email attached to your account."
+        description="Update your contact details, company/farm group, and address."
         footer={
           <>
             <Button variant="outline" onClick={() => setEditing(false)} disabled={savingProfile}>
@@ -371,9 +474,24 @@ export function ProfileView() {
               <Input value={lastName} onChange={(event) => setLastName(event.target.value)} />
             </Field>
           </div>
+          <Field label="Birthdate">
+            <Input
+              type="date"
+              value={birthdate}
+              max={today || undefined}
+              onChange={(event) => setBirthdate(event.target.value)}
+            />
+          </Field>
           <Field label="Email" required>
             <Input type="email" value={email} onChange={(event) => setEmail(event.target.value)} />
           </Field>
+          <div className="border-t border-stone-200 pt-4">
+            <BusinessFields
+              values={business}
+              onChange={updateBusiness}
+              required={needsBusinessDetails}
+            />
+          </div>
         </div>
       </Modal>
 
@@ -381,7 +499,7 @@ export function ProfileView() {
         open={docOpen}
         onClose={() => setDocOpen(false)}
         title="Submit a verification document"
-        description="Choose the document type you are submitting. An administrator will review it."
+        description="Choose the document type you are submitting. An administrator will review it for buying or business approval."
         footer={
           <>
             <Button variant="outline" onClick={() => setDocOpen(false)} disabled={savingDocument}>

@@ -107,6 +107,16 @@ If the database already has data and you want a clean reset:
 php artisan migrate:fresh --seed
 ```
 
+The latest migrations create `deal_deliveries` for split/partial deliveries (one row per vehicle trip) and `deal_installments` for unpaid balances, with `payment_terms`/`collect_on_delivery` on `deals`. No extra configuration is needed; `sql/1_Tables.sql` mirrors both tables for raw schema reference.
+
+### 3b-1. Enable public storage for payment receipts
+
+```bash
+php artisan storage:link
+```
+
+Payment proof photos/receipts are stored on Laravel's `public` disk and opened from `/storage/payment-proofs/...`. Without this symlink the files are saved but cannot be viewed from the deal ledger.
+
 ### 3c. Confirm the required `.env` values
 
 ```env
@@ -117,7 +127,69 @@ SANCTUM_STATEFUL_DOMAINS=localhost:3000,127.0.0.1:3000,localhost,127.0.0.1
 
 These are needed for CORS and Sanctum cookie auth. `APP_KEY` must not be empty.
 
-### 3d. Start the backend
+### 3d. Login verification (email + SMS)
+
+Sign-in is protected by one-time codes. Add these to `backend/.env`:
+
+```env
+OTP_EXPIRY_MINUTES=10
+OTP_CHALLENGE_EXPIRY_MINUTES=10
+OTP_MAX_ATTEMPTS=5
+OTP_RESEND_SECONDS=60
+OTP_EXPOSE_CODES=true      # local demos only; set false in production
+SMS_DRIVER=smsgate
+
+# SMSGate (https://sms-gate.app) — default provider
+SMSGATE_URL=https://api.sms-gate.app/3rdparty/v1/messages
+SMSGATE_USERNAME=
+SMSGATE_PASSWORD=
+SMSGATE_TOKEN=             # optional JWT instead of username/password
+SMSGATE_DEVICE_ID=         # optional: target a specific device
+SMSGATE_SIM_NUMBER=        # optional: 1 or 2 on dual-SIM phones
+
+# Semaphore PH — used only when SMS_DRIVER=semaphore
+SEMAPHORE_API_KEY=
+SEMAPHORE_SENDER_NAME=CROPDR
+```
+
+- **Switching SMS providers only requires editing `.env`** — set `SMS_DRIVER` to `smsgate`, `semaphore`, or `log`. If the selected provider has no credentials configured, messages fall back to `backend/storage/logs/laravel.log` so development keeps working.
+- **SMSGate (default):** install the [Android app](https://sms-gate.app), then copy the username/password from its API settings into `SMSGATE_USERNAME` / `SMSGATE_PASSWORD`. Codes are sent via `POST https://api.sms-gate.app/3rdparty/v1/messages` (cloud mode) using your phone as the gateway. For local mode (no cloud), point `SMSGATE_URL` at `http://<device-ip>:8080/message` on the same network.
+- **Semaphore:** set `SMS_DRIVER=semaphore` and fill `SEMAPHORE_API_KEY`. Codes go through Semaphore's PH API (`POST https://api.semaphore.co/api/v4/messages`); `SEMAPHORE_SENDER_NAME` must be registered in your Semaphore account.
+- Email codes use Laravel mail. The default `MAIL_MAILER=log` also writes them to `laravel.log`.
+- `OTP_EXPOSE_CODES=true` additionally returns the codes in the API response so the demo can be completed without an inbox or phone. **Never enable this in production.**
+- Run `php artisan migrate` after pulling this change: it adds `phone`, `email_verified_at`, and `phone_verified_at` to `users`.
+
+Sign-in flows:
+
+1. **Password + 2FA:** enter email/password → enter **either** the email code **or** the SMS code on `/verify` (your choice) → session token is issued. Accounts without a mobile number can optionally add one to receive SMS codes.
+2. **Code only:** choose "Verification code" on `/login`, enter your email or mobile number → enter that single code on `/verify`.
+3. **Registration:** supply a mobile number → verify both codes on `/verify` before entering the app.
+4. **Social (Google):** "Log in / Sign up with Google" → Supabase Auth handles the OAuth redirect → new accounts add a mobile number + SMS code on `/verify`; returning accounts go straight in. See 3f.
+
+### 3f. Social sign-in with Supabase Auth (Google, etc.)
+
+Social buttons are optional — they stay hidden until Supabase is configured.
+
+1. Create a free project at [supabase.com](https://supabase.com).
+2. In the Supabase dashboard: **Authentication → Providers → Google** — enable it and paste a Google OAuth client ID/secret (create one in [Google Cloud Console](https://console.cloud.google.com/apis/credentials) with authorized redirect URI `https://<your-project>.supabase.co/auth/v1/callback`).
+3. **Authentication → URL Configuration:** set Site URL to `http://localhost:3000` and add `http://localhost:3000/auth/callback` to the redirect allow-list (add your production URL too when deploying).
+4. Copy the project URL and anon key from **Settings → API** into both env files:
+
+```env
+# backend/.env
+SUPABASE_URL=https://<your-project>.supabase.co
+SUPABASE_ANON_KEY=<anon public key>
+
+# frontend/.env.local
+NEXT_PUBLIC_SUPABASE_URL=https://<your-project>.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=<anon public key>
+```
+
+How it works: the frontend starts the OAuth redirect with Supabase (`@supabase/supabase-js`), Supabase returns the user to `/auth/callback`, and the page exchanges the Supabase access token at `POST /api/auth/social`. Laravel verifies the token server-to-server with Supabase, matches or creates the account by email, and issues the usual Sanctum token. New social accounts default to the **buyer** role (the register page passes its selected role), have their email pre-verified, and finish the phone + SMS step on `/verify`.
+
+Supported providers include Google, GitHub, Facebook, Apple, Azure, Discord, and more — enable them in the Supabase dashboard, then add a button in `frontend/features/auth/components/social-sign-in.tsx`. **Yahoo is not supported by Supabase Auth** (it has no modern OAuth login API).
+
+### 3e. Start the backend
 
 ```bash
 php artisan serve
@@ -140,6 +212,10 @@ Create `frontend/.env.local` (it is gitignored, so it does not come with the clo
 
 ```env
 NEXT_PUBLIC_API_URL=http://localhost:8000
+
+# Optional — social sign-in (see 3f). Leave blank to hide the Google buttons.
+NEXT_PUBLIC_SUPABASE_URL=
+NEXT_PUBLIC_SUPABASE_ANON_KEY=
 ```
 
 Start the dev server:
@@ -164,6 +240,8 @@ Open **http://localhost:3000**.
 
 The seeder also creates sample crops, cycles, expenses, stocks, listings, deals, payments, and chats.
 
+Demo accounts have no phone number yet. On their first password sign-in, `/verify` lets you verify with the email code right away, or optionally add a Philippine mobile number and verify by SMS instead. Set `OTP_EXPOSE_CODES=true` locally to see those codes without a real inbox or SIM.
+
 ---
 
 ## 6. Verify Everything Works
@@ -171,8 +249,8 @@ The seeder also creates sample crops, cycles, expenses, stocks, listings, deals,
 1. Backend health: <http://localhost:8000/up>
 2. Public API: <http://localhost:8000/api/crops> returns JSON
 3. Frontend connection test: <http://localhost:3000/test-connection>
-4. Login with `manager@cropdirect.ph` / `password123`
-5. Legacy PHP pages are also served by Laravel at <http://localhost:8000/login.php>
+4. Login with `manager@cropdirect.ph` / `password123`, add a mobile number when asked, then enter the email and SMS codes on `/verify`
+5. Legacy PHP pages are also served by Laravel at <http://localhost:8000/login.php> (these legacy pages do not use the new OTP flow)
 
 ---
 
@@ -275,3 +353,5 @@ crop-direct/
 ```
 
 Frontend import rules (enforced by ESLint): `app` → `features`/`shared`, `features` → `shared` (and its own feature), `shared` → `shared` only.
+
+ngrok http 8080 --url https://laborer-briar-negation.ngrok-free.dev

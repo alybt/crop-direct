@@ -28,9 +28,9 @@ class PayrexController extends Controller
             return response()->json(['message' => 'PayRex is not configured on the server.'], 503);
         }
 
-        if (in_array($deal->status, ['completed', 'cancelled'], true)) {
+        if (in_array($deal->status, ['completed', 'cancelled', 'returned'], true)) {
             return response()->json([
-                'message' => 'Payments cannot be started for a completed or cancelled deal.',
+                'message' => 'Payments cannot be started for a completed, cancelled, or returned deal.',
             ], 422);
         }
 
@@ -260,7 +260,7 @@ class PayrexController extends Controller
 
     private function syncDealStatus(Deal $deal): void
     {
-        if (in_array($deal->status, ['completed', 'cancelled'], true)) {
+        if (in_array($deal->status, ['completed', 'cancelled', 'returned'], true)) {
             return;
         }
 

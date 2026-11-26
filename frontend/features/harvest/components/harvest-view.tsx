@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { useToast } from "@/shared/providers/toast-provider";
 import { useAsync } from "@/shared/hooks/use-async";
@@ -9,11 +11,25 @@ import {
   createListing,
   createLocalBuy,
   createStock,
+  listCrops,
   updateStock,
 } from "@/shared/api/resources";
 import { getErrorMessage } from "@/shared/api/client";
-import type { Cycle, Stock } from "@/shared/types";
+import type { Crop, Cycle, Listing, Stock } from "@/shared/types";
 import { GRADES } from "@/shared/constants";
+import { canCancelListing } from "@/shared/lib/listings";
+import {
+  cropName,
+  currentCycle,
+  cycleOptionLabel,
+  groupCyclesByCrop,
+} from "@/shared/lib/cycles";
+import {
+  ALL_CROPS,
+  CropScopeSelect,
+  cyclesForCrop,
+  type CropSelection,
+} from "@/shared/ui/crop-scope-select";
 import {
   breakEvenPrice,
   cyclePuhunan,
@@ -43,6 +59,7 @@ import { EmptyState } from "@/shared/ui/empty-state";
 import { DonutChart } from "@/shared/ui/charts";
 import { TBody, TD, TH, THead, TR, TableWrap } from "@/shared/ui/table";
 import {
+  ArrowRight,
   Calendar,
   Handshake,
   Leaf,
@@ -51,9 +68,12 @@ import {
   Store,
   Tag,
   Truck,
+  X,
 } from "@/shared/ui/icons";
+import { CancelListingModal } from "@/shared/ui/cancel-listing-modal";
 
 export function HarvestView() {
+  const router = useRouter();
   const { user } = useAuth();
   const { toast } = useToast();
 
@@ -61,24 +81,43 @@ export function HarvestView() {
     () => (user ? loadFullCycles(user.id) : Promise.resolve([])),
     [user?.id],
   );
+  const { data: crops } = useAsync<Crop[]>(() => listCrops(), []);
 
+  const [cropId, setCropId] = useState<CropSelection>(ALL_CROPS);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [stockOpen, setStockOpen] = useState(false);
   const [listingStock, setListingStock] = useState<Stock | null>(null);
   const [localBuyStock, setLocalBuyStock] = useState<Stock | null>(null);
   const [adjustStock, setAdjustStock] = useState<Stock | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<{ listing: Listing; stock: Stock } | null>(
+    null,
+  );
+
+  const cropCycles = useMemo(
+    () => cyclesForCrop(cycles ?? [], cropId),
+    [cycles, cropId],
+  );
+  const cycleSignature = cropCycles.map((cycle) => cycle.id).sort().join(",");
 
   useEffect(() => {
-    if (cycles && cycles.length > 0 && !cycles.some((cycle) => cycle.id === selectedId)) {
-      setSelectedId(cycles[0].id);
+    if (cropCycles.length === 0) {
+      setSelectedId(null);
+      return;
     }
-  }, [cycles, selectedId]);
+    const preferred = currentCycle(cropCycles) ?? cropCycles[0];
+    setSelectedId(preferred.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cycleSignature]);
 
   const cycle = useMemo(
-    () => cycles?.find((item) => item.id === selectedId) ?? null,
-    [cycles, selectedId],
+    () => cropCycles.find((item) => item.id === selectedId) ?? null,
+    [cropCycles, selectedId],
   );
   const stocks = useMemo(() => cycle?.stocks ?? [], [cycle]);
+  const listableStock = useMemo(
+    () => stocks.find((stock) => num(stock.quantity_remaining_kg) > 0) ?? null,
+    [stocks],
+  );
 
   const harvested = totalHarvested(stocks);
   const remaining = totalRemaining(stocks);
@@ -115,8 +154,8 @@ export function HarvestView() {
     <div className="space-y-6">
       <PageHeader
         eyebrow="Harvest & inventory"
-        title="Mango stock by grade"
-        description="Record harvested kilos per grade, keep remaining stock accurate, and publish marketplace listings without overselling."
+        title="Harvest by crop"
+        description="Record harvested kilos per grade for each crop cycle, keep remaining stock accurate, and publish marketplace listings without overselling."
         actions={
           <>
             <Button
@@ -129,8 +168,8 @@ export function HarvestView() {
             </Button>
             <Button
               size="sm"
-              onClick={() => setListingStock(stocks[0] ?? null)}
-              disabled={!stocks.some((stock) => num(stock.quantity_remaining_kg) > 0)}
+              onClick={() => setListingStock(listableStock)}
+              disabled={!listableStock}
             >
               <Store size={14} /> Create listing
             </Button>
@@ -152,25 +191,46 @@ export function HarvestView() {
         />
       ) : null}
 
+      {cropCycles.length === 0 && (cycles?.length ?? 0) > 0 ? (
+        <EmptyState
+          icon={<Leaf size={22} />}
+          title="No cycle for this crop"
+          description="Create a cycle for this crop in Puhunan, or choose another crop workspace."
+        />
+      ) : null}
+
       {cycle ? (
         <>
           <Card>
-            <CardContent className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-              <div className="w-full sm:max-w-sm">
-                <Field label="Cycle">
+            <CardContent className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+              <div className="grid w-full gap-4 sm:grid-cols-2 lg:max-w-2xl">
+                <CropScopeSelect
+                  crops={crops ?? []}
+                  cycles={cycles ?? []}
+                  value={cropId}
+                  onChange={setCropId}
+                />
+                <Field label="Cycle in view">
                   <Select
                     value={selectedId ?? ""}
                     onChange={(event) => setSelectedId(Number(event.target.value))}
                   >
-                    {(cycles ?? []).map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.crop?.crop_name ?? "Mango cycle"} · {dateLabel(item.date_from)}
-                      </option>
+                    {groupCyclesByCrop(cropCycles).map((group) => (
+                      <optgroup key={group.id} label={group.name}>
+                        {group.cycles.map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {cycleOptionLabel(item)}
+                          </option>
+                        ))}
+                      </optgroup>
                     ))}
                   </Select>
                 </Field>
               </div>
               <div className="flex flex-wrap gap-2">
+                <Badge tone="emerald">
+                  <Leaf size={12} /> {cropName(cycle)}
+                </Badge>
                 <Badge tone="stone">
                   <Calendar size={12} /> {dateLabel(cycle.date_to)}
                 </Badge>
@@ -312,29 +372,45 @@ export function HarvestView() {
                               {stockListings.map((listing) => (
                                 <div
                                   key={listing.id}
-                                  className="flex items-center justify-between gap-3 px-3 py-2.5"
+                                  className="flex items-center gap-2 px-3 py-2.5 transition hover:bg-brand-50/60"
                                 >
-                                  <div className="min-w-0">
-                                    <p className="text-xs font-semibold text-stone-800">
-                                      {kg(listing.quantity_kg)} at {peso(listing.asking_price_per_kg)}
-                                      /kg
-                                    </p>
-                                    <p className="flex items-center gap-1 text-[11px] text-stone-400">
-                                      {listing.is_transportation_avail ? (
-                                        <>
-                                          <Truck size={11} /> Transport available
-                                        </>
-                                      ) : (
-                                        "Buyer arranges transport"
-                                      )}
-                                    </p>
-                                  </div>
-                                  <Badge
-                                    tone={listing.status === "available" ? "emerald" : "stone"}
-                                    dot
+                                  <Link
+                                    href={`/marketplace/${listing.id}`}
+                                    className="group flex min-w-0 flex-1 items-center justify-between gap-3"
                                   >
-                                    {listing.status ?? "available"}
-                                  </Badge>
+                                    <div className="min-w-0">
+                                      <p className="text-xs font-semibold text-stone-800 group-hover:text-brand-800">
+                                        {kg(listing.quantity_kg)} at{" "}
+                                        {peso(listing.asking_price_per_kg)}/kg
+                                      </p>
+                                      <p className="flex items-center gap-1 text-[11px] text-stone-400">
+                                        {listing.is_transportation_avail ? (
+                                          <>
+                                            <Truck size={11} /> Transport available
+                                          </>
+                                        ) : (
+                                          "Buyer arranges transport"
+                                        )}
+                                      </p>
+                                    </div>
+                                    <Badge
+                                      tone={canCancelListing(listing) ? "emerald" : "stone"}
+                                      dot
+                                    >
+                                      {listing.status ?? "available"}
+                                    </Badge>
+                                  </Link>
+                                  {canCancelListing(listing) ? (
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      className="shrink-0 px-2 text-red-600 hover:bg-red-50 hover:text-red-700"
+                                      aria-label={`Cancel listing ${listing.id}`}
+                                      onClick={() => setCancelTarget({ listing, stock })}
+                                    >
+                                      <X size={13} /> Cancel
+                                    </Button>
+                                  ) : null}
                                 </div>
                               ))}
                             </div>
@@ -405,7 +481,7 @@ export function HarvestView() {
 
           <Card>
             <CardHeader>
-              <CardTitle>All listings this cycle</CardTitle>
+              <CardTitle>Listings in this crop cycle</CardTitle>
             </CardHeader>
             <CardContent className="px-0 pb-0 pt-3">
               <TableWrap>
@@ -416,12 +492,26 @@ export function HarvestView() {
                     <TH>Asking price</TH>
                     <TH>Transport</TH>
                     <TH>Status</TH>
+                    <TH className="text-right">Details</TH>
                   </TR>
                 </THead>
                 <TBody>
                   {stocks.flatMap((stock) =>
                     (stock.listings ?? []).map((listing) => (
-                      <TR key={listing.id}>
+                      <TR
+                        key={listing.id}
+                        role="link"
+                        tabIndex={0}
+                        aria-label={`View listing ${listing.id} details`}
+                        className="cursor-pointer"
+                        onClick={() => router.push(`/marketplace/${listing.id}`)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            router.push(`/marketplace/${listing.id}`);
+                          }
+                        }}
+                      >
                         <TD>
                           <Badge tone={gradeTone(stock.quality_grade)}>
                             {gradeLabel(stock.quality_grade)}
@@ -433,9 +523,31 @@ export function HarvestView() {
                         </TD>
                         <TD>{listing.is_transportation_avail ? "Available" : "Buyer arranges"}</TD>
                         <TD>
-                          <Badge tone={listing.status === "available" ? "emerald" : "stone"}>
+                          <Badge tone={canCancelListing(listing) ? "emerald" : "stone"}>
                             {listing.status ?? "available"}
                           </Badge>
+                        </TD>
+                        <TD className="text-right">
+                          <div className="flex items-center justify-end gap-2">
+                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700">
+                              View <ArrowRight size={13} />
+                            </span>
+                            {canCancelListing(listing) ? (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="shrink-0 px-2 text-red-600 hover:bg-red-50 hover:text-red-700"
+                                aria-label={`Cancel listing ${listing.id}`}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  setCancelTarget({ listing, stock });
+                                }}
+                                onKeyDown={(event) => event.stopPropagation()}
+                              >
+                                <X size={13} /> Cancel
+                              </Button>
+                            ) : null}
+                          </div>
                         </TD>
                       </TR>
                     )),
@@ -496,6 +608,23 @@ export function HarvestView() {
           toast({ title: "Remaining stock updated", variant: "success" });
           refetch();
         }}
+      />
+
+      <CancelListingModal
+        listing={cancelTarget?.listing ?? null}
+        stock={cancelTarget?.stock ?? null}
+        onClose={() => setCancelTarget(null)}
+        onCancelled={(restored) => {
+          const grade = gradeLabel(cancelTarget?.stock.quality_grade);
+          setCancelTarget(null);
+          toast({
+            title: "Listing cancelled",
+            description: `${kg(restored)} remaining in ${grade} stock.`,
+            variant: "success",
+          });
+          refetch();
+        }}
+        onError={refetch}
       />
     </div>
   );
@@ -906,3 +1035,4 @@ function AdjustStockModal({
     </Modal>
   );
 }
+
