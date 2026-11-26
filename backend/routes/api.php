@@ -23,6 +23,7 @@ use App\Http\Controllers\ListingController;
 use App\Http\Controllers\OfferController;
 use App\Http\Controllers\DealController;
 use App\Http\Controllers\DealDeliveryController;
+use App\Http\Controllers\DealInstallmentController;
 use App\Http\Controllers\AdjustmentController;
 use App\Http\Controllers\DealInspectionController;
 use App\Http\Controllers\PaymentController;
@@ -149,6 +150,8 @@ Route::apiResource('offers', OfferController::class);
 Route::apiResource('deals', DealController::class);
 Route::apiResource('deal-deliveries', DealDeliveryController::class)
     ->parameters(['deal-deliveries' => 'dealDelivery']);
+Route::apiResource('deal-installments', DealInstallmentController::class)
+    ->parameters(['deal-installments' => 'dealInstallment']);
 Route::apiResource('adjustments', AdjustmentController::class);
 Route::apiResource('deal-inspections', DealInspectionController::class);
 Route::apiResource('payments', PaymentController::class);

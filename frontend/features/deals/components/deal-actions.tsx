@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { Deal, DealDelivery, Payment, Refund } from "@/shared/types";
+import type { Deal, DealDelivery, DealInstallment, Payment, Refund } from "@/shared/types";
 import {
   createAdjustment,
   createDealDelivery,
+  createDealInstallment,
   createInspection,
   createPayment,
   createPayrexCheckout,
@@ -14,6 +15,7 @@ import {
   resolveDeal,
   updateDeal,
   updateDealDelivery,
+  updateDealInstallment,
   uploadPaymentProof,
 } from "@/shared/api/resources";
 import { getErrorMessage } from "@/shared/api/client";
@@ -26,18 +28,21 @@ import {
   dealQuantity,
   dealRemainingDeliveryKg,
   dealTotalPaid,
+  dealUnscheduledBalance,
+  installmentRemaining,
   dealTransport,
   suggestedDownpayment,
   trueNetProfit,
 } from "@/shared/lib/finance";
 import { num, peso, todayInput } from "@/shared/lib/format";
-import { PAYMENT_CHANNELS, PAYMENT_TYPES } from "@/shared/constants";
+import { PAYMENT_CHANNELS, PAYMENT_TERMS_PRESETS, PAYMENT_TYPES } from "@/shared/constants";
 import { Button } from "@/shared/ui/button";
 import { Checkbox, Field, Input, Select, Textarea } from "@/shared/ui/input";
 import { Modal } from "@/shared/ui/modal";
 import { Alert } from "@/shared/ui/alert";
 import {
   AlertTriangle,
+  Calendar,
   CheckCircle,
   ExternalLink,
   FileText,
@@ -88,6 +93,16 @@ interface DeliveryInspectionModalProps extends ActionModalProps {
   mode: "inspect" | "return";
 }
 
+interface PaymentModalProps extends ActionModalProps {
+  /** When set, this payment also advances the chosen balance installment. */
+  installment?: DealInstallment | null;
+}
+
+interface BalanceModalProps extends ActionModalProps {
+  /** Omitted when recording new unpaid balance; supplied when editing it. */
+  installment?: DealInstallment | null;
+}
+
 function paymentProofError(file: File): string | null {
   if (!["image/jpeg", "image/png", "image/webp", "application/pdf"].includes(file.type)) {
     return "Use a JPG, PNG, WebP, or PDF receipt.";
@@ -98,7 +113,7 @@ function paymentProofError(file: File): string | null {
   return null;
 }
 
-export function PaymentModal({ deal, open, onClose, onSaved }: ActionModalProps) {
+export function PaymentModal({ deal, installment, open, onClose, onSaved }: PaymentModalProps) {
   const [type, setType] = useState<string>("Downpayment");
   const [amount, setAmount] = useState("");
   const [channel, setChannel] = useState<string>("Cash");
@@ -111,10 +126,16 @@ export function PaymentModal({ deal, open, onClose, onSaved }: ActionModalProps)
 
   useEffect(() => {
     if (!open) return;
-    const defaultType =
-      dealStatus(deal) === "pending_downpayment" ? "Downpayment" : "Partial Payment";
-    const defaultAmount =
-      defaultType === "Downpayment" ? suggestedDownpayment(deal) : dealOutstanding(deal);
+    const defaultType = installment
+      ? "Partial Payment"
+      : dealStatus(deal) === "pending_downpayment"
+        ? "Downpayment"
+        : "Partial Payment";
+    const defaultAmount = installment
+      ? installmentRemaining(installment)
+      : defaultType === "Downpayment"
+        ? suggestedDownpayment(deal)
+        : dealOutstanding(deal);
     setType(defaultType);
     setAmount(String(defaultAmount || ""));
     setChannel("Cash");
@@ -122,7 +143,7 @@ export function PaymentModal({ deal, open, onClose, onSaved }: ActionModalProps)
     setProof(null);
     setProofPreview(null);
     setError(null);
-  }, [open, deal]);
+  }, [open, deal, installment]);
 
   useEffect(
     () => () => {
@@ -142,6 +163,10 @@ export function PaymentModal({ deal, open, onClose, onSaved }: ActionModalProps)
       setError("Enter a payment amount greater than zero.");
       return;
     }
+    if (installment && value > installmentRemaining(installment) + 0.01) {
+      setError(`Only ${installmentRemaining(installment)} remains on this installment.`);
+      return;
+    }
     if (proof) {
       const invalid = paymentProofError(proof);
       if (invalid) {
@@ -153,14 +178,26 @@ export function PaymentModal({ deal, open, onClose, onSaved }: ActionModalProps)
     setSaving(true);
     setError(null);
     try {
-      await createPayment({
+      const paidAtValue = paidAt ? new Date(`${paidAt}T12:00:00`).toISOString() : null;
+      const payment = await createPayment({
         deal_id_local_id: deal.id,
         payment_type: type,
         amount: value,
         paid_in: channel,
-        paid_at: paidAt ? new Date(`${paidAt}T12:00:00`).toISOString() : null,
+        paid_at: paidAtValue,
         proof,
       });
+
+      if (installment) {
+        const paid = Math.round((num(installment.paid_amount) + value) * 100) / 100;
+        const settled = paid >= num(installment.amount) - 0.01;
+        await updateDealInstallment(installment.id, {
+          paid_amount: paid,
+          status: settled ? "paid" : "pending",
+          payment_id: payment.id,
+          paid_at: paidAtValue,
+        });
+      }
 
       const total = dealTotalPaid(deal) + value;
       const gross = dealGrossValue(deal);
@@ -186,6 +223,10 @@ export function PaymentModal({ deal, open, onClose, onSaved }: ActionModalProps)
   }
 
   async function handlePayrexCheckout() {
+    if (installment) {
+      setError("PayRex payments are recorded on the ledger; use Record payment to settle an installment.");
+      return;
+    }
     const value = num(amount);
     if (value <= 0) {
       setError("Enter a payment amount greater than zero.");
@@ -210,14 +251,23 @@ export function PaymentModal({ deal, open, onClose, onSaved }: ActionModalProps)
     <Modal
       open={open}
       onClose={onClose}
-      title="Pay or record a payment"
-      description="Pay securely with PayRex, or record an offline payment for tracking only."
+      title={installment ? `Pay installment · ${installment.label ?? "Balance"}` : "Pay or record a payment"}
+      description={
+        installment
+          ? `Settling ${peso(installmentRemaining(installment))} of the recorded balance.`
+          : "Pay securely with PayRex, or record an offline payment for tracking only."
+      }
       footer={
         <>
           <Button variant="outline" onClick={onClose} disabled={saving || checkingOut}>
             Cancel
           </Button>
-          <Button variant="outline" onClick={handlePayrexCheckout} loading={checkingOut} disabled={saving}>
+          <Button
+            variant="outline"
+            onClick={handlePayrexCheckout}
+            loading={checkingOut}
+            disabled={saving || Boolean(installment)}
+          >
             <ExternalLink size={15} /> Pay with PayRex
           </Button>
           <Button onClick={handleSave} loading={saving} disabled={checkingOut}>
@@ -306,6 +356,13 @@ export function PaymentModal({ deal, open, onClose, onSaved }: ActionModalProps)
           ) : null}
         </Field>
 
+        {installment ? (
+          <Alert tone="warning" title="Applied to this balance">
+            The payment will be linked to this installment. Partial payments keep the balance open
+            until the full amount is recorded.
+          </Alert>
+        ) : null}
+
         <Alert tone="info" title="Two ways to pay">
           <strong>Pay with PayRex</strong> opens a secure hosted checkout and updates the ledger
           automatically once paid. <strong>Record payment</strong> only logs a payment made outside
@@ -317,6 +374,208 @@ export function PaymentModal({ deal, open, onClose, onSaved }: ActionModalProps)
             A downpayment locks the deal so the manager can prepare the harvest for transit.
           </Alert>
         ) : null}
+      </div>
+    </Modal>
+  );
+}
+
+/** Record unpaid balance ("utang") as a balance entry or a dated installment. */
+export function BalanceModal({ deal, installment, open, onClose, onSaved }: BalanceModalProps) {
+  const [label, setLabel] = useState("");
+  const [amount, setAmount] = useState("");
+  const [dueDate, setDueDate] = useState("");
+  const [notes, setNotes] = useState("");
+  const [collectOnDelivery, setCollectOnDelivery] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setLabel(installment?.label ?? (deal.installments?.length ? "Installment" : "Balance"));
+    setAmount(String(num(installment?.amount ?? dealUnscheduledBalance(deal)) || ""));
+    setDueDate(String(installment?.due_date ?? "").slice(0, 10));
+    setNotes(installment?.notes ?? "");
+    setCollectOnDelivery(Boolean(deal.collect_on_delivery));
+    setError(null);
+  }, [open, deal, installment]);
+
+  const available = dealUnscheduledBalance(deal) + num(installment?.amount ?? 0);
+
+  async function handleSave() {
+    const value = num(amount);
+    if (value <= 0) {
+      setError("Enter an amount greater than zero.");
+      return;
+    }
+    if (value > available + 0.01) {
+      setError(`Only ${available} of the outstanding balance can still be scheduled.`);
+      return;
+    }
+
+    setSaving(true);
+    setError(null);
+    try {
+      if (collectOnDelivery !== Boolean(deal.collect_on_delivery)) {
+        await updateDeal(deal.id, { collect_on_delivery: collectOnDelivery });
+      }
+
+      const payload = {
+        label: label.trim() || "Balance",
+        amount: value,
+        due_date: dueDate || null,
+        notes: notes.trim() || null,
+      };
+      if (installment) {
+        await updateDealInstallment(installment.id, payload);
+      } else {
+        await createDealInstallment({ deal_id: deal.id, ...payload });
+      }
+
+      onSaved();
+      onClose();
+    } catch (reason: unknown) {
+      setError(getErrorMessage(reason));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={installment ? "Edit balance installment" : "Record unpaid balance"}
+      description={`${peso(dealOutstanding(deal))} of this deal is still outstanding.`}
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose} disabled={saving}>
+            Cancel
+          </Button>
+          <Button onClick={handleSave} loading={saving}>
+            <Calendar size={15} /> {installment ? "Save balance" : "Record balance"}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {error ? <Alert tone="error">{error}</Alert> : null}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Label">
+            <Input
+              value={label}
+              placeholder="Balance / 1st installment"
+              onChange={(event) => setLabel(event.target.value)}
+            />
+          </Field>
+          <Field label="Amount (₱)" required hint={`${peso(available)} can still be scheduled.`}>
+            <Input
+              inputMode="decimal"
+              value={amount}
+              onChange={(event) => setAmount(event.target.value)}
+              placeholder="0.00"
+            />
+          </Field>
+        </div>
+        <Field label="Due date" hint="Leave blank if the deadline depends on delivery or will be set later.">
+          <Input type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} />
+        </Field>
+        <Field label="Notes">
+          <Textarea
+            rows={2}
+            value={notes}
+            placeholder="Terms agreed with the buyer, collection arrangement, etc."
+            onChange={(event) => setNotes(event.target.value)}
+          />
+        </Field>
+        <Checkbox
+          label="Collect this balance on delivery"
+          description="When delivery is accepted, any pending balance without a due date becomes due immediately."
+          checked={collectOnDelivery}
+          onChange={(event) => setCollectOnDelivery(event.target.checked)}
+        />
+      </div>
+    </Modal>
+  );
+}
+
+/** Seller-set payment terms, including whether the balance waits for delivery. */
+export function PaymentTermsModal({ deal, open, onClose, onSaved }: ActionModalProps) {
+  const [terms, setTerms] = useState("");
+  const [dueDate, setDueDate] = useState("");
+  const [collectOnDelivery, setCollectOnDelivery] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setTerms(deal.payment_terms ?? "");
+    setDueDate(String(deal.due_date ?? "").slice(0, 10));
+    setCollectOnDelivery(Boolean(deal.collect_on_delivery));
+    setError(null);
+  }, [open, deal.payment_terms, deal.due_date, deal.collect_on_delivery]);
+
+  async function handleSave() {
+    setSaving(true);
+    setError(null);
+    try {
+      await updateDeal(deal.id, {
+        payment_terms: terms.trim() || null,
+        due_date: dueDate || null,
+        collect_on_delivery: collectOnDelivery,
+      });
+      onSaved();
+      onClose();
+    } catch (reason: unknown) {
+      setError(getErrorMessage(reason));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Payment terms"
+      description="Describe when the buyer settles the outstanding balance."
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose} disabled={saving}>
+            Cancel
+          </Button>
+          <Button onClick={handleSave} loading={saving}>
+            Save terms
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {error ? <Alert tone="error">{error}</Alert> : null}
+        <Field label="Terms" hint="Choose a common arrangement or type your own.">
+          <Input
+            list="payment-terms-presets"
+            value={terms}
+            placeholder="e.g. 50% downpayment · 50% on delivery"
+            onChange={(event) => setTerms(event.target.value)}
+          />
+          <datalist id="payment-terms-presets">
+            {PAYMENT_TERMS_PRESETS.map((preset) => (
+              <option key={preset} value={preset} />
+            ))}
+          </datalist>
+        </Field>
+        <Field label="Overall balance due date">
+          <Input type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} />
+        </Field>
+        <Checkbox
+          label="Collect the balance on delivery"
+          description="Pending installments without a due date are dated when delivery is fully accepted."
+          checked={collectOnDelivery}
+          onChange={(event) => setCollectOnDelivery(event.target.checked)}
+        />
+        <Alert tone="info" title="Outstanding money only">
+          A fully paid, cancelled, returned, or completed deal is never flagged as overdue.
+        </Alert>
       </div>
     </Modal>
   );

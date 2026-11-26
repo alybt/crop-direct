@@ -289,6 +289,25 @@ export interface DealDelivery {
   deal?: Deal;
 }
 
+/** A scheduled slice of a deal's unpaid balance ("utang"). */
+export interface DealInstallment {
+  id: number;
+  deal_id: number;
+  installment_number: number;
+  label?: string | null;
+  amount: Numeric;
+  paid_amount?: Numeric;
+  due_date?: string | null;
+  status?: string | null;
+  paid_at?: string | null;
+  payment_id?: number | null;
+  notes?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  deal?: Deal;
+  payment?: Payment | null;
+}
+
 export interface Payment {
   id: number;
   deal_id_local_id: number;
@@ -341,8 +360,12 @@ export interface Deal {
   delivery_date?: string | null;
   /** Seller-set deadline for the remaining balance. */
   due_date?: string | null;
-  /** Computed by the API when a balance is still open past `due_date`. */
+  /** Computed by the API when a balance is still open past a deadline. */
   is_overdue?: boolean;
+  /** Agreed terms for the outstanding balance (e.g. 30% down, 70% on delivery). */
+  payment_terms?: string | null;
+  /** Collect the balance when delivery is accepted; deadlines start at that point. */
+  collect_on_delivery?: boolean | null;
   status?: string | null;
   cancellation_reason?: string | null;
   /** Set when the buyer refused the whole lot at inspection. */
@@ -355,6 +378,8 @@ export interface Deal {
   deal_inspections?: DealInspection[];
   /** Split/partial delivery trips for this deal. */
   deliveries?: DealDelivery[];
+  /** Scheduled balance/installments for this deal. */
+  installments?: DealInstallment[];
   payments?: Payment[];
   refund?: Refund | null;
 }

@@ -26,6 +26,8 @@ class Deal extends Model
         'cancellation_reason',
         'return_reason',
         'due_date',
+        'payment_terms',
+        'collect_on_delivery',
     ];
 
     /** Overdue is derived so every API response carries the current flag. */
@@ -38,21 +40,29 @@ class Deal extends Model
             'agree_price_per_kg' => 'decimal:2',
             'delivery_date' => 'date',
             'due_date' => 'date',
+            'collect_on_delivery' => 'boolean',
         ];
     }
 
     /**
-     * A balance is overdue only when the seller-set due date has passed and a
-     * countable payment total still falls short of the agreed lot value.
+     * A balance is overdue when a deal-wide or installment deadline has passed
+     * and countable payments still fall short of the agreed lot value.
      */
     protected function isOverdue(): Attribute
     {
         return Attribute::get(function (): bool {
-            if (! $this->due_date || ! $this->due_date->lt(now()->startOfDay())) {
+            if (in_array($this->status, ['completed', 'cancelled', 'returned'], true)) {
                 return false;
             }
 
-            if (in_array($this->status, ['completed', 'cancelled', 'returned'], true)) {
+            $dealDeadlinePassed = $this->due_date && $this->due_date->lt(now()->startOfDay());
+            $installmentDeadlinePassed = $this->installments()
+                ->where('status', 'pending')
+                ->whereNotNull('due_date')
+                ->whereDate('due_date', '<', now()->toDateString())
+                ->exists();
+
+            if (! $dealDeadlinePassed && ! $installmentDeadlinePassed) {
                 return false;
             }
 
@@ -68,15 +78,51 @@ class Deal extends Model
                 return false;
             }
 
-            $paid = (float) $this->payments()
-                ->where(function ($query) {
-                    $query->whereNull('payment_status')
-                        ->orWhereIn('payment_status', ['recorded', 'succeeded']);
-                })
-                ->sum('amount');
-
-            return $paid < $gross - 0.01;
+            return $this->countablePaidAmount() < $gross - 0.01;
         });
+    }
+
+    /** Money actually received; pending/failed checkouts do not count. */
+    public function countablePaidAmount(): float
+    {
+        return (float) $this->payments()
+            ->where(function ($query) {
+                $query->whereNull('payment_status')
+                    ->orWhereIn('payment_status', ['recorded', 'succeeded']);
+            })
+            ->sum('amount');
+    }
+
+    /** Gross lot value using the same price source as the payment flows. */
+    public function grossValue(): float
+    {
+        $price = (float) (
+            $this->agreed_price_per_kg
+            ?: $this->agree_price_per_kg
+            ?: ($this->offer?->offered_price_per_kg ?? 0)
+        );
+
+        return $price * (float) ($this->offer?->listing?->quantity_kg ?? 0);
+    }
+
+    /** A balance collected on delivery becomes due as soon as delivery is accepted. */
+    public function activateDeliveryBalance(): void
+    {
+        if (! $this->collect_on_delivery) {
+            return;
+        }
+
+        if (! $this->due_date) {
+            $this->update(['due_date' => now()->toDateString()]);
+        }
+
+        $this->installments()
+            ->where('status', 'pending')
+            ->whereNull('due_date')
+            ->update([
+                'due_date' => now()->toDateString(),
+                'updated_at' => now(),
+            ]);
     }
 
     public function offer(): BelongsTo
@@ -102,6 +148,11 @@ class Deal extends Model
     public function payments(): HasMany
     {
         return $this->hasMany(Payment::class, 'deal_id_local_id');
+    }
+
+    public function installments(): HasMany
+    {
+        return $this->hasMany(DealInstallment::class, 'deal_id')->orderBy('installment_number');
     }
 
     public function refund(): HasOne

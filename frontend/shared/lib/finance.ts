@@ -3,6 +3,7 @@ import type {
   Cycle,
   Deal,
   DealDelivery,
+  DealInstallment,
   Listing,
   Numeric,
   Offer,
@@ -225,6 +226,50 @@ export function dealOutstanding(deal: Deal): number {
   return round(Math.max(0, dealGrossValue(deal) - dealTotalPaid(deal)));
 }
 
+export function dealInstallments(deal: Deal): DealInstallment[] {
+  return deal.installments ?? [];
+}
+
+/** Total balance already split into scheduled installments. */
+export function dealScheduledBalance(deal: Deal): number {
+  return round(
+    dealInstallments(deal)
+      .filter((installment) => (installment.status ?? "pending") !== "cancelled")
+      .reduce((total, installment) => total + num(installment.amount), 0),
+  );
+}
+
+export function dealPaidInstallmentAmount(deal: Deal): number {
+  return round(
+    dealInstallments(deal).reduce((total, installment) => total + num(installment.paid_amount), 0),
+  );
+}
+
+/** Balance that has not been given a due date or installment yet. */
+export function dealUnscheduledBalance(deal: Deal): number {
+  return round(Math.max(0, dealOutstanding(deal) - dealScheduledBalance(deal)));
+}
+
+export function dealPendingInstallmentBalance(deal: Deal): number {
+  return round(
+    dealInstallments(deal)
+      .filter((installment) => (installment.status ?? "pending") === "pending")
+      .reduce((total, installment) => total + Math.max(0, num(installment.amount) - num(installment.paid_amount)), 0),
+  );
+}
+
+export function installmentRemaining(installment: DealInstallment): number {
+  return round(Math.max(0, num(installment.amount) - num(installment.paid_amount)));
+}
+
+export function installmentIsOverdue(installment: DealInstallment, now: Date = new Date()): boolean {
+  if ((installment.status ?? "pending") !== "pending" || !installment.due_date) return false;
+  const due = dueDateStart(installment.due_date);
+  if (!due) return false;
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return due < today;
+}
+
 /** Parse a Laravel `Y-m-d` date as a local calendar day, not a UTC instant. */
 function dueDateStart(value: string): Date | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value.trim());
@@ -240,13 +285,23 @@ export function dealDaysOverdue(deal: Deal, now: Date = new Date()): number {
   return Math.max(0, Math.round((today.getTime() - due.getTime()) / 86400000));
 }
 
-/** A seller-set due date only flags deals that still have an open balance. */
+/** A deal-wide or installment deadline only flags deals that still owe money. */
 export function dealIsOverdue(deal: Deal, now?: Date): boolean {
-  if (!deal.due_date || dealOutstanding(deal) <= 0) return false;
+  if (dealOutstanding(deal) <= 0) return false;
   if (["completed", "cancelled", "returned"].includes((deal.status ?? "").toLowerCase())) {
     return false;
   }
-  return dealDaysOverdue(deal, now) > 0;
+
+  const reference = now ?? new Date();
+  const today = new Date(reference.getFullYear(), reference.getMonth(), reference.getDate());
+  const dealDue = deal.due_date ? dueDateStart(deal.due_date) : null;
+  if (dealDue && dealDue < today) return true;
+
+  return dealInstallments(deal).some((installment) => {
+    if ((installment.status ?? "pending") !== "pending") return false;
+    const due = installment.due_date ? dueDateStart(installment.due_date) : null;
+    return due !== null && due < today;
+  });
 }
 
 export function suggestedDownpayment(deal: Deal, rate = 0.2): number {

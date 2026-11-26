@@ -19,10 +19,12 @@ import { getErrorMessage } from "@/shared/api/client";
 import type { Crop, CropCategory, CropType, Cycle, Expense, HarvestModel, Worker } from "@/shared/types";
 import {
   CROP_TYPES,
+  CROP_TYPE_LABELS,
   CYCLE_STAGES,
   EXPENSE_CATEGORIES,
   EXPENSE_STAGES,
   HARVEST_MODELS,
+  HARVEST_MODEL_LABELS,
   stageLabel,
 } from "@/shared/constants";
 import {
@@ -32,7 +34,7 @@ import {
   puhunanPerKg,
   totalExpenses,
 } from "@/shared/lib/finance";
-import { addDaysInput, dateLabel, kg, num, peso, todayInput } from "@/shared/lib/format";
+import { addDaysInput, dateLabel, kg, num, peso, titleCase, todayInput } from "@/shared/lib/format";
 import {
   cropName,
   currentCycle,
@@ -69,6 +71,16 @@ import {
   Users,
   Wallet,
 } from "@/shared/ui/icons";
+
+function cropTypeLabel(value: Crop["crop_type"]): string {
+  if (!value) return "—";
+  return CROP_TYPE_LABELS[value as CropType] ?? titleCase(value);
+}
+
+function harvestModelLabel(value: Crop["harvest_model"]): string {
+  if (!value) return "—";
+  return HARVEST_MODEL_LABELS[value as HarvestModel] ?? titleCase(value);
+}
 
 export function PuhunanView() {
   const { user } = useAuth();
@@ -215,6 +227,66 @@ export function PuhunanView() {
             </Button>
           }
         />
+      ) : null}
+
+      {(crops ?? []).length > 0 ? (
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle>Crop details</CardTitle>
+              <p className="mt-1 text-sm text-stone-500">
+                Catalogue details for every crop type in your workspace. Select a crop to focus its
+                cycles and expenses.
+              </p>
+            </div>
+            <Badge tone="stone">
+              {(crops ?? []).length} crop{(crops ?? []).length === 1 ? "" : "s"}
+            </Badge>
+          </CardHeader>
+          <CardContent className="px-0 pb-0 pt-3">
+            <TableWrap>
+              <THead>
+                <TR>
+                  <TH>Crop</TH>
+                  <TH>Category</TH>
+                  <TH>Scientific name</TH>
+                  <TH>Type</TH>
+                  <TH>Harvest model</TH>
+                  <TH className="text-right">Cycles</TH>
+                </TR>
+              </THead>
+              <TBody>
+                {(crops ?? []).map((crop) => {
+                  const cycleCount = (cycles ?? []).filter(
+                    (cycle) => cycle.crop_id === crop.id,
+                  ).length;
+                  return (
+                    <TR key={crop.id}>
+                      <TD>
+                        <button
+                          type="button"
+                          onClick={() => focusCrop(crop.id)}
+                          className="font-semibold text-brand-700 hover:underline"
+                        >
+                          {crop.crop_name}
+                        </button>
+                      </TD>
+                      <TD>{crop.category_name ?? crop.category?.name ?? "—"}</TD>
+                      <TD>{crop.scientific_name ?? "—"}</TD>
+                      <TD>
+                        <Badge tone="stone">{cropTypeLabel(crop.crop_type)}</Badge>
+                      </TD>
+                      <TD>
+                        <Badge tone="emerald">{harvestModelLabel(crop.harvest_model)}</Badge>
+                      </TD>
+                      <TD className="text-right font-semibold text-stone-900">{cycleCount}</TD>
+                    </TR>
+                  );
+                })}
+              </TBody>
+            </TableWrap>
+          </CardContent>
+        </Card>
       ) : null}
 
       {selectedCycle ? (

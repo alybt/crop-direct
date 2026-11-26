@@ -65,7 +65,7 @@ Daily-wage sprayers are recorded as production costs and do not receive a profit
 | Buyer & business verification | `/profile`, `/admin/verifications` | Buyers and business owners submit verification documents; admins approve, reject, or reset them. Owners can manage branches only after approval |
 | Branches | `/branches` | Business owners create many branches and assign one manager per branch; managers see their assigned branches; admins see all |
 | Dashboard | `/dashboard` | Role-specific, cycle- and crop-scoped summary of cycles, listings, offers, deals, capital, and verification work |
-| Crops and production cycles | `/puhunan` | Creates crop types and separate cycles per crop, records workers, and tracks itemized production expenses by farming stage |
+| Crops and production cycles | `/puhunan` | Creates crop types and separate cycles per crop, shows a crop details table (category, scientific name, type, harvest model), records workers, and tracks itemized production expenses by farming stage |
 | Break-even and cycle metrics | `/break-even` | Computes cost per plant, yield per plant, cost per kg, break-even price, ROI, and projected profit |
 | Harvest and stock | `/harvest` | Records kg by grade per crop cycle, remaining stock, local sales, and marketplace listings |
 | Marketplace | `/marketplace`, `/marketplace/[id]` | Displays available lots with filters, lot details, seller/buyer info, and price information |
@@ -73,6 +73,7 @@ Daily-wage sprayers are recorded as production costs and do not receive a profit
 | Deals | `/deals`, `/deals/[id]` | Tracks the accepted offer through payment, transit, arrival, checking, inspection, completion, cancellation, or a returned lot |
 | Split deliveries | Deal detail | Splits one deal into vehicle-sized trips with per-trip quantity, vehicle/driver, dates, arrival, and inspection; the original single-delivery flow remains when no trips are used |
 | Payments | Deal detail | Records manual payments with an optional receipt/photo upload, starts PayRex hosted checkout, and flags balances that pass their seller-set due date |
+| Balance / installments (utang) | Deal detail | Records unpaid money as a balance, splits it into dated installments, tracks partial settlement, and can make the balance due when delivery is accepted |
 | PayRex integration | Deal detail and webhook | Creates checkout sessions, confirms returns, verifies webhooks, and marks payments as paid or expired |
 | Inspection and resolution | Deal detail | Records passed/failed inspections; failed goods can be repriced, cancelled, or rejected and returned as a whole lot |
 | Refunds | Deal detail | Buyer requests a refund; seller/admin records the refund, including PayRex refunds |
@@ -88,7 +89,7 @@ Daily-wage sprayers are recorded as production costs and do not receive a profit
 
 A manager can run several crop types in the same farm group without mixing their records:
 
-- `/puhunan` has a **Crop workspace** selector. Add a crop type from **New crop** or directly inside the cycle form, then create one or more cycles for it. Expenses always attach to the selected cycle, so puhunan and break-even stay per crop.
+- `/puhunan` has a **Crop workspace** selector and a **Crop details** table. Add a crop type from **New crop** or directly inside the cycle form, review its category/scientific name/type/harvest model in the table, then create one or more cycles for it. Expenses always attach to the selected cycle, so puhunan and break-even stay per crop.
 - `/harvest` uses the same crop workspace. It opens on the active cycle for that crop, records grade lots only against that cycle, and prevents a listing from being created from a lot with no remaining stock.
 - `/dashboard` shows a **Crop portfolio** to managers and business owners. Cycles are grouped by crop with their own puhunan, harvested kilos, stock on hand, and listing counts. Business owners see the crops handled by managers assigned to their branches.
 - **All crops** remains available as a workspace option for a combined view; choosing one crop narrows cycles, costs, and harvest to that crop only.
@@ -140,6 +141,8 @@ flowchart TD
 A buyer may submit a new offer after a previous offer was rejected, withdrawn, expired, or cancelled. A buyer may also bid again when the deal created from an accepted offer was cancelled or its lot was returned. Pending offers and accepted offers with active deals still block duplicate bids.
 
 Offline payments can include a JPG, PNG, WebP, or PDF receipt (up to 5 MB), and a receipt can be attached to an existing ledger entry. Sellers/managers can set a due date on an open deal; when that date passes while a balance is still outstanding, the deal is flagged **Overdue** in the deal list and detail. Fully paid, cancelled, returned, and completed deals are never flagged.
+
+When the buyer cannot pay cash in full, the outstanding amount is recorded as **Balance** rather than treated as a received payment. For example, a ₱50,000 deal with ₱30,000 recorded leaves ₱20,000 of balance. The seller can set payment terms, record that balance, and split it into installments with their own due dates. Each installment tracks partial payments until it is fully settled; scheduled balance cannot exceed the deal's outstanding amount. If the terms say **collect on delivery**, pending installments without a deadline get today's due date as soon as all delivery trips are accepted (or the legacy whole-lot inspection passes). A passed installment deadline flags the deal as overdue just like the deal-wide due date.
 
 When one vehicle cannot carry an order, the manager can split it into **delivery trips**. Each trip stores its own quantity, vehicle, driver, departure/arrival dates, and inspection result; the scheduled total cannot exceed the deal quantity. Partially delivered trips keep the deal open, full acceptance of every trip moves it to `inspected`, and an unresolved trip leaves it in `checking` for resolution. Deals without trips keep the original single-delivery buttons.
 
@@ -205,7 +208,8 @@ When one vehicle cannot carry an order, the manager can split it into **delivery
    - Accept an offer, which creates a deal with status `pending_downpayment`, marks the offer `accepted`, and rejects other pending offers on the listing.
    - Reject unsuitable offers.
 7. **Fulfil the deal** at `/deals/[id]`.
-   - Wait for the buyer’s downpayment; set a balance due date when payment will be spread out.
+   - Wait for the buyer’s downpayment; set payment terms and a balance due date when payment will be spread out.
+   - Record the unpaid amount as balance, then split it into installments with their own deadlines if needed.
    - Once the deal is `locked`, mark the goods `in_transit`, or add separate delivery trips when one vehicle cannot carry the order.
    - For split deliveries, set each trip's kg, vehicle, and driver; mark each trip in transit and arrived as it moves.
    - Generate/save the delivery voucher and transport cost.
@@ -237,7 +241,7 @@ When one vehicle cannot carry an order, the manager can split it into **delivery
    - Open `/deals/[id]`.
    - Pay through PayRex hosted checkout or record a manual payment with a photo/receipt.
    - A successful downpayment moves the deal from `pending_downpayment` to `locked`.
-   - Clear any balance before the seller-set due date to avoid an overdue flag.
+   - Settle recorded balance/installments before their due dates to avoid an overdue flag; partial payments are tracked on the installment.
 7. **Follow delivery**.
    - After the seller marks the goods `in_transit`, confirm `at_center`.
    - For split deliveries, inspect or return each arrived trip separately; the whole lot can still be rejected at once.
@@ -286,7 +290,7 @@ Side paths:
 - Lower-price resolution: `checking` → `discount_pending`
 - Rejected / returned lot: `checking` → `returned` (failed inspection and `return_reason` recorded)
 - Refund path: `cancelled` or `returned` → refund `requested` → `refunded`
-- Overdue flag: any open deal with an outstanding balance and a `due_date` in the past shows as `Overdue` (not a separate status)
+- Overdue flag: any open deal with an outstanding balance and a past deal or installment `due_date` shows as `Overdue` (not a separate status)
 
 ### Split delivery trips
 
@@ -300,6 +304,12 @@ Trip quantities are capped at the deal quantity. Partial trips keep the deal in 
 - PayRex: `pending`, `succeeded`, `expired`, or `failed`
 
 Only successful PayRex payments count as received gateway money. Pending, failed, and expired gateway payments do not.
+
+### Balance installments
+
+`pending` → `paid` (or `cancelled`)
+
+An installment starts as a recorded **Balance**. Payments linked to it increase `paid_amount` while keeping the entry pending until the full amount is recorded; scheduled installments cannot exceed the deal's outstanding amount. With `collect_on_delivery`, pending entries without a deadline become due when delivery is accepted.
 
 ### Refunds
 
@@ -317,5 +327,6 @@ Only successful PayRex payments count as received gateway money. Pending, failed
 - Offer ranking, true-net-profit calculations, delivery-map generation, and some deal status transitions are computed or triggered in the frontend.
 - PayRex checkout and webhooks update payment and deal status on the server. Manual payments are recorded first, then the deal status is updated by the frontend.
 - Split deliveries are persisted in `deal_deliveries`; the deal detail API includes `deliveries`, and the frontend hides the legacy single-delivery buttons whenever a deal has trips.
+- Unpaid balance is persisted in `deal_installments`; the deal detail API includes `installments` and `payment_terms`/`collect_on_delivery`. Installment payments are recorded manually and linked to the `payments` ledger; PayRex checkout remains for general deal payments.
 - Delivery route details are stored in browser `localStorage`; only the transport cost is persisted as a deal adjustment.
 - `discount_approved` and `discount_rejected` exist as recognized deal statuses, but the current lower-price flow applies the revised price directly.

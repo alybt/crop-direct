@@ -39,6 +39,8 @@ class DealController extends Controller
             'agree_price_per_kg' => 'nullable|numeric|min:0',
             'delivery_date' => 'nullable|date',
             'due_date' => 'nullable|date',
+            'payment_terms' => 'nullable|string|max:200',
+            'collect_on_delivery' => 'nullable|boolean',
             'status' => 'nullable|string|max:50',
             'cancellation_reason' => 'nullable|string|max:2000',
             'return_reason' => 'nullable|string|max:2000',
@@ -63,6 +65,7 @@ class DealController extends Controller
                 'dealInspections',
                 'deliveries',
                 'payments',
+                'installments.payment',
                 'refund'
             ])
         );
@@ -76,12 +79,19 @@ class DealController extends Controller
             'agree_price_per_kg' => 'nullable|numeric|min:0',
             'delivery_date' => 'nullable|date',
             'due_date' => 'nullable|date',
+            'payment_terms' => 'nullable|string|max:200',
+            'collect_on_delivery' => 'nullable|boolean',
             'status' => 'nullable|string|max:50',
             'cancellation_reason' => 'nullable|string|max:2000',
             'return_reason' => 'nullable|string|max:2000',
         ]);
 
+        $previousStatus = $deal->status;
         $deal->update($validated);
+
+        if ($previousStatus !== 'inspected' && $deal->status === 'inspected') {
+            $deal->activateDeliveryBalance();
+        }
 
         return response()->json($deal->load('offer'));
     }

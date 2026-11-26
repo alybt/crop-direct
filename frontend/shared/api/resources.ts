@@ -13,6 +13,7 @@ import type {
   CycleProfitShare,
   Deal,
   DealDelivery,
+  DealInstallment,
   DealInspection,
   DocumentRecord,
   Expense,
@@ -533,6 +534,31 @@ export function updateDealDelivery(
 
 export function deleteDealDelivery(id: number): Promise<void> {
   return remove(`/api/deal-deliveries/${id}`);
+}
+
+export function listDealInstallments(params?: Params): Promise<DealInstallment[]> {
+  return getList<DealInstallment>("/api/deal-installments", params);
+}
+
+export function createDealInstallment(payload: {
+  deal_id: number;
+  amount: number;
+  label?: string | null;
+  due_date?: string | null;
+  notes?: string | null;
+}): Promise<DealInstallment> {
+  return postOne<DealInstallment>("/api/deal-installments", payload);
+}
+
+export function updateDealInstallment(
+  id: number,
+  payload: Partial<DealInstallment>,
+): Promise<DealInstallment> {
+  return patchOne<DealInstallment>(`/api/deal-installments/${id}`, payload);
+}
+
+export function deleteDealInstallment(id: number): Promise<void> {
+  return remove(`/api/deal-installments/${id}`);
 }
 
 export function listAdjustments(params?: Params): Promise<Adjustment[]> {

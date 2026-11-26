@@ -107,7 +107,7 @@ If the database already has data and you want a clean reset:
 php artisan migrate:fresh --seed
 ```
 
-The latest migration creates `deal_deliveries` for split/partial deliveries (one row per vehicle trip). No extra configuration is needed; `sql/1_Tables.sql` includes the same table for raw schema reference.
+The latest migrations create `deal_deliveries` for split/partial deliveries (one row per vehicle trip) and `deal_installments` for unpaid balances, with `payment_terms`/`collect_on_delivery` on `deals`. No extra configuration is needed; `sql/1_Tables.sql` mirrors both tables for raw schema reference.
 
 ### 3b-1. Enable public storage for payment receipts
 

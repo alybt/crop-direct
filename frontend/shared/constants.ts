@@ -167,6 +167,28 @@ export const PAYMENT_TYPES = ["Downpayment", "Partial Payment", "Final Payment"]
 
 export const PAYMENT_CHANNELS = ["Cash", "Bank Transfer", "GCash", "Maya", "Other E-Wallet"] as const;
 
+export const INSTALLMENT_STATUS_LABELS: Record<string, string> = {
+  pending: "Balance",
+  paid: "Paid",
+  cancelled: "Cancelled",
+};
+
+export const INSTALLMENT_STATUS_TONES: Record<
+  string,
+  "emerald" | "amber" | "stone" | "red" | "blue" | "violet"
+> = {
+  pending: "amber",
+  paid: "emerald",
+  cancelled: "stone",
+};
+
+export const PAYMENT_TERMS_PRESETS = [
+  "Full payment on delivery",
+  "50% downpayment · 50% on delivery",
+  "30% downpayment · 70% in 30 days",
+  "Balance payable after inspection",
+] as const;
+
 /** Null/recorded payments are manual. PayRex uses the remaining statuses. */
 export const PAYMENT_STATUS_LABELS: Record<string, string> = {
   recorded: "Recorded",

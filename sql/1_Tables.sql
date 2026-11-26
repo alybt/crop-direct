@@ -262,6 +262,8 @@ CREATE TABLE deals (
     cancellation_reason TEXT NULL,
     return_reason TEXT NULL,
     due_date DATE NULL,
+    payment_terms VARCHAR(200) NULL DEFAULT NULL,
+    collect_on_delivery BOOLEAN NOT NULL DEFAULT FALSE,
     CONSTRAINT fk_deals_offer_id FOREIGN KEY (offer_id) REFERENCES offers(id) ON DELETE RESTRICT
 );
 
@@ -331,6 +333,29 @@ CREATE TABLE payments (
     KEY idx_payments_payrex_payment_intent_id (payrex_payment_intent_id),
     KEY idx_payments_payrex_payment_id (payrex_payment_id),
     CONSTRAINT fk_payments_deal_id FOREIGN KEY (deal_id_local_id) REFERENCES deals(id) ON DELETE RESTRICT
+);
+
+/*
+ * A buyer may owe part of a deal ("utang"). Each installment is one scheduled
+ * slice of that balance with its own deadline and partial-payment progress.
+ */
+CREATE TABLE deal_installments (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    deal_id BIGINT UNSIGNED NOT NULL,
+    installment_number INT UNSIGNED NOT NULL,
+    label VARCHAR(100) NULL DEFAULT NULL,
+    amount DECIMAL(12, 2) NOT NULL,
+    paid_amount DECIMAL(12, 2) NOT NULL DEFAULT 0,
+    due_date DATE NULL DEFAULT NULL,
+    status VARCHAR(50) NOT NULL DEFAULT 'pending',
+    paid_at TIMESTAMP NULL DEFAULT NULL,
+    payment_id BIGINT UNSIGNED NULL DEFAULT NULL,
+    notes TEXT NULL,
+    created_at TIMESTAMP NULL DEFAULT NULL,
+    updated_at TIMESTAMP NULL DEFAULT NULL,
+    UNIQUE KEY uq_deal_installments_deal_number (deal_id, installment_number),
+    CONSTRAINT fk_deal_installments_deal_id FOREIGN KEY (deal_id) REFERENCES deals(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_deal_installments_payment_id FOREIGN KEY (payment_id) REFERENCES payments(id) ON DELETE SET NULL
 );
 
 -- ------------------------------------------------------------

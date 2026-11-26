@@ -7,11 +7,12 @@ import { useAsync } from "@/shared/hooks/use-async";
 import {
   confirmPayrexCheckout,
   deleteDealDelivery,
+  deleteDealInstallment,
   updateDeal,
   updateDealDelivery,
 } from "@/shared/api/resources";
 import { getErrorMessage } from "@/shared/api/client";
-import type { Deal, DealDelivery, Payment } from "@/shared/types";
+import type { Deal, DealDelivery, DealInstallment, Payment } from "@/shared/types";
 import {
   dealAcceptedDeliveryKg,
   dealAgreedPrice,
@@ -21,16 +22,21 @@ import {
   dealDownpayment,
   dealGrossValue,
   dealHasSplitDeliveries,
+  dealInstallments,
   dealIsOverdue,
   dealNetProfit,
   dealOutstanding,
   dealPuhunan,
   dealQuantity,
   dealRemainingDeliveryKg,
+  dealScheduledBalance,
   dealScheduledDeliveryKg,
   dealTotalPaid,
   dealTransport,
+  dealUnscheduledBalance,
   discountImpact,
+  installmentIsOverdue,
+  installmentRemaining,
   profitMargin,
   roi,
   suggestedDownpayment,
@@ -52,6 +58,8 @@ import {
   DEAL_STATUS_TONES,
   DELIVERY_STATUS_LABELS,
   DELIVERY_STATUS_TONES,
+  INSTALLMENT_STATUS_LABELS,
+  INSTALLMENT_STATUS_TONES,
   PAYMENT_STATUS_LABELS,
   PAYMENT_STATUS_TONES,
   REFUND_STATUS_LABELS,
@@ -99,12 +107,14 @@ import {
   stepIndex,
 } from "@/features/deals/lib";
 import {
+  BalanceModal,
   DeliveryInspectionModal,
   DeliveryModal,
   DiscountModal,
   DueDateModal,
   InspectionModal,
   PaymentModal,
+  PaymentTermsModal,
   ProofModal,
   RefundModal,
   ResolutionModal,
@@ -134,6 +144,10 @@ export function DealDetailView({ dealId }: { dealId: number }) {
     delivery: DealDelivery;
     mode: "inspect" | "return";
   } | null>(null);
+  const [paymentInstallment, setPaymentInstallment] = useState<DealInstallment | null>(null);
+  const [balanceOpen, setBalanceOpen] = useState(false);
+  const [editingInstallment, setEditingInstallment] = useState<DealInstallment | null>(null);
+  const [termsOpen, setTermsOpen] = useState(false);
   const [updating, setUpdating] = useState(false);
   const payrexReturnHandled = useRef(false);
 
@@ -217,6 +231,11 @@ export function DealDetailView({ dealId }: { dealId: number }) {
   const gross = dealGrossValue(deal);
   const paid = dealTotalPaid(deal);
   const outstanding = dealOutstanding(deal);
+  const installments = dealInstallments(deal);
+  const scheduledBalance = dealScheduledBalance(deal);
+  const unscheduledBalance = dealUnscheduledBalance(deal);
+  const canManageBalance =
+    (isSeller || isAdmin) && !["completed", "cancelled", "returned"].includes(status);
   const overdue = dealIsOverdue(deal);
   const overdueDays = dealDaysOverdue(deal);
   const net = dealNetProfit(deal);
@@ -230,6 +249,48 @@ export function DealDetailView({ dealId }: { dealId: number }) {
   const workflowOpen = !["completed", "cancelled", "returned"].includes(status);
   const canManageDeliveries = (isSeller || isAdmin) && workflowOpen;
   const canAddDelivery = canManageDeliveries && remainingDeliveryKg > 0.01;
+  const plannedTripCount = deliveries.filter(
+    (trip) => (trip.status ?? "planned").toLowerCase() === "planned",
+  ).length;
+  const inTransitTripCount = deliveries.filter(
+    (trip) => (trip.status ?? "").toLowerCase() === "in_transit",
+  ).length;
+  const arrivedTripCount = deliveries.filter(
+    (trip) => (trip.status ?? "").toLowerCase() === "arrived",
+  ).length;
+  const resolvedTripCount = deliveries.filter((trip) =>
+    ["inspected", "returned"].includes((trip.status ?? "").toLowerCase()),
+  ).length;
+  const deliveryProcessStep =
+    deliveries.length === 0 || remainingDeliveryKg > 0.01
+      ? 1
+      : plannedTripCount > 0
+        ? 2
+        : inTransitTripCount > 0
+          ? 3
+          : resolvedTripCount === deliveries.length
+            ? 4
+            : arrivedTripCount > 0
+              ? 4
+              : 2;
+  const deliveryProcessMessage =
+    deliveries.length === 0
+      ? "Step 1: Add trips sized to each vehicle."
+      : remainingDeliveryKg > 0.01
+        ? `Step 1: Schedule the remaining ${kg(remainingDeliveryKg)} of the order.`
+        : plannedTripCount > 0
+          ? canManageDeliveries
+            ? "Step 2: Mark each planned trip in transit."
+            : "Waiting for the manager to dispatch the planned trips."
+          : inTransitTripCount > 0
+            ? canManageDeliveries
+              ? "Step 3: Record arrival when each trip reaches the center."
+              : "Waiting for the in-transit trips to arrive."
+            : arrivedTripCount > 0
+              ? isBuyer || isAdmin
+                ? "Step 4: Inspect or return each arrived trip."
+                : "Waiting for the buyer to inspect the arrived trips."
+              : `All ${resolvedTripCount} trip${resolvedTripCount === 1 ? "" : "s"} are resolved.`;
   const adjustment = latestAdjustment(deal);
   const adjustmentImpact = adjustment
     ? discountImpact(adjustment.original_price, adjustment.revised_price, quantity)
@@ -311,6 +372,19 @@ export function DealDetailView({ dealId }: { dealId: number }) {
       refetch();
     } catch (reason: unknown) {
       toast({ title: "Could not remove delivery trip", description: getErrorMessage(reason), variant: "error" });
+    } finally {
+      setUpdating(false);
+    }
+  }
+
+  async function removeInstallment(installment: DealInstallment) {
+    setUpdating(true);
+    try {
+      await deleteDealInstallment(installment.id);
+      toast({ title: `${installment.label ?? "Balance"} removed`, variant: "success" });
+      refetch();
+    } catch (reason: unknown) {
+      toast({ title: "Could not remove balance entry", description: getErrorMessage(reason), variant: "error" });
     } finally {
       setUpdating(false);
     }
@@ -595,6 +669,49 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                       label={`${kg(scheduledDeliveryKg)} of ${kg(quantity)} scheduled`}
                       showValue
                     />
+                    <div className="rounded-xl border border-stone-200 bg-white p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
+                          Delivery process
+                        </p>
+                        <Badge tone={resolvedTripCount === deliveries.length && deliveries.length > 0 ? "emerald" : "blue"}>
+                          Step {deliveryProcessStep} of 4
+                        </Badge>
+                      </div>
+                      <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                        <ProcessStep
+                          number={1}
+                          label="Plan trips"
+                          detail={`${kg(scheduledDeliveryKg)} of ${kg(quantity)}`}
+                          active={deliveryProcessStep === 1}
+                          done={deliveries.length > 0 && remainingDeliveryKg <= 0.01}
+                        />
+                        <ProcessStep
+                          number={2}
+                          label="Dispatch"
+                          detail={`${plannedTripCount} planned · ${inTransitTripCount} on road`}
+                          active={deliveryProcessStep === 2}
+                          done={deliveries.length > 0 && plannedTripCount === 0}
+                        />
+                        <ProcessStep
+                          number={3}
+                          label="Receive"
+                          detail={`${inTransitTripCount} on road · ${arrivedTripCount} arrived`}
+                          active={deliveryProcessStep === 3}
+                          done={deliveries.length > 0 && inTransitTripCount === 0 && arrivedTripCount === 0}
+                        />
+                        <ProcessStep
+                          number={4}
+                          label="Inspect"
+                          detail={`${arrivedTripCount} awaiting · ${resolvedTripCount} resolved`}
+                          active={deliveryProcessStep === 4}
+                          done={deliveries.length > 0 && arrivedTripCount === 0 && resolvedTripCount === deliveries.length}
+                        />
+                      </div>
+                      <p className="mt-3 border-t border-stone-100 pt-2.5 text-xs leading-5 text-stone-600">
+                        {deliveryProcessMessage}
+                      </p>
+                    </div>
                     {!workflowOpen && !hasSplitDeliveries ? (
                       <p className="text-sm text-stone-500">This deal has no delivery trips.</p>
                     ) : deliveries.length === 0 ? (
@@ -856,6 +973,161 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                       </TBody>
                     </TableWrap>
                   )}
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <div>
+                    <CardTitle>Balance & installments</CardTitle>
+                    <p className="mt-1 text-sm text-stone-500">
+                      Record unpaid money as balance, then split or settle it in installments.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {canManageBalance ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setTermsOpen(true)}
+                      >
+                        <Percent size={14} /> Payment terms
+                      </Button>
+                    ) : null}
+                    {canManageBalance ? (
+                      <Button
+                        size="sm"
+                        onClick={() => {
+                          setEditingInstallment(null);
+                          setBalanceOpen(true);
+                        }}
+                      >
+                        <Plus size={14} /> {installments.length ? "Add installment" : "Record balance"}
+                      </Button>
+                    ) : null}
+                  </div>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  {deal.payment_terms || deal.collect_on_delivery ? (
+                    <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
+                          Agreed terms
+                        </p>
+                        {deal.collect_on_delivery ? (
+                          <Badge tone="violet">Collect on delivery</Badge>
+                        ) : null}
+                      </div>
+                      <p className="mt-1 text-sm leading-6 text-stone-700">
+                        {deal.payment_terms ?? "The balance is collected when delivery is accepted."}
+                      </p>
+                    </div>
+                  ) : null}
+
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    <Stat label="Outstanding" value={peso(outstanding)} />
+                    <Stat label="Scheduled balance" value={peso(scheduledBalance)} />
+                    <Stat label="Not yet scheduled" value={peso(unscheduledBalance)} />
+                  </div>
+
+                  {installments.length === 0 ? (
+                    <p className="text-sm text-stone-500">
+                      No balance has been scheduled yet. Record the unpaid amount, or split it into
+                      installments with their own due dates.
+                    </p>
+                  ) : (
+                    <TableWrap>
+                      <THead>
+                        <TR>
+                          <TH>Balance entry</TH>
+                          <TH className="text-right">Amount</TH>
+                          <TH className="text-right">Paid</TH>
+                          <TH className="text-right">Remaining</TH>
+                          <TH>Due</TH>
+                          <TH>Status</TH>
+                          <TH className="text-right">Action</TH>
+                        </TR>
+                      </THead>
+                      <TBody>
+                        {installments.map((installment) => (
+                          <TR key={installment.id}>
+                            <TD>
+                              <span className="font-medium text-stone-800">
+                                {installment.label ?? `Installment ${installment.installment_number}`}
+                              </span>
+                              <span className="ml-2 text-xs text-stone-400">
+                                #{installment.installment_number}
+                              </span>
+                            </TD>
+                            <TD className="text-right font-semibold">{peso(installment.amount)}</TD>
+                            <TD className="text-right">{peso(installment.paid_amount)}</TD>
+                            <TD className="text-right font-semibold text-brand-700">
+                              {peso(installmentRemaining(installment))}
+                            </TD>
+                            <TD>{dateLabel(installment.due_date)}</TD>
+                            <TD>
+                              <Badge
+                                tone={
+                                  INSTALLMENT_STATUS_TONES[installment.status ?? "pending"] ?? "stone"
+                                }
+                              >
+                                {INSTALLMENT_STATUS_LABELS[installment.status ?? "pending"] ??
+                                  titleCase(installment.status ?? "")}
+                                {installmentIsOverdue(installment) ? " · Overdue" : ""}
+                              </Badge>
+                            </TD>
+                            <TD>
+                              <div className="flex justify-end gap-1">
+                                {canPay &&
+                                (installment.status ?? "pending") === "pending" &&
+                                installmentRemaining(installment) > 0 ? (
+                                  <Button
+                                    size="sm"
+                                    onClick={() => {
+                                      setPaymentInstallment(installment);
+                                      setPaymentOpen(true);
+                                    }}
+                                  >
+                                    <Wallet size={13} /> Pay
+                                  </Button>
+                                ) : null}
+                                {canManageBalance ? (
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    className="px-2 py-1 text-xs"
+                                    onClick={() => {
+                                      setEditingInstallment(installment);
+                                      setBalanceOpen(true);
+                                    }}
+                                  >
+                                    <Pencil size={13} />
+                                  </Button>
+                                ) : null}
+                                {canManageBalance ? (
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    className="px-2 py-1 text-xs"
+                                    disabled={updating || installment.status === "paid"}
+                                    onClick={() => void removeInstallment(installment)}
+                                  >
+                                    <Trash size={13} />
+                                  </Button>
+                                ) : null}
+                              </div>
+                            </TD>
+                          </TR>
+                        ))}
+                      </TBody>
+                    </TableWrap>
+                  )}
+
+                  {overdue ? (
+                    <Alert tone="error" title="Balance is overdue">
+                      Settle the outstanding balance or agree on a new due date with the seller.
+                    </Alert>
+                  ) : null}
                 </CardContent>
               </Card>
 
@@ -1308,10 +1580,39 @@ export function DealDetailView({ dealId }: { dealId: number }) {
           ) : null}
           <PaymentModal
             deal={deal}
+            installment={paymentInstallment}
             open={paymentOpen}
-            onClose={() => setPaymentOpen(false)}
+            onClose={() => {
+              setPaymentOpen(false);
+              setPaymentInstallment(null);
+            }}
             onSaved={() => {
-              toast({ title: "Payment recorded", variant: "success" });
+              toast({
+                title: paymentInstallment ? "Installment payment recorded" : "Payment recorded",
+                variant: "success",
+              });
+              refetch();
+            }}
+          />
+          <BalanceModal
+            deal={deal}
+            installment={editingInstallment}
+            open={balanceOpen}
+            onClose={() => {
+              setBalanceOpen(false);
+              setEditingInstallment(null);
+            }}
+            onSaved={() => {
+              toast({ title: "Balance schedule saved", variant: "success" });
+              refetch();
+            }}
+          />
+          <PaymentTermsModal
+            deal={deal}
+            open={termsOpen}
+            onClose={() => setTermsOpen(false)}
+            onSaved={() => {
+              toast({ title: "Payment terms saved", variant: "success" });
               refetch();
             }}
           />
@@ -1467,6 +1768,52 @@ function Row({
         {hint ? <p className="text-[11px] text-stone-400">{hint}</p> : null}
       </div>
       <p className={`shrink-0 text-sm font-semibold ${tone ?? "text-stone-900"}`}>{value}</p>
+    </div>
+  );
+}
+
+function ProcessStep({
+  number,
+  label,
+  detail,
+  active,
+  done,
+}: {
+  number: number;
+  label: string;
+  detail: string;
+  active: boolean;
+  done: boolean;
+}) {
+  return (
+    <div
+      className={`rounded-lg border p-2.5 ${
+        done
+          ? "border-emerald-200 bg-emerald-50"
+          : active
+            ? "border-brand-300 bg-brand-50"
+            : "border-stone-200 bg-stone-50"
+      }`}
+    >
+      <div className="flex items-center gap-2">
+        <span
+          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${
+            done ? "bg-emerald-600 text-white" : active ? "bg-brand-600 text-white" : "bg-stone-200 text-stone-500"
+          }`}
+        >
+          {done ? <CheckCircle size={12} /> : number}
+        </span>
+        <div className="min-w-0">
+          <p
+            className={`truncate text-xs font-semibold ${
+              done ? "text-emerald-900" : active ? "text-brand-900" : "text-stone-500"
+            }`}
+          >
+            {label}
+          </p>
+          <p className="truncate text-[10px] text-stone-500">{detail}</p>
+        </div>
+      </div>
     </div>
   );
 }

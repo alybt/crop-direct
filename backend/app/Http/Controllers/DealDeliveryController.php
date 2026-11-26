@@ -201,5 +201,9 @@ class DealDeliveryController extends Controller
         if ($status !== $deal->status) {
             $deal->update(['status' => $status]);
         }
+
+        if ($status === 'inspected') {
+            $deal->activateDeliveryBalance();
+        }
     }
 }
