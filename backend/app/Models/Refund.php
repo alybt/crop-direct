@@ -15,6 +15,8 @@ class Refund extends Model
     protected $fillable = [
         'deal_id',
         'amount',
+        'refund_type',
+        'refund_percentage',
         'status',
         'reason',
         'requested_at',
@@ -28,6 +30,7 @@ class Refund extends Model
     {
         return [
             'amount' => 'decimal:2',
+            'refund_percentage' => 'decimal:2',
             'requested_at' => 'datetime',
             'refunded_at' => 'datetime',
         ];

@@ -64,6 +64,7 @@ import {
   PAYMENT_STATUS_TONES,
   REFUND_STATUS_LABELS,
   REFUND_STATUS_TONES,
+  REFUND_TYPE_LABELS,
   VERIFICATION_LABELS,
   VERIFICATION_TONES,
 } from "@/shared/constants";
@@ -76,7 +77,7 @@ import { Avatar } from "@/shared/ui/avatar";
 import { Alert } from "@/shared/ui/alert";
 import { PageLoading } from "@/shared/ui/spinner";
 import { Progress } from "@/shared/ui/progress";
-import { TBody, TD, TH, THead, TR, TableWrap } from "@/shared/ui/table";
+import { TBody, TD, TFoot, TH, THead, TR, TableWrap } from "@/shared/ui/table";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -335,6 +336,7 @@ export function DealDetailView({ dealId }: { dealId: number }) {
     (isSeller || isAdmin) && !["completed", "cancelled", "returned"].includes(status);
   const refund = deal.refund ?? null;
   const downpayment = dealDownpayment(deal);
+  const totalPaid = dealTotalPaid(deal);
   const hasPayrexPayment = (deal.payments ?? []).some(
     (payment) => payment.payment_status === "succeeded" && payment.payrex_payment_id,
   );
@@ -873,10 +875,11 @@ export function DealDetailView({ dealId }: { dealId: number }) {
               <Card>
                 <CardHeader>
                   <div>
-                    <CardTitle>Payment ledger</CardTitle>
+                    <CardTitle>Payments &amp; refund</CardTitle>
                     <p className="mt-1 text-sm text-stone-500">
-                      Deal #{deal.id}. PayRex payments are processed securely; other channels are
-                      logged for reference only.
+                      Deal #{deal.id}. Payments are listed and totaled below, with any refund shown
+                      underneath. PayRex payments are processed securely; other channels are logged
+                      for reference only.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -906,7 +909,7 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                       appear in this ledger.
                     </p>
                   ) : null}
-                  {(deal.payments ?? []).length === 0 ? (
+                  {(deal.payments ?? []).length === 0 && !refundEligible ? (
                     <p className="px-5 pb-5 text-sm text-stone-500 sm:px-6">
                       No payments recorded yet.{" "}
                       {status === "pending_downpayment"
@@ -925,52 +928,186 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                           <TH className="text-right">Amount</TH>
                         </TR>
                       </THead>
-                      <TBody>
-                        {(deal.payments ?? []).map((payment) => (
-                          <TR key={payment.id}>
-                            <TD>{dateTimeLabel(payment.paid_at)}</TD>
-                            <TD>
-                              <Badge tone="blue">{payment.payment_type ?? "Payment"}</Badge>
-                            </TD>
-                            <TD>{payment.paid_in ?? "—"}</TD>
-                            <TD>
-                              <Badge
-                                tone={
-                                  PAYMENT_STATUS_TONES[payment.payment_status ?? "recorded"] ?? "stone"
-                                }
-                                dot
-                              >
-                                {PAYMENT_STATUS_LABELS[payment.payment_status ?? "recorded"] ??
-                                  titleCase(payment.payment_status ?? "")}
-                              </Badge>
-                            </TD>
-                            <TD>
-                              {payment.proof_url ? (
-                                <a
-                                  href={payment.proof_url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 font-medium text-brand-700 hover:underline"
+                      {(deal.payments ?? []).length > 0 ? (
+                        <TBody>
+                          {(deal.payments ?? []).map((payment) => (
+                            <TR key={payment.id}>
+                              <TD>{dateTimeLabel(payment.paid_at)}</TD>
+                              <TD>
+                                <Badge tone="blue">{payment.payment_type ?? "Payment"}</Badge>
+                              </TD>
+                              <TD>{payment.paid_in ?? "—"}</TD>
+                              <TD>
+                                <Badge
+                                  tone={
+                                    PAYMENT_STATUS_TONES[payment.payment_status ?? "recorded"] ??
+                                    "stone"
+                                  }
+                                  dot
                                 >
-                                  <FileText size={12} /> View
-                                </a>
-                              ) : isBuyer || isAdmin ? (
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  className="px-2 py-1 text-xs"
-                                  onClick={() => setProofPayment(payment)}
-                                >
-                                  Add proof
-                                </Button>
-                              ) : (
-                                <span className="text-stone-400">—</span>
-                              )}
+                                  {PAYMENT_STATUS_LABELS[payment.payment_status ?? "recorded"] ??
+                                    titleCase(payment.payment_status ?? "")}
+                                </Badge>
+                              </TD>
+                              <TD>
+                                {payment.proof_url ? (
+                                  <a
+                                    href={payment.proof_url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 font-medium text-brand-700 hover:underline"
+                                  >
+                                    <FileText size={12} /> View
+                                  </a>
+                                ) : isBuyer || isAdmin ? (
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className="px-2 py-1 text-xs"
+                                    onClick={() => setProofPayment(payment)}
+                                  >
+                                    Add proof
+                                  </Button>
+                                ) : (
+                                  <span className="text-stone-400">—</span>
+                                )}
+                              </TD>
+                              <TD className="text-right font-semibold">{peso(payment.amount)}</TD>
+                            </TR>
+                          ))}
+                        </TBody>
+                      ) : null}
+                      <TFoot>
+                        <TR className="hover:bg-transparent">
+                          <TD colSpan={5} className="py-3 text-right font-semibold text-stone-600">
+                            Total paid
+                          </TD>
+                          <TD className="py-3 text-right font-semibold text-stone-900">
+                            {peso(totalPaid)}
+                          </TD>
+                        </TR>
+                        {refundEligible ? (
+                          <TR className="hover:bg-transparent">
+                            <TD colSpan={6} className="border-t border-stone-200 bg-white px-4 py-4">
+                              <div className="space-y-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2">
+                                    <span className="text-sm font-semibold text-stone-800">
+                                      Refund
+                                    </span>
+                                    <Badge
+                                      tone={
+                                        refund
+                                          ? (REFUND_STATUS_TONES[refund.status ?? ""] ?? "stone")
+                                          : "stone"
+                                      }
+                                      dot
+                                    >
+                                      {refund
+                                        ? (REFUND_STATUS_LABELS[refund.status ?? ""] ??
+                                          titleCase(refund.status ?? ""))
+                                        : "Not requested"}
+                                    </Badge>
+                                  </div>
+                                  {refund ? (
+                                    <span className="text-sm font-semibold text-stone-900">
+                                      {peso(refund.amount)}
+                                    </span>
+                                  ) : null}
+                                </div>
+
+                                {refund ? (
+                                  <div className="grid gap-2 rounded-xl border border-stone-200 bg-stone-50/60 p-3 text-xs sm:grid-cols-2">
+                                    {refund.refund_type ? (
+                                      <p className="flex flex-wrap justify-between gap-2">
+                                        <span className="text-stone-500">Basis</span>
+                                        <span className="font-medium text-stone-800">
+                                          {REFUND_TYPE_LABELS[refund.refund_type] ??
+                                            titleCase(refund.refund_type)}
+                                          {refund.refund_type === "percentage" &&
+                                          refund.refund_percentage != null
+                                            ? ` (${num(refund.refund_percentage)}%)`
+                                            : ""}
+                                        </span>
+                                      </p>
+                                    ) : null}
+                                    {refund.requested_at ? (
+                                      <p className="flex flex-wrap justify-between gap-2">
+                                        <span className="text-stone-500">Requested</span>
+                                        <span className="font-medium text-stone-800">
+                                          {dateTimeLabel(refund.requested_at)}
+                                        </span>
+                                      </p>
+                                    ) : null}
+                                    {refund.refunded_at ? (
+                                      <p className="flex flex-wrap justify-between gap-2">
+                                        <span className="text-stone-500">Refunded</span>
+                                        <span className="font-medium text-red-600">
+                                          {dateTimeLabel(refund.refunded_at)}
+                                        </span>
+                                      </p>
+                                    ) : null}
+                                    {refund.payrex_refund_id ? (
+                                      <p className="flex flex-wrap justify-between gap-2">
+                                        <span className="text-stone-500">PayRex</span>
+                                        <span className="font-medium text-violet-700">
+                                          {titleCase(refund.payrex_status ?? "pending")}
+                                        </span>
+                                      </p>
+                                    ) : null}
+                                    {refund.reason ? (
+                                      <p className="sm:col-span-2">
+                                        <span className="font-semibold text-stone-700">Buyer reason: </span>
+                                        <span className="text-stone-600">{refund.reason}</span>
+                                      </p>
+                                    ) : null}
+                                    {refund.refund_note ? (
+                                      <p className="sm:col-span-2">
+                                        <span className="font-semibold text-stone-700">Note: </span>
+                                        <span className="text-stone-600">{refund.refund_note}</span>
+                                      </p>
+                                    ) : null}
+                                  </div>
+                                ) : (
+                                  <p className="text-xs text-stone-500">No refund requested yet.</p>
+                                )}
+
+                                <div className="flex flex-wrap gap-2">
+                                  {canRequestRefund ? (
+                                    <Button size="sm" onClick={() => setRefundMode("request")}>
+                                      <Wallet size={14} /> Request refund
+                                    </Button>
+                                  ) : null}
+                                  {canRecordRefund && hasPayrexPayment ? (
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={() => {
+                                        setRefundViaPayrex(true);
+                                        setRefundMode("refund");
+                                      }}
+                                    >
+                                      <ExternalLink size={14} /> Refund via PayRex
+                                    </Button>
+                                  ) : null}
+                                  {canRecordRefund ? (
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={() => {
+                                        setRefundViaPayrex(false);
+                                        setRefundMode("refund");
+                                      }}
+                                    >
+                                      <Wallet size={14} /> Record refund
+                                    </Button>
+                                  ) : null}
+                                </div>
+                              </div>
                             </TD>
-                            <TD className="text-right font-semibold">{peso(payment.amount)}</TD>
                           </TR>
-                        ))}
-                      </TBody>
+                        ) : null}
+                      </TFoot>
                     </TableWrap>
                   )}
                 </CardContent>
@@ -1130,106 +1267,6 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                   ) : null}
                 </CardContent>
               </Card>
-
-              {refundEligible ? (
-                <Card>
-                  <CardHeader>
-                    <div>
-                      <CardTitle>Downpayment refund</CardTitle>
-                      <p className="mt-1 text-sm text-stone-500">
-                        {status === "returned"
-                          ? "The refused lot is eligible for a downpayment refund. Refunds are tracked separately from the payment ledger."
-                          : "Refunds are tracked separately, so the payment ledger stays accurate."}
-                      </p>
-                    </div>
-                    <Badge
-                      tone={
-                        refund ? (REFUND_STATUS_TONES[refund.status ?? ""] ?? "stone") : "stone"
-                      }
-                      dot
-                    >
-                      {refund
-                        ? (REFUND_STATUS_LABELS[refund.status ?? ""] ?? titleCase(refund.status ?? ""))
-                        : "Not requested"}
-                    </Badge>
-                  </CardHeader>
-                  <CardContent className="space-y-3">
-                    <div className="flex items-center justify-between rounded-xl bg-stone-50 p-3 text-sm">
-                      <span className="text-stone-500">Recorded downpayment</span>
-                      <span className="font-semibold text-stone-900">{peso(downpayment)}</span>
-                    </div>
-
-                    {refund ? (
-                      <div className="space-y-2 rounded-xl border border-stone-200 p-3 text-sm">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-stone-500">Refund amount</span>
-                          <span className="font-semibold text-stone-900">{peso(refund.amount)}</span>
-                        </div>
-                        {refund.reason ? (
-                          <p className="border-t border-stone-100 pt-2 text-xs leading-5 text-stone-600">
-                            <span className="font-semibold text-stone-700">Buyer reason: </span>
-                            {refund.reason}
-                          </p>
-                        ) : null}
-                        {refund.requested_at ? (
-                          <p className="text-xs text-stone-500">
-                            Requested {dateTimeLabel(refund.requested_at)}
-                          </p>
-                        ) : null}
-                        {refund.refunded_at ? (
-                          <p className="text-xs font-medium text-emerald-700">
-                            Refunded {dateTimeLabel(refund.refunded_at)}
-                          </p>
-                        ) : null}
-                        {refund.payrex_refund_id ? (
-                          <p className="text-xs text-violet-700">
-                            PayRex refund · {titleCase(refund.payrex_status ?? "pending")}
-                          </p>
-                        ) : null}
-                        {refund.refund_note ? (
-                          <p className="border-t border-stone-100 pt-2 text-xs leading-5 text-stone-600">
-                            {refund.refund_note}
-                          </p>
-                        ) : null}
-                      </div>
-                    ) : (
-                      <p className="text-sm text-stone-500">No refund requested yet.</p>
-                    )}
-
-                    <div className="flex flex-wrap gap-2">
-                      {canRequestRefund ? (
-                        <Button size="sm" onClick={() => setRefundMode("request")}>
-                          <Wallet size={14} /> Request refund
-                        </Button>
-                      ) : null}
-                      {canRecordRefund && hasPayrexPayment ? (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => {
-                            setRefundViaPayrex(true);
-                            setRefundMode("refund");
-                          }}
-                        >
-                          <ExternalLink size={14} /> Refund via PayRex
-                        </Button>
-                      ) : null}
-                      {canRecordRefund ? (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => {
-                            setRefundViaPayrex(false);
-                            setRefundMode("refund");
-                          }}
-                        >
-                          <Wallet size={14} /> Record refund
-                        </Button>
-                      ) : null}
-                    </div>
-                  </CardContent>
-                </Card>
-              ) : null}
 
               <Card>
                 <CardHeader>
@@ -1628,6 +1665,7 @@ export function DealDetailView({ dealId }: { dealId: number }) {
               }}
             />
           ) : null}
+<<<<<<< HEAD
           <DueDateModal
             deal={deal}
             open={dueDateOpen}
@@ -1699,6 +1737,89 @@ export function DealDetailView({ dealId }: { dealId: number }) {
               setRefundMode(null);
             }}
           />
+=======
+          {dueDateOpen ? (
+            <DueDateModal
+              deal={deal}
+              open={dueDateOpen}
+              onClose={() => setDueDateOpen(false)}
+              onSaved={() => {
+                toast({ title: "Balance due date saved", variant: "success" });
+                refetch();
+              }}
+            />
+          ) : null}
+          {inspectionOpen ? (
+            <InspectionModal
+              deal={deal}
+              open={inspectionOpen}
+              onClose={() => setInspectionOpen(false)}
+              onReject={(arrivalDate) => openResolution("reject", arrivalDate)}
+              onSaved={() => {
+                toast({ title: "Inspection recorded", variant: "success" });
+                refetch();
+              }}
+            />
+          ) : null}
+          {discountOpen ? (
+            <DiscountModal
+              deal={deal}
+              open={discountOpen}
+              showFloor={isSeller || isAdmin}
+              onClose={() => setDiscountOpen(false)}
+              onSaved={() => {
+                toast({
+                  title: "Deal price updated",
+                  description: "The new price applies immediately for both sides.",
+                  variant: "success",
+                });
+                refetch();
+              }}
+            />
+          ) : null}
+          {resolutionMode !== null ? (
+            <ResolutionModal
+              deal={deal}
+              open={resolutionMode !== null}
+              mode={resolutionMode ?? "cancel"}
+              arrivalDate={rejectArrivalDate}
+              showFloor={isSeller || isAdmin}
+              onClose={() => setResolutionMode(null)}
+              onSaved={() => {
+                toast({
+                  title:
+                    resolutionMode === "return"
+                      ? "Lot returned"
+                      : resolutionMode === "reject"
+                        ? "Decision recorded"
+                        : "Deal updated",
+                  variant: "success",
+                });
+                refetch();
+                setResolutionMode(null);
+              }}
+            />
+          ) : null}
+          {refundMode !== null ? (
+            <RefundModal
+              deal={deal}
+              open={refundMode !== null}
+              mode={refundMode ?? "request"}
+              refund={refund}
+              suggestedAmount={totalPaid}
+              defaultViaPayrex={refundViaPayrex}
+              onClose={() => setRefundMode(null)}
+              onSaved={() => {
+                toast({
+                  title: refundMode === "request" ? "Refund requested" : "Refund recorded",
+                  variant: "success",
+                });
+                refetch();
+                setRefundMode(null);
+              }}
+            />
+          ) : null}
+>>>>>>> 60efc79 (update: refund and payment section was in the same table)
         </>
       )}
     </div>

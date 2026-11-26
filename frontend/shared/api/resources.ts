@@ -652,9 +652,16 @@ export function confirmPayrexCheckout(paymentId: number): Promise<Deal> {
   return postOne<Deal>(`/api/payrex/checkout/${paymentId}/confirm`, {});
 }
 
+export type RefundOption = "full" | "percentage" | "custom";
+
+export interface RefundOptionPayload {
+  refund_type?: RefundOption;
+  refund_percentage?: number | null;
+}
+
 export function requestRefund(
   id: number,
-  payload: { amount?: number; reason?: string } = {},
+  payload: { amount?: number; reason?: string } & RefundOptionPayload = {},
 ): Promise<Refund> {
   return postOne<Refund>(`/api/deals/${id}/request-refund`, payload);
 }
@@ -662,11 +669,11 @@ export function requestRefund(
 export function recordRefund(
   id: number,
   payload: {
-    amount: number;
+    amount?: number;
     refunded_at?: string | null;
     refund_note?: string | null;
     via_payrex?: boolean;
-  },
+  } & RefundOptionPayload,
 ): Promise<Refund> {
   return postOne<Refund>(`/api/deals/${id}/refund`, payload);
 }

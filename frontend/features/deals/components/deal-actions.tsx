@@ -18,6 +18,7 @@ import {
   updateDealInstallment,
   uploadPaymentProof,
 } from "@/shared/api/resources";
+import type { RefundOption } from "@/shared/api/resources";
 import { getErrorMessage } from "@/shared/api/client";
 import {
   breakEvenPrice,
@@ -34,7 +35,7 @@ import {
   suggestedDownpayment,
   trueNetProfit,
 } from "@/shared/lib/finance";
-import { num, peso, todayInput } from "@/shared/lib/format";
+import { num, peso, round, todayInput } from "@/shared/lib/format";
 import { PAYMENT_CHANNELS, PAYMENT_TERMS_PRESETS, PAYMENT_TYPES } from "@/shared/constants";
 import { Button } from "@/shared/ui/button";
 import { Checkbox, Field, Input, Select, Textarea } from "@/shared/ui/input";
@@ -1407,6 +1408,8 @@ export function RefundModal({
   suggestedAmount = 0,
   defaultViaPayrex = false,
 }: RefundModalProps) {
+  const [refundOption, setRefundOption] = useState<RefundOption>("custom");
+  const [percentage, setPercentage] = useState("50");
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [refundedAt, setRefundedAt] = useState(todayInput());
@@ -1418,8 +1421,25 @@ export function RefundModal({
     (payment) => payment.payment_status === "succeeded" && payment.payrex_payment_id,
   );
 
+  const paidAmount = num(suggestedAmount);
+  const computedAmount =
+    refundOption === "full"
+      ? round(paidAmount)
+      : refundOption === "percentage"
+        ? round((paidAmount * num(percentage)) / 100)
+        : num(amount);
+
   useEffect(() => {
     if (!open) return;
+    const storedType = refund?.refund_type;
+    setRefundOption(
+      storedType === "full" || storedType === "percentage" || storedType === "custom"
+        ? storedType
+        : "custom",
+    );
+    setPercentage(
+      refund?.refund_percentage != null ? String(num(refund.refund_percentage)) : "50",
+    );
     const initialAmount = num(refund?.amount) || suggestedAmount;
     setAmount(initialAmount > 0 ? String(initialAmount) : "");
     setNote(isRequest ? (refund?.reason ?? "") : (refund?.refund_note ?? ""));
@@ -1429,28 +1449,37 @@ export function RefundModal({
   }, [open, isRequest, refund, suggestedAmount, defaultViaPayrex]);
 
   async function handleSave() {
-    const value = num(amount);
-
-    if (value < 0) {
+    if (num(percentage) <= 0 || num(percentage) > 100) {
+      setError("Enter a percentage between 0 and 100.");
+      return;
+    }
+    if (computedAmount < 0) {
       setError("Enter a valid refund amount.");
       return;
     }
-    if (!isRequest && value <= 0) {
+    if (!isRequest && computedAmount <= 0) {
       setError("Enter the amount that was refunded to the buyer.");
       return;
     }
+
+    const optionPayload = {
+      refund_type: refundOption,
+      ...(refundOption === "percentage" ? { refund_percentage: num(percentage) } : {}),
+    };
 
     setSaving(true);
     setError(null);
     try {
       if (isRequest) {
         await requestRefund(deal.id, {
-          ...(value > 0 ? { amount: value } : {}),
+          ...optionPayload,
+          ...(computedAmount > 0 ? { amount: computedAmount } : {}),
           ...(note.trim() ? { reason: note.trim() } : {}),
         });
       } else {
         await recordRefund(deal.id, {
-          amount: value,
+          ...optionPayload,
+          amount: computedAmount,
           refunded_at: refundedAt || null,
           refund_note: note.trim() || null,
           via_payrex: viaPayrex,
@@ -1469,11 +1498,11 @@ export function RefundModal({
     <Modal
       open={open}
       onClose={onClose}
-      title={isRequest ? "Request downpayment refund" : "Record downpayment refund"}
+      title={isRequest ? "Request refund" : "Record refund"}
       description={
         isRequest
-          ? "Ask the manager to return the downpayment recorded for this cancelled or returned deal."
-          : "Mark the buyer's downpayment as refunded. CropDirect only records the refund."
+          ? "Choose how much of the amount paid should be returned for this cancelled or returned deal."
+          : "Record the amount returned to the buyer. CropDirect only records the refund."
       }
       footer={
         <>
@@ -1489,19 +1518,71 @@ export function RefundModal({
       <div className="space-y-4">
         {error ? <Alert tone="error">{error}</Alert> : null}
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field
-            label={isRequest ? "Amount to refund (₱)" : "Amount refunded (₱)"}
-            required={!isRequest}
-            hint={isRequest ? "Leave blank to let the manager confirm the amount." : undefined}
+        <Field
+          label="Refund option"
+          hint={`Amount paid on this deal: ${peso(paidAmount)}.`}
+        >
+          <Select
+            value={refundOption}
+            onChange={(event) => setRefundOption(event.target.value as RefundOption)}
           >
-            <Input
-              inputMode="decimal"
-              value={amount}
-              onChange={(event) => setAmount(event.target.value)}
-              placeholder="0.00"
-            />
-          </Field>
+            <option value="custom">Specific amount</option>
+            <option value="full">Full refund</option>
+            <option value="percentage">Percentage of amount paid</option>
+          </Select>
+        </Field>
+
+        {refundOption === "percentage" ? (
+          <div className="space-y-2">
+            <div className="flex flex-wrap gap-2">
+              {[50, 70].map((preset) => (
+                <Button
+                  key={preset}
+                  type="button"
+                  size="sm"
+                  variant={num(percentage) === preset ? "primary" : "outline"}
+                  onClick={() => setPercentage(String(preset))}
+                >
+                  <Percent size={13} /> {preset}%
+                </Button>
+              ))}
+            </div>
+            <Field label="Percentage" hint="Enter any value from 0.01 to 100.">
+              <Input
+                inputMode="decimal"
+                value={percentage}
+                onChange={(event) => setPercentage(event.target.value)}
+                placeholder="e.g. 35"
+              />
+            </Field>
+          </div>
+        ) : null}
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          {refundOption === "custom" ? (
+            <Field
+              label={isRequest ? "Amount to refund (₱)" : "Amount refunded (₱)"}
+              required={!isRequest}
+              hint={isRequest ? "Leave blank to let the manager confirm the amount." : undefined}
+            >
+              <Input
+                inputMode="decimal"
+                value={amount}
+                onChange={(event) => setAmount(event.target.value)}
+                placeholder="0.00"
+              />
+            </Field>
+          ) : (
+            <div className="rounded-xl bg-stone-50 p-3">
+              <p className="text-xs text-stone-500">Refund amount</p>
+              <p className="text-lg font-semibold text-stone-900">{peso(computedAmount)}</p>
+              <p className="mt-1 text-[11px] text-stone-400">
+                {refundOption === "full"
+                  ? "Everything paid on this deal."
+                  : `${percentage}% of ${peso(paidAmount)}.`}
+              </p>
+            </div>
+          )}
           {isRequest ? (
             <Field label="Reason" hint="Optional. Explain why you are requesting the refund.">
               <Input

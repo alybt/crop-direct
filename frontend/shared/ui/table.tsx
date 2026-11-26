@@ -20,6 +20,10 @@ export function TBody({ children }: { children: React.ReactNode }) {
   return <tbody className="divide-y divide-stone-100">{children}</tbody>;
 }
 
+export function TFoot({ children }: { children: React.ReactNode }) {
+  return <tfoot className="border-t border-stone-200 bg-stone-50/60">{children}</tfoot>;
+}
+
 export function TR({
   className,
   children,

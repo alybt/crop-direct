@@ -209,6 +209,12 @@ export const PAYMENT_STATUS_TONES: Record<
   failed: "red",
 };
 
+export const REFUND_TYPE_LABELS: Record<string, string> = {
+  full: "Full refund",
+  percentage: "Percentage of amount paid",
+  custom: "Specific amount",
+};
+
 export const REFUND_STATUS_LABELS: Record<string, string> = {
   requested: "Refund requested",
   refunded: "Refunded",
@@ -219,7 +225,7 @@ export const REFUND_STATUS_TONES: Record<
   "emerald" | "amber" | "stone" | "red" | "blue" | "violet"
 > = {
   requested: "amber",
-  refunded: "emerald",
+  refunded: "red",
 };
 
 export const OFFER_STATUS_LABELS: Record<string, string> = {

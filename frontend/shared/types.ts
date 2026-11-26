@@ -336,6 +336,8 @@ export interface Refund {
   id: number;
   deal_id: number;
   amount?: Numeric;
+  refund_type?: string | null;
+  refund_percentage?: Numeric | null;
   status?: string | null;
   reason?: string | null;
   requested_at?: string | null;
