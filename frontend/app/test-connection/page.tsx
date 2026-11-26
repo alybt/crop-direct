@@ -40,7 +40,7 @@ export default function TestConnectionPage() {
     }, []);
 
     return (
-        <main style={{ padding: '40px', fontFamily: 'sans-serif' }}>
+        <main style={{ padding: '30px' }}>
             <h1>Laravel & Next.js Connection Test</h1>
             
             <div style={{ marginTop: '20px', padding: '15px', background: '#f4f4f4', borderRadius: '5px' }}>
