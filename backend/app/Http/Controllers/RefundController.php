@@ -16,7 +16,8 @@ class RefundController extends Controller
     }
 
     /**
-     * Buyer asks the manager to return the downpayment after cancellation.
+     * Buyer asks the manager to return the downpayment after cancellation or
+     * after the whole lot was refused and returned.
      */
     public function requestRefund(Request $request, Deal $deal): JsonResponse
     {
@@ -115,9 +116,9 @@ class RefundController extends Controller
 
     private function cancelledGuard(Deal $deal): ?JsonResponse
     {
-        if ($deal->status !== 'cancelled') {
+        if (! in_array($deal->status, ['cancelled', 'returned'], true)) {
             return response()->json([
-                'message' => 'Refunds are only available after the deal is cancelled.',
+                'message' => 'Refunds are only available after cancellation or a returned lot.',
             ], 422);
         }
 

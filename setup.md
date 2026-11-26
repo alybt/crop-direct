@@ -107,6 +107,16 @@ If the database already has data and you want a clean reset:
 php artisan migrate:fresh --seed
 ```
 
+The latest migration creates `deal_deliveries` for split/partial deliveries (one row per vehicle trip). No extra configuration is needed; `sql/1_Tables.sql` includes the same table for raw schema reference.
+
+### 3b-1. Enable public storage for payment receipts
+
+```bash
+php artisan storage:link
+```
+
+Payment proof photos/receipts are stored on Laravel's `public` disk and opened from `/storage/payment-proofs/...`. Without this symlink the files are saved but cannot be viewed from the deal ledger.
+
 ### 3c. Confirm the required `.env` values
 
 ```env

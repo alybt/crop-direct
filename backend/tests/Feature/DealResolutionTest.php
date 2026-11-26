@@ -88,6 +88,54 @@ class DealResolutionTest extends TestCase
         ]);
     }
 
+    public function test_a_whole_lot_can_be_rejected_and_returned(): void
+    {
+        $deal = Deal::firstOrFail();
+        $reason = 'Severe spoilage across the delivery; buyer refused the whole lot.';
+
+        $this->postJson("/api/deals/{$deal->id}/resolve", [
+            'action' => 'return_lot',
+            'reason' => $reason,
+            'arrival_date' => '2026-11-24',
+        ])
+            ->assertOk()
+            ->assertJsonPath('status', 'returned')
+            ->assertJsonPath('return_reason', $reason);
+
+        $this->assertDatabaseHas('deals', [
+            'id' => $deal->id,
+            'status' => 'returned',
+            'return_reason' => $reason,
+        ]);
+
+        $this->assertDatabaseHas('deal_inspections', [
+            'deal_id' => $deal->id,
+            'inspection_status' => 'failed',
+            'accepted' => false,
+            'status' => 'returned',
+            'reason' => $reason,
+        ]);
+
+        // A refused lot makes the downpayment refundable, just like a cancellation.
+        $this->postJson("/api/deals/{$deal->id}/request-refund", [
+            'reason' => $reason,
+        ])
+            ->assertStatus(201)
+            ->assertJsonPath('status', 'requested');
+    }
+
+    public function test_returning_a_lot_requires_a_reason(): void
+    {
+        $deal = Deal::firstOrFail();
+
+        $this->postJson("/api/deals/{$deal->id}/resolve", [
+            'action' => 'return_lot',
+            'reason' => '  ',
+        ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('reason');
+    }
+
     public function test_a_lower_price_must_be_below_the_current_price(): void
     {
         $deal = Deal::firstOrFail();

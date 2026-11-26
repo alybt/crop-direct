@@ -222,6 +222,7 @@ export const DEAL_STATUS_LABELS: Record<string, string> = {
   inspected: "Checked by the bidder",
   completed: "Completed",
   cancelled: "Cancelled",
+  returned: "Rejected / Returned lot",
 };
 
 export const VERIFICATION_LABELS: Record<string, string> = {
@@ -270,6 +271,26 @@ export const DEAL_STATUS_TONES: Record<
   inspected: "violet",
   completed: "emerald",
   cancelled: "stone",
+  returned: "red",
+};
+
+export const DELIVERY_STATUS_LABELS: Record<string, string> = {
+  planned: "Planned",
+  in_transit: "In transit",
+  arrived: "Arrived at center",
+  inspected: "Inspected",
+  returned: "Returned",
+};
+
+export const DELIVERY_STATUS_TONES: Record<
+  string,
+  "emerald" | "amber" | "stone" | "red" | "blue" | "violet"
+> = {
+  planned: "stone",
+  in_transit: "blue",
+  arrived: "amber",
+  inspected: "emerald",
+  returned: "red",
 };
 
 export const OFFER_STATUS_TONES: Record<

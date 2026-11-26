@@ -70,10 +70,11 @@ Daily-wage sprayers are recorded as production costs and do not receive a profit
 | Harvest and stock | `/harvest` | Records kg by grade per crop cycle, remaining stock, local sales, and marketplace listings |
 | Marketplace | `/marketplace`, `/marketplace/[id]` | Displays available lots with filters, lot details, seller/buyer info, and price information |
 | Offers / private bidding | `/offers`, `/marketplace/[id]` | Buyers submit private offers; sellers rank and accept/reject them |
-| Deals | `/deals`, `/deals/[id]` | Tracks the accepted offer through payment, transit, arrival, checking, inspection, completion, or cancellation |
-| Payments | Deal detail | Records manual payments or starts PayRex hosted checkout |
+| Deals | `/deals`, `/deals/[id]` | Tracks the accepted offer through payment, transit, arrival, checking, inspection, completion, cancellation, or a returned lot |
+| Split deliveries | Deal detail | Splits one deal into vehicle-sized trips with per-trip quantity, vehicle/driver, dates, arrival, and inspection; the original single-delivery flow remains when no trips are used |
+| Payments | Deal detail | Records manual payments with an optional receipt/photo upload, starts PayRex hosted checkout, and flags balances that pass their seller-set due date |
 | PayRex integration | Deal detail and webhook | Creates checkout sessions, confirms returns, verifies webhooks, and marks payments as paid or expired |
-| Inspection and resolution | Deal detail | Records passed/failed inspections; failed goods can be cancelled or priced lower |
+| Inspection and resolution | Deal detail | Records passed/failed inspections; failed goods can be repriced, cancelled, or rejected and returned as a whole lot |
 | Refunds | Deal detail | Buyer requests a refund; seller/admin records the refund, including PayRex refunds |
 | Delivery voucher | Deal detail | Generates route/location details and records transport cost as a deal adjustment |
 | Messaging | `/messages` | Chat between buyers, managers, and admins |
@@ -126,15 +127,21 @@ flowchart TD
     N --> O{Inspection passed?}
     O -- Yes --> P[Deal becomes inspected]
     P --> Q[Final payment and completion]
-    O -- No --> R[Resolution: lower price or cancel]
+    O -- No --> R{Resolution}
     R -- Lower price --> S[Discount adjustment recorded]
     S --> I
     R -- Cancel --> T[Deal cancelled]
+    R -- Reject whole lot --> W[Lot returned: failed inspection and reason saved]
+    W --> U
     T --> U[Buyer requests refund]
     U --> V[Seller/admin records refund]
 ```
 
-A buyer may submit a new offer after a previous offer was rejected, withdrawn, expired, or cancelled. A buyer may also bid again when the deal created from an accepted offer was cancelled. Pending offers and accepted offers with active deals still block duplicate bids.
+A buyer may submit a new offer after a previous offer was rejected, withdrawn, expired, or cancelled. A buyer may also bid again when the deal created from an accepted offer was cancelled or its lot was returned. Pending offers and accepted offers with active deals still block duplicate bids.
+
+Offline payments can include a JPG, PNG, WebP, or PDF receipt (up to 5 MB), and a receipt can be attached to an existing ledger entry. Sellers/managers can set a due date on an open deal; when that date passes while a balance is still outstanding, the deal is flagged **Overdue** in the deal list and detail. Fully paid, cancelled, returned, and completed deals are never flagged.
+
+When one vehicle cannot carry an order, the manager can split it into **delivery trips**. Each trip stores its own quantity, vehicle, driver, departure/arrival dates, and inspection result; the scheduled total cannot exceed the deal quantity. Partially delivered trips keep the deal open, full acceptance of every trip moves it to `inspected`, and an unresolved trip leaves it in `checking` for resolution. Deals without trips keep the original single-delivery buttons.
 
 ---
 
@@ -161,7 +168,8 @@ A buyer may submit a new offer after a previous offer was rejected, withdrawn, e
    - `/deals` and `/deals/[id]` allow both buyer-side and seller-side actions:
      - record payment or PayRex checkout;
      - confirm arrival, checking, and inspection;
-     - mark goods in transit;
+     - schedule, edit, and remove delivery trips, then mark each trip in transit or arrived;
+     - mark goods in transit when no trips are used;
      - cancel a deal or record a refund;
      - request a refund on a cancelled deal.
 6. **Review performance** at `/analytics`.
@@ -197,11 +205,12 @@ A buyer may submit a new offer after a previous offer was rejected, withdrawn, e
    - Accept an offer, which creates a deal with status `pending_downpayment`, marks the offer `accepted`, and rejects other pending offers on the listing.
    - Reject unsuitable offers.
 7. **Fulfil the deal** at `/deals/[id]`.
-   - Wait for the buyer’s downpayment.
-   - Once the deal is `locked`, mark the goods `in_transit`.
+   - Wait for the buyer’s downpayment; set a balance due date when payment will be spread out.
+   - Once the deal is `locked`, mark the goods `in_transit`, or add separate delivery trips when one vehicle cannot carry the order.
+   - For split deliveries, set each trip's kg, vehicle, and driver; mark each trip in transit and arrived as it moves.
    - Generate/save the delivery voucher and transport cost.
-   - If inspection fails, cancel the deal or record a lower price.
-   - After cancellation, record the refund.
+   - If inspection fails, cancel the deal, record a lower price, or reject and return the whole lot.
+   - After cancellation or a returned lot, record the refund.
 8. **Analyze results** at `/analytics`.
    - Review crop profitability, deal outcomes, expenses, and profit shares.
 9. **Coordinate and maintain profile**.
@@ -226,15 +235,17 @@ A buyer may submit a new offer after a previous offer was rejected, withdrawn, e
    - If the seller rejects or cancels the offer, or cancels the resulting deal, open the lot again and submit a new offer.
 6. **Pay for an accepted offer**.
    - Open `/deals/[id]`.
-   - Pay through PayRex hosted checkout or record a manual payment.
+   - Pay through PayRex hosted checkout or record a manual payment with a photo/receipt.
    - A successful downpayment moves the deal from `pending_downpayment` to `locked`.
+   - Clear any balance before the seller-set due date to avoid an overdue flag.
 7. **Follow delivery**.
    - After the seller marks the goods `in_transit`, confirm `at_center`.
+   - For split deliveries, inspect or return each arrived trip separately; the whole lot can still be rejected at once.
    - Move to `checking` and record the inspection result.
 8. **Resolve inspection issues**.
    - If the goods pass, continue to `inspected` and complete payment.
-   - If the goods fail, request a lower price or cancellation.
-   - If cancelled, request a refund from the deal page.
+   - If the goods fail, request a lower price, cancellation, or reject and return the whole lot.
+   - If the deal was cancelled or the lot returned, request a refund from the deal page.
 9. **Coordinate and maintain profile**.
    - `/messages` for seller/admin conversations.
    - `/profile` for account details and documents.
@@ -273,7 +284,15 @@ Side paths:
 
 - Failed goods: `checking` → `cancelled`
 - Lower-price resolution: `checking` → `discount_pending`
-- Cancelled deal: `cancelled` → refund `requested` → `refunded`
+- Rejected / returned lot: `checking` → `returned` (failed inspection and `return_reason` recorded)
+- Refund path: `cancelled` or `returned` → refund `requested` → `refunded`
+- Overdue flag: any open deal with an outstanding balance and a `due_date` in the past shows as `Overdue` (not a separate status)
+
+### Split delivery trips
+
+`planned` → `in_transit` → `arrived` → `inspected` or `returned`
+
+Trip quantities are capped at the deal quantity. Partial trips keep the deal in transit; once all trips are resolved and fully accepted the deal becomes `inspected`, while any unresolved trip keeps it in `checking`. Deals with no delivery trips keep the legacy single-delivery flow.
 
 ### Payments
 
@@ -297,5 +316,6 @@ Only successful PayRex payments count as received gateway money. Pending, failed
 - Crops are shared catalogue entries for any harvestable produce: each has a category, scientific name, produce type, and harvest model (`periodic_harvest`, `continuous_harvest`, or `one_time`). Cycles carry `crop_id` and `farmer_id`, while expenses and stocks attach to `cycle_id`. This keeps each seller’s crop records separate without duplicating crop names per branch.
 - Offer ranking, true-net-profit calculations, delivery-map generation, and some deal status transitions are computed or triggered in the frontend.
 - PayRex checkout and webhooks update payment and deal status on the server. Manual payments are recorded first, then the deal status is updated by the frontend.
+- Split deliveries are persisted in `deal_deliveries`; the deal detail API includes `deliveries`, and the frontend hides the legacy single-delivery buttons whenever a deal has trips.
 - Delivery route details are stored in browser `localStorage`; only the transport cost is persisted as a deal adjustment.
 - `discount_approved` and `discount_rejected` exist as recognized deal statuses, but the current lower-price flow applies the revised price directly.

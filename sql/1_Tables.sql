@@ -249,7 +249,7 @@ CREATE TABLE offers (
 );
 
 -- ------------------------------------------------------------
--- Deals, inspections, adjustments and payments
+-- Deals, split deliveries, inspections, adjustments and payments
 -- ------------------------------------------------------------
 
 CREATE TABLE deals (
@@ -260,6 +260,8 @@ CREATE TABLE deals (
     delivery_date DATE NULL,
     status VARCHAR(50) NULL,
     cancellation_reason TEXT NULL,
+    return_reason TEXT NULL,
+    due_date DATE NULL,
     CONSTRAINT fk_deals_offer_id FOREIGN KEY (offer_id) REFERENCES offers(id) ON DELETE RESTRICT
 );
 
@@ -283,6 +285,30 @@ CREATE TABLE deal_inspections (
     CONSTRAINT fk_deal_inspections_deal_id FOREIGN KEY (deal_id) REFERENCES deals(id) ON DELETE RESTRICT
 );
 
+/*
+ * One deal can be carried by several vehicles/trips. Each row is part of the
+ * ordered quantity with its own transit and inspection outcome.
+ */
+CREATE TABLE deal_deliveries (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    deal_id BIGINT UNSIGNED NOT NULL,
+    trip_number INT UNSIGNED NOT NULL,
+    quantity_kg DECIMAL(10, 2) NOT NULL,
+    vehicle VARCHAR(100) NULL DEFAULT NULL,
+    driver VARCHAR(100) NULL DEFAULT NULL,
+    departure_date DATE NULL DEFAULT NULL,
+    arrival_date DATE NULL DEFAULT NULL,
+    status VARCHAR(50) NOT NULL DEFAULT 'planned',
+    inspection_status VARCHAR(50) NULL DEFAULT NULL,
+    accepted BOOLEAN NULL DEFAULT NULL,
+    reason TEXT NULL,
+    notes TEXT NULL,
+    created_at TIMESTAMP NULL DEFAULT NULL,
+    updated_at TIMESTAMP NULL DEFAULT NULL,
+    UNIQUE KEY uq_deal_deliveries_deal_trip (deal_id, trip_number),
+    CONSTRAINT fk_deal_deliveries_deal_id FOREIGN KEY (deal_id) REFERENCES deals(id) ON DELETE RESTRICT
+);
+
 CREATE TABLE payments (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     deal_id_local_id BIGINT UNSIGNED NOT NULL,
@@ -297,6 +323,10 @@ CREATE TABLE payments (
     payrex_payment_id VARCHAR(255) NULL DEFAULT NULL,
     payrex_status VARCHAR(30) NULL DEFAULT NULL,
     failure_reason TEXT NULL,
+    proof_path VARCHAR(255) NULL DEFAULT NULL,
+    proof_name VARCHAR(255) NULL DEFAULT NULL,
+    proof_mime VARCHAR(100) NULL DEFAULT NULL,
+    proof_uploaded_at TIMESTAMP NULL DEFAULT NULL,
     UNIQUE KEY uq_payments_payrex_checkout_id (payrex_checkout_id),
     KEY idx_payments_payrex_payment_intent_id (payrex_payment_intent_id),
     KEY idx_payments_payrex_payment_id (payrex_payment_id),

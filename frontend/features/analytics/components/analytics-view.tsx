@@ -144,7 +144,9 @@ export function AnalyticsView() {
       .map((cycle) => {
         const result = cycle.results?.[0];
         const cycleDeals = scope.deals.filter(
-          (deal) => dealCycle(deal)?.id === cycle.id && deal.status !== "cancelled",
+          (deal) =>
+            dealCycle(deal)?.id === cycle.id &&
+            !["cancelled", "returned"].includes(deal.status ?? ""),
         );
         const localRevenue = (cycle.stocks ?? []).reduce(
           (total, stock) =>

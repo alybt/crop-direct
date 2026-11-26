@@ -38,8 +38,10 @@ class DealController extends Controller
             'agreed_price_per_kg' => 'nullable|numeric|min:0',
             'agree_price_per_kg' => 'nullable|numeric|min:0',
             'delivery_date' => 'nullable|date',
+            'due_date' => 'nullable|date',
             'status' => 'nullable|string|max:50',
             'cancellation_reason' => 'nullable|string|max:2000',
+            'return_reason' => 'nullable|string|max:2000',
         ]);
 
         if (isset($validated['agreed_price_per_kg']) && !isset($validated['agree_price_per_kg'])) {
@@ -59,6 +61,7 @@ class DealController extends Controller
                 'offer.listing.stock.cycle.crop',
                 'adjustments',
                 'dealInspections',
+                'deliveries',
                 'payments',
                 'refund'
             ])
@@ -72,8 +75,10 @@ class DealController extends Controller
             'agreed_price_per_kg' => 'nullable|numeric|min:0',
             'agree_price_per_kg' => 'nullable|numeric|min:0',
             'delivery_date' => 'nullable|date',
+            'due_date' => 'nullable|date',
             'status' => 'nullable|string|max:50',
             'cancellation_reason' => 'nullable|string|max:2000',
+            'return_reason' => 'nullable|string|max:2000',
         ]);
 
         $deal->update($validated);
@@ -82,16 +87,17 @@ class DealController extends Controller
     }
 
     /**
-     * Resolve a deal that is being cancelled or whose goods were not accepted.
-     * The seller can instead lower the price, which keeps the deal alive and
-     * records the decision in the adjustment history.
+     * Resolve a deal that is being cancelled, whose goods were not accepted,
+     * or whose whole lot was refused and returned by the buyer. The seller can
+     * instead lower the price, which keeps the deal alive and records the
+     * decision in the adjustment history.
      */
     public function resolve(Request $request, Deal $deal): JsonResponse
     {
         $currentPrice = (float) ($deal->agreed_price_per_kg ?: $deal->agree_price_per_kg ?: 0);
 
         $validator = Validator::make($request->all(), [
-            'action' => 'required|in:cancel,lower_price',
+            'action' => 'required|in:cancel,lower_price,return_lot',
             'reason' => 'required|string|max:2000',
             'revised_price_per_kg' => 'required_if:action,lower_price|nullable|numeric|min:0.01',
             'record_inspection' => 'nullable|boolean',
@@ -102,7 +108,7 @@ class DealController extends Controller
 
         $validator->after(function ($validator) use ($request, $currentPrice) {
             if (trim((string) $request->input('reason', '')) === '') {
-                $validator->errors()->add('reason', 'Explain why the deal was cancelled or the goods were not accepted.');
+                $validator->errors()->add('reason', 'Explain why the lot was returned or why the deal ended.');
             }
 
             if ($request->input('action') !== 'lower_price') {
@@ -125,6 +131,7 @@ class DealController extends Controller
 
         $validated = $validator->validate();
         $reason = trim($validated['reason']);
+        $isReturn = $validated['action'] === 'return_lot';
 
         if ($validated['action'] === 'lower_price') {
             $revised = (float) $validated['revised_price_per_kg'];
@@ -141,6 +148,11 @@ class DealController extends Controller
                 'agree_price_per_kg' => $revised,
                 'status' => 'discount_pending',
             ]);
+        } elseif ($isReturn) {
+            $deal->update([
+                'status' => 'returned',
+                'return_reason' => $reason,
+            ]);
         } else {
             $deal->update([
                 'status' => 'cancelled',
@@ -148,13 +160,15 @@ class DealController extends Controller
             ]);
         }
 
-        if (! empty($validated['record_inspection'])) {
+        // A returned lot always leaves an inspection record, even if the caller
+        // did not explicitly ask for one through `record_inspection`.
+        if (! empty($validated['record_inspection']) || $isReturn) {
             DealInspection::create([
                 'deal_id' => $deal->id,
                 'arrival_date' => $validated['arrival_date'] ?? null,
-                'inspection_status' => $validated['inspection_status'] ?? 'failed',
-                'accepted' => $validated['accepted'] ?? false,
-                'status' => 'rejected',
+                'inspection_status' => $isReturn ? 'failed' : ($validated['inspection_status'] ?? 'failed'),
+                'accepted' => $isReturn ? false : ($validated['accepted'] ?? false),
+                'status' => $isReturn ? 'returned' : 'rejected',
                 'reason' => $reason,
             ]);
         }
@@ -176,7 +190,7 @@ class DealController extends Controller
             return response()->json(null, 204);
         } catch (QueryException $e) {
             return response()->json([
-                'message' => 'Cannot delete deal because inspections or adjustments reference it.',
+                'message' => 'Cannot delete deal because deliveries, inspections, or adjustments reference it.',
                 'error' => $e->getMessage()
             ], 409);
         }

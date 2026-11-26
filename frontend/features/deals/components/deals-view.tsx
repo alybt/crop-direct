@@ -7,6 +7,7 @@ import type { Deal } from "@/shared/types";
 import {
   dealAgreedPrice,
   dealGrossValue,
+  dealIsOverdue,
   dealNetProfit,
   dealOutstanding,
   dealPuhunan,
@@ -36,6 +37,7 @@ import { EmptyState } from "@/shared/ui/empty-state";
 import { Progress } from "@/shared/ui/progress";
 import { Tabs } from "@/shared/ui/tabs";
 import {
+  AlertTriangle,
   ArrowRight,
   Calendar,
   CheckCircle,
@@ -56,7 +58,7 @@ type DealTab = "all" | "action" | "locked" | "transit" | "closed";
 const ACTION_STATUSES = new Set(["pending_downpayment", "buyer_confirmed", "discount_pending"]);
 const LOCKED_STATUSES = new Set(["locked", "discount_approved", "discount_rejected"]);
 const TRANSIT_STATUSES = new Set(["in_transit", "at_center", "checking", "inspected"]);
-const CLOSED_STATUSES = new Set(["completed", "cancelled"]);
+const CLOSED_STATUSES = new Set(["completed", "cancelled", "returned"]);
 
 export function DealsView() {
   const { user } = useAuth();
@@ -97,9 +99,10 @@ export function DealsView() {
 
   const activeDeals = allDeals.filter((deal) => !CLOSED_STATUSES.has(dealStatus(deal)));
   const securedValue = allDeals
-    .filter((deal) => !["cancelled"].includes(dealStatus(deal)))
+    .filter((deal) => !["cancelled", "returned"].includes(dealStatus(deal)))
     .reduce((total, deal) => total + dealGrossValue(deal), 0);
   const outstanding = activeDeals.reduce((total, deal) => total + dealOutstanding(deal), 0);
+  const overdueCount = activeDeals.filter((deal) => dealIsOverdue(deal)).length;
   const projectedProfit = activeDeals.reduce((total, deal) => total + dealNetProfit(deal), 0);
 
   if (loading && !deals) {
@@ -150,16 +153,16 @@ export function DealsView() {
         <StatCard
           label="Deal value"
           value={peso(securedValue)}
-          hint="All deals except cancelled"
+          hint="Excludes cancelled and returned lots"
           icon={<Wallet size={17} />}
           tone="mango"
         />
         <StatCard
           label="Outstanding"
           value={peso(outstanding)}
-          hint="Still to be recorded by buyers"
+          hint={overdueCount ? `${overdueCount} past due · still to be recorded` : "Still to be recorded by buyers"}
           icon={<Clock size={17} />}
-          tone="blue"
+          tone={overdueCount ? "amber" : "blue"}
         />
         <StatCard
           label="Projected net profit"
@@ -222,6 +225,7 @@ function DealCard({ deal, role }: { deal: Deal; role?: string }) {
   const outstanding = dealOutstanding(deal);
   const net = dealNetProfit(deal);
   const cycle = deal.offer?.listing?.stock?.cycle;
+  const overdue = dealIsOverdue(deal);
   const step = stepIndex(status);
   const buyer = deal.offer?.buyer;
   const seller = cycle?.farmer;
@@ -246,9 +250,16 @@ function DealCard({ deal, role }: { deal: Deal; role?: string }) {
               {peso(dealAgreedPrice(deal))}/kg · {counterpart ? displayName(counterpart) : "Counterparty"}
             </p>
           </div>
-          <Badge tone={DEAL_STATUS_TONES[status] ?? "stone"} dot>
-            {DEAL_STATUS_LABELS[status] ?? titleCase(status)}
-          </Badge>
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
+            {overdue ? (
+              <Badge tone="red" dot>
+                <AlertTriangle size={11} /> Overdue
+              </Badge>
+            ) : null}
+            <Badge tone={DEAL_STATUS_TONES[status] ?? "stone"} dot>
+              {DEAL_STATUS_LABELS[status] ?? titleCase(status)}
+            </Badge>
+          </div>
         </div>
 
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -271,8 +282,15 @@ function DealCard({ deal, role }: { deal: Deal; role?: string }) {
           />
           <div className="flex items-center justify-between text-[11px] text-stone-400">
             <span>{DEAL_STEPS[Math.max(0, step)]?.label ?? "Workflow"}</span>
-            <span className="inline-flex items-center gap-1">
-              <Calendar size={11} /> {dateLabel(deal.delivery_date)}
+            <span className="inline-flex flex-col items-end gap-0.5">
+              <span className="inline-flex items-center gap-1">
+                <Calendar size={11} /> {dateLabel(deal.delivery_date)}
+              </span>
+              {deal.due_date ? (
+                <span className={overdue ? "text-red-600" : ""}>
+                  Balance due {dateLabel(deal.due_date)}
+                </span>
+              ) : null}
             </span>
           </div>
         </div>
@@ -309,6 +327,11 @@ function DealCard({ deal, role }: { deal: Deal; role?: string }) {
           {status === "completed" ? (
             <Badge tone="emerald" dot>
               <CheckCircle size={11} /> Settled
+            </Badge>
+          ) : null}
+          {status === "returned" ? (
+            <Badge tone="red" dot>
+              Refund available
             </Badge>
           ) : null}
           <span className="ml-auto text-[11px] text-stone-400">

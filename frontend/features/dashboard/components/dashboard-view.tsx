@@ -423,7 +423,7 @@ function ManagerDashboard({ scope }: { scope: CycleScope }) {
   const pendingOffers = scope.offers.filter((offer) => offer.status === "pending");
   const ranked = rankOffers(pendingOffers);
   const activeDeals = scope.deals.filter(
-    (deal) => deal.status !== "cancelled" && deal.status !== "completed",
+    (deal) => !["cancelled", "returned", "completed"].includes(deal.status ?? ""),
   );
   const projectedProfit = activeDeals.reduce((total, deal) => total + dealNetProfit(deal), 0);
   const harvested = cycles.reduce((total, cycle) => total + totalHarvested(cycle.stocks), 0);
@@ -945,7 +945,7 @@ function BuyerDashboard({ scope, user }: { scope: CycleScope; user: User }) {
   const openOffers = offers.filter((offer) => offer.status === "pending");
   const acceptedOffers = offers.filter((offer) => offer.status === "accepted");
   const activeDeals = scope.deals.filter(
-    (deal) => deal.status !== "cancelled" && deal.status !== "completed",
+    (deal) => !["cancelled", "returned", "completed"].includes(deal.status ?? ""),
   );
   const committed = activeDeals.reduce((total, deal) => total + dealGrossValue(deal), 0);
   const verification = user.verification ?? "unverified";
@@ -1180,7 +1180,7 @@ function BusinessOwnerDashboard({
   const branches = data.branches;
   const managed = branches.filter((branch) => branch.manager_id).length;
   const openDeals = scope.deals.filter(
-    (deal) => deal.status !== "cancelled" && deal.status !== "completed",
+    (deal) => !["cancelled", "returned", "completed"].includes(deal.status ?? ""),
   );
   const cycleHint = scope.isNone
     ? "Cycle figures hidden"
@@ -1287,7 +1287,7 @@ function AdminDashboard({ data, scope }: { data: DashboardData; scope: CycleScop
   const pendingDocs = data.documents.filter((doc) => doc.status === "pending");
   const activeListings = scope.listings.filter((listing) => listing.status === "available");
   const openDeals = scope.deals.filter(
-    (deal) => deal.status !== "cancelled" && deal.status !== "completed",
+    (deal) => !["cancelled", "returned", "completed"].includes(deal.status ?? ""),
   );
   const cycleHint = scope.isAll
     ? "All cycles"

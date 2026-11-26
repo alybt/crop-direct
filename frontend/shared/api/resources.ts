@@ -12,6 +12,7 @@ import type {
   CycleMetric,
   CycleProfitShare,
   Deal,
+  DealDelivery,
   DealInspection,
   DocumentRecord,
   Expense,
@@ -44,6 +45,14 @@ async function getOne<T>(path: string): Promise<T> {
 
 async function postOne<T>(path: string, payload: unknown): Promise<T> {
   const { data } = await api.post<T>(path, payload);
+  return data;
+}
+
+/** Clear the JSON default so the browser sets the multipart boundary. */
+async function postForm<T>(path: string, form: FormData): Promise<T> {
+  const { data } = await api.post<T>(path, form, {
+    headers: { "Content-Type": undefined },
+  });
   return data;
 }
 
@@ -481,7 +490,7 @@ export function updateDeal(id: number, payload: Partial<Deal>): Promise<Deal> {
 export function resolveDeal(
   id: number,
   payload: {
-    action: "cancel" | "lower_price";
+    action: "cancel" | "lower_price" | "return_lot";
     reason: string;
     revised_price_per_kg?: number;
     record_inspection?: boolean;
@@ -495,6 +504,35 @@ export function resolveDeal(
 
 export function deleteDeal(id: number): Promise<void> {
   return remove(`/api/deals/${id}`);
+}
+
+export function listDealDeliveries(params?: Params): Promise<DealDelivery[]> {
+  return getList<DealDelivery>("/api/deal-deliveries", params);
+}
+
+export function createDealDelivery(payload: {
+  deal_id: number;
+  trip_number?: number;
+  quantity_kg: number;
+  vehicle?: string | null;
+  driver?: string | null;
+  departure_date?: string | null;
+  arrival_date?: string | null;
+  status?: "planned" | "in_transit" | "arrived" | "inspected" | "returned";
+  notes?: string | null;
+}): Promise<DealDelivery> {
+  return postOne<DealDelivery>("/api/deal-deliveries", payload);
+}
+
+export function updateDealDelivery(
+  id: number,
+  payload: Partial<DealDelivery>,
+): Promise<DealDelivery> {
+  return patchOne<DealDelivery>(`/api/deal-deliveries/${id}`, payload);
+}
+
+export function deleteDealDelivery(id: number): Promise<void> {
+  return remove(`/api/deal-deliveries/${id}`);
 }
 
 export function listAdjustments(params?: Params): Promise<Adjustment[]> {
@@ -546,8 +584,31 @@ export function createPayment(payload: {
   amount: number;
   paid_in?: string;
   paid_at?: string | null;
+  proof?: File | null;
 }): Promise<Payment> {
-  return postOne<Payment>("/api/payments", payload);
+  const { proof, ...fields } = payload;
+
+  if (proof) {
+    const form = new FormData();
+    Object.entries(fields).forEach(([key, value]) => {
+      if (value !== undefined && value !== null) form.append(key, String(value));
+    });
+    form.append("proof", proof, proof.name);
+    return postForm<Payment>("/api/payments", form);
+  }
+
+  return postOne<Payment>("/api/payments", fields);
+}
+
+export function uploadPaymentProof(id: number, proof: File): Promise<Payment> {
+  const form = new FormData();
+  form.append("proof", proof, proof.name);
+  return postForm<Payment>(`/api/payments/${id}/proof`, form);
+}
+
+export async function removePaymentProof(id: number): Promise<Payment> {
+  const { data } = await api.delete<Payment>(`/api/payments/${id}/proof`);
+  return data;
 }
 
 export function deletePayment(id: number): Promise<void> {

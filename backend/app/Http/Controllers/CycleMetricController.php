@@ -71,7 +71,7 @@ class CycleMetricController extends Controller
 
         $deals = Deal::with(['offer.listing', 'adjustments'])
             ->whereHas('offer.listing.stock', fn ($query) => $query->where('cycle_id', $cycle->id))
-            ->where('status', '!=', 'cancelled')
+            ->whereNotIn('status', ['cancelled', 'returned'])
             ->get();
 
         $localRevenue = $cycle->stocks->flatMap(

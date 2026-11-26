@@ -22,6 +22,7 @@ use App\Http\Controllers\LocalBuyController;
 use App\Http\Controllers\ListingController;
 use App\Http\Controllers\OfferController;
 use App\Http\Controllers\DealController;
+use App\Http\Controllers\DealDeliveryController;
 use App\Http\Controllers\AdjustmentController;
 use App\Http\Controllers\DealInspectionController;
 use App\Http\Controllers\PaymentController;
@@ -93,6 +94,13 @@ Route::post('deals/{deal}/request-refund', [RefundController::class, 'requestRef
 Route::post('deals/{deal}/refund', [RefundController::class, 'refund']);
 
 /*
+| Payment receipts (photos or PDFs) can be attached when a payment is recorded
+| or added later to an existing ledger entry.
+*/
+Route::post('payments/{payment}/proof', [PaymentController::class, 'uploadProof']);
+Route::delete('payments/{payment}/proof', [PaymentController::class, 'removeProof']);
+
+/*
 |--------------------------------------------------------------------------
 | PayRex Payment Routes
 |--------------------------------------------------------------------------
@@ -139,6 +147,8 @@ Route::apiResource('local-buys', LocalBuyController::class);
 Route::apiResource('listings', ListingController::class);
 Route::apiResource('offers', OfferController::class);
 Route::apiResource('deals', DealController::class);
+Route::apiResource('deal-deliveries', DealDeliveryController::class)
+    ->parameters(['deal-deliveries' => 'dealDelivery']);
 Route::apiResource('adjustments', AdjustmentController::class);
 Route::apiResource('deal-inspections', DealInspectionController::class);
 Route::apiResource('payments', PaymentController::class);
