@@ -183,9 +183,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   if (loading || !user || !current) {
     return (
-      <div className="flex min-h-screen items-center justify-center">
-        <PageLoading label="Preparing your farm workspace…" />
-      </div>
+      <>
+        <div className="flex min-h-screen items-center justify-center">
+          <PageLoading label="Preparing your farm workspace…" />
+        </div>
+        <div className="hidden">{children}</div>
+      </>
     );
   }
 

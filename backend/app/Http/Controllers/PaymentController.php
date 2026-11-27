@@ -5,22 +5,17 @@ namespace App\Http\Controllers;
 use App\Models\Payment;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 
 class PaymentController extends Controller
 {
+    /** Photos and PDF receipts, up to 5 MB. */
+    private const PROOF_RULE = 'file|mimes:jpg,jpeg,png,webp,pdf|max:5120';
+
     public function index(Request $request): JsonResponse
     {
         $query = Payment::query();
-        $user = $request->user();
-        if ($user->activeRole() !== 'admin') {
-            $query->where(function ($payments) use ($user) {
-                $payments->whereHas('deal.offer', fn ($offer) => $offer->forParticipant($user));
-                if ($user->actingAsSeller()) {
-                    $payments->orWhere(fn ($local) => $local->whereDoesntHave('deal')
-                        ->whereHas('localBuy.stock.cycle', fn ($cycle) => $cycle->where('farmer_id', $user->id)));
-                }
-            });
-        }
+        $query->whereHas('deal.offer', fn ($offer) => $offer->forParticipant($request->user()));
 
         if ($request->filled('deal_id_local_id')) {
             $query->where('deal_id_local_id', $request->deal_id_local_id);
@@ -44,51 +39,110 @@ class PaymentController extends Controller
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'deal_id_local_id' => 'required|integer',
+            'deal_id_local_id' => 'required|exists:deals,id',
             'payment_type' => 'nullable|string|max:50',
             'amount' => 'required|numeric|min:0',
             'paid_in' => 'nullable|string|max:50',
             'paid_at' => 'nullable|date',
+            'proof' => 'nullable|'.self::PROOF_RULE,
         ]);
 
         if (empty($validated['paid_at'])) {
             $validated['paid_at'] = now();
         }
 
+        unset($validated['proof']);
         $payment = Payment::create($validated);
+        $this->storeProof($payment, $request);
 
-        return response()->json($payment, 201);
+        return response()->json($payment->fresh(), 201);
     }
 
     public function show(Payment $payment): JsonResponse
     {
-        $payment->load('deal');
-        if (!$payment->deal) {
-            $payment->load('localBuy');
-        }
-
-        return response()->json($payment);
+        return response()->json($payment->load('deal'));
     }
 
     public function update(Request $request, Payment $payment): JsonResponse
     {
         $validated = $request->validate([
-            'deal_id_local_id' => 'sometimes|required|integer',
+            'deal_id_local_id' => 'sometimes|required|exists:deals,id',
             'payment_type' => 'nullable|string|max:50',
             'amount' => 'sometimes|required|numeric|min:0',
             'paid_in' => 'nullable|string|max:50',
             'paid_at' => 'nullable|date',
+            'proof' => 'nullable|'.self::PROOF_RULE,
         ]);
 
+        unset($validated['proof']);
         $payment->update($validated);
+        $this->storeProof($payment, $request);
 
-        return response()->json($payment);
+        return response()->json($payment->fresh());
+    }
+
+    /**
+     * Attach (or replace) a receipt for a payment that was already recorded.
+     */
+    public function uploadProof(Request $request, Payment $payment): JsonResponse
+    {
+        $request->validate(['proof' => 'required|'.self::PROOF_RULE]);
+
+        $this->storeProof($payment, $request);
+
+        return response()->json($payment->fresh());
+    }
+
+    public function removeProof(Payment $payment): JsonResponse
+    {
+        $this->deleteProofFile($payment);
+
+        $payment->update([
+            'proof_path' => null,
+            'proof_name' => null,
+            'proof_mime' => null,
+            'proof_uploaded_at' => null,
+        ]);
+
+        return response()->json($payment->fresh());
     }
 
     public function destroy(Payment $payment): JsonResponse
     {
+        $this->deleteProofFile($payment);
         $payment->delete();
 
         return response()->json(null, 204);
+    }
+
+    private function storeProof(Payment $payment, Request $request): void
+    {
+        if (! $request->hasFile('proof')) {
+            return;
+        }
+
+        $file = $request->file('proof');
+        $path = $file->store('payment-proofs/'.$payment->deal_id_local_id, 'public');
+
+        $this->deleteProofFile($payment);
+
+        $payment->update([
+            'proof_path' => $path,
+            'proof_name' => $file->getClientOriginalName(),
+            'proof_mime' => $file->getMimeType(),
+            'proof_uploaded_at' => now(),
+        ]);
+    }
+
+    private function deleteProofFile(Payment $payment): void
+    {
+        if (! $payment->proof_path) {
+            return;
+        }
+
+        $disk = Storage::disk('public');
+        if ($disk->exists($payment->proof_path)) {
+            $disk->delete($payment->proof_path);
+        }
     }
 }

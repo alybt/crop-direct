@@ -6,6 +6,7 @@ use App\Models\Crop;
 use App\Models\Cycle;
 use App\Models\CycleCalculator;
 use App\Models\Expense;
+use App\Models\ExpenseItem;
 use App\Models\User;
 use App\Models\Worker;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -62,6 +63,13 @@ class WorkerManagementTest extends TestCase
             'category' => 'Labor',
             'amount' => 1250.50,
         ]);
+        $item = ExpenseItem::create([
+            'expense_id' => $expense->id,
+            'worker_id' => $id,
+            'qty' => 1,
+            'unit_price' => 1250.50,
+            'total_amount' => 1250.50,
+        ]);
 
         Sanctum::actingAs($this->createUser('manager'));
         $this->getJson('/api/workers?search=Danilo&per_page=10')
@@ -101,6 +109,12 @@ class WorkerManagementTest extends TestCase
             ->assertJsonPath('calculator.expected_yield_kg', '50.00')
             ->assertJsonPath('total_puhunan', '2000.00');
         $this->assertEquals(1250.50, $cycle->expenses()->sum('amount'));
+        $this->assertDatabaseHas('expense_items', [
+            'id' => $item->id,
+            'expense_id' => $expense->id,
+            'worker_id' => null,
+            'total_amount' => 1250.50,
+        ]);
     }
 
     public function test_migration_keeps_legacy_names_and_backfills_every_name_component(): void

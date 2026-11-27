@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -31,6 +32,10 @@ class Cycle extends Model
         'total_puhunan',
         'status',
         'target_profit',
+        'length_days',
+        'starting_date',
+        'end_date',
+        'stage',
         'date_from',
         'date_to',
     ];
@@ -41,6 +46,9 @@ class Cycle extends Model
             'tree_count' => 'integer',
             'total_puhunan' => 'decimal:2',
             'target_profit' => 'decimal:2',
+            'length_days' => 'integer',
+            'starting_date' => 'date',
+            'end_date' => 'date',
             'date_from' => 'date',
             'date_to' => 'date',
             'deleted_at' => 'datetime',
@@ -58,6 +66,17 @@ class Cycle extends Model
     public function crop(): BelongsTo
     {
         return $this->belongsTo(Crop::class, 'crop_id');
+    }
+
+    /**
+     * Crops carried by this cycle, each with its own tree/plant quantity on
+     * the pivot. The legacy `crop()` relation stays for older clients.
+     */
+    public function crops(): BelongsToMany
+    {
+        return $this->belongsToMany(Crop::class, 'cycle_crop', 'cycle_id', 'crop_id')
+            ->withPivot('quantity')
+            ->withTimestamps();
     }
 
     public function farmer(): BelongsTo
@@ -83,5 +102,15 @@ class Cycle extends Model
     public function stocks(): HasMany
     {
         return $this->hasMany(Stock::class, 'cycle_id');
+    }
+
+    public function metrics(): HasMany
+    {
+        return $this->hasMany(CycleMetric::class, 'cycle_id');
+    }
+
+    public function profitShares(): HasMany
+    {
+        return $this->hasMany(CycleProfitShare::class, 'cycle_id');
     }
 }

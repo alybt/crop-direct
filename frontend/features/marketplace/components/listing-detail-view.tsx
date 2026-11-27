@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { useToast } from "@/shared/providers/toast-provider";
 import { useAsync } from "@/shared/hooks/use-async";
@@ -14,6 +15,13 @@ import {
 } from "@/shared/api/resources";
 import { getErrorMessage } from "@/shared/api/client";
 import type { Cycle, Listing, Offer } from "@/shared/types";
+import {
+  buyerCanSubmitOffer,
+  isActiveOffer,
+  latestBuyerOffer,
+  offerClosedMessage,
+} from "@/shared/lib/offers";
+import { canCancelListing } from "@/shared/lib/listings";
 import { OFFER_STATUS_LABELS, OFFER_STATUS_TONES, VERIFICATION_LABELS, VERIFICATION_TONES } from "@/shared/constants";
 import {
   allocatedPuhunan,
@@ -36,6 +44,7 @@ import {
   peso,
   titleCase,
 } from "@/shared/lib/format";
+import { cycleCropSummary } from "@/shared/lib/cycles";
 import { PageHeader } from "@/shared/ui/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
 import { Badge } from "@/shared/ui/badge";
@@ -60,7 +69,9 @@ import {
   ShieldCheck,
   Truck,
   UserCircle,
+  X,
 } from "@/shared/ui/icons";
+import { CancelListingModal } from "@/shared/ui/cancel-listing-modal";
 
 interface ListingDetailData {
   listing: Listing;
@@ -69,8 +80,10 @@ interface ListingDetailData {
 }
 
 export function ListingDetailView({ listingId }: { listingId: number }) {
+  const router = useRouter();
   const { user } = useAuth();
   const { toast } = useToast();
+  const [cancelOpen, setCancelOpen] = useState(false);
 
   const { data, loading, error, refetch } = useAsync<ListingDetailData>(async () => {
     const listing = await getListing(listingId);
@@ -115,10 +128,10 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
   const lotValue = available * askingPrice;
   const manager = listing.stock?.cycle?.farmer;
   const breakEven = cycle ? breakEvenPrice(cyclePuhunan(cycle), cycleYield(cycle)) : 0;
-  const myOffers = offers.filter((offer) => offer.buyer_id === user?.id).sort((a, b) => b.id - a.id);
-  const myOffer = myOffers.find((offer) => offer.status === "accepted")
-    ?? myOffers.find((offer) => offer.status === "pending")
-    ?? myOffers[0];
+  const myOffers = offers.filter((offer) => offer.buyer_id === user?.id);
+  const activeOffer = myOffers.find(isActiveOffer);
+  const myOffer = activeOffer ?? latestBuyerOffer(offers, user?.id);
+  const canSubmitNewOffer = buyerCanSubmitOffer(offers, user?.id);
   const visibleOffers = isOwner || isAdmin ? offers : myOffer ? [myOffer] : [];
   const verification = manager?.verification ?? "unverified";
 
@@ -141,9 +154,20 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
         }`}
         actions={
           isOwner ? (
-            <LinkButton href="/offers" variant="outline" size="sm">
-              <Handshake size={14} /> Manage offers
-            </LinkButton>
+            <>
+              <LinkButton href="/offers" variant="outline" size="sm">
+                <Handshake size={14} /> Manage offers
+              </LinkButton>
+              {canCancelListing(listing) && listing.stock ? (
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onClick={() => setCancelOpen(true)}
+                >
+                  <X size={14} /> Cancel listing
+                </Button>
+              ) : null}
+            </>
           ) : isBuyer ? (
             <LinkButton href="/offers" variant="outline" size="sm">
               My offers
@@ -237,6 +261,7 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
               available={available}
               askingPrice={askingPrice}
               myOffer={myOffer}
+              canSubmitNewOffer={canSubmitNewOffer}
               verification={user?.verification ?? "unverified"}
               onSaved={(message) => {
                 toast({ title: message, variant: "success" });
@@ -278,7 +303,7 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
                 <Badge tone={VERIFICATION_TONES[verification] ?? "stone"} dot>
                   {VERIFICATION_LABELS[verification] ?? "Not submitted"}
                 </Badge>
-                {cycle ? <Badge tone="stone">{cycle.tree_count ?? "—"} trees</Badge> : null}
+                {cycle ? <Badge tone="stone">{cycleCropSummary(cycle)}</Badge> : null}
               </div>
               <div className="mt-4 space-y-2 border-t border-stone-100 pt-3 text-xs">
                 <div className="flex justify-between gap-2">
@@ -380,6 +405,23 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
           </Card>
         </div>
       </div>
+
+      {isOwner ? (
+        <CancelListingModal
+          listing={cancelOpen ? listing : null}
+          stock={cancelOpen ? (listing.stock ?? null) : null}
+          onClose={() => setCancelOpen(false)}
+          onCancelled={(restored) => {
+            setCancelOpen(false);
+            toast({
+              title: "Listing cancelled",
+              description: `${kg(restored)} returned to harvest stock.`,
+              variant: "success",
+            });
+            router.push("/harvest");
+          }}
+        />
+      ) : null}
     </div>
   );
 }
@@ -389,6 +431,7 @@ function BuyerOfferCard({
   available,
   askingPrice,
   myOffer,
+  canSubmitNewOffer,
   verification,
   onSaved,
 }: {
@@ -396,10 +439,16 @@ function BuyerOfferCard({
   available: number;
   askingPrice: number;
   myOffer: Offer | undefined;
+  canSubmitNewOffer: boolean;
   verification: string;
   onSaved: (message: string) => void;
 }) {
   const pending = myOffer?.status === "pending";
+  const verified = verification === "verified";
+  const biddingOpen = (listing.status ?? "available") === "available" && !listing.bidding_closed;
+  const canEdit = biddingOpen && pending;
+  const canCreateNew = biddingOpen && canSubmitNewOffer && !pending;
+  const showForm = verified && (canEdit || canCreateNew);
   const [price, setPrice] = useState(
     String(num(myOffer?.offered_price_per_kg ?? listing.asking_price_per_kg)),
   );
@@ -417,13 +466,10 @@ function BuyerOfferCard({
 
   const priceValue = Number(price) || 0;
   const total = priceValue * available;
-  const verified = verification === "verified";
-  const biddingOpen = (listing.status ?? "available") === "available" && !listing.bidding_closed;
-  const canEdit = biddingOpen && (!myOffer || pending);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!verified || !canEdit) return;
+    if (!showForm) return;
     setSaving(true);
     setError(null);
     try {
@@ -453,7 +499,13 @@ function BuyerOfferCard({
     <Card>
       <CardHeader>
         <div>
-          <CardTitle>{myOffer ? "Your private offer" : biddingOpen ? "Submit a private offer" : "Bidding closed"}</CardTitle>
+          <CardTitle>
+            {pending
+              ? "Your private offer"
+              : canCreateNew
+                ? "Submit a new private offer"
+                : "Previous private offer"}
+          </CardTitle>
           <p className="mt-1 text-sm text-stone-500">
             {kg(available)} lot · asking {peso(askingPrice)}/kg
           </p>
@@ -482,23 +534,25 @@ function BuyerOfferCard({
         ) : null}
 
         {myOffer && !pending ? (
-          <Alert tone="info" title="This offer is no longer editable">
-            {myOffer.status === "accepted"
-              ? "The seller awarded your offer. Check your deals page for the next steps."
-              : myOffer.status === "lost"
-                ? "The seller selected another offer for this listing."
-                : `Your offer status is ${OFFER_STATUS_LABELS[myOffer.status ?? ""] ?? titleCase(myOffer.status)}.`}
-            {myOffer.status === "accepted" ? (
-              <div className="mt-2">
+          canCreateNew ? (
+            <Alert tone="info" title="You can bid again">
+              {offerClosedMessage(myOffer)}
+            </Alert>
+          ) : (
+            <Alert tone="info" title={OFFER_STATUS_LABELS[myOffer.status ?? ""] ?? "Offer closed"}>
+              {myOffer.status === "accepted"
+                ? "The seller awarded your offer. Open Deals for the next steps."
+                : myOffer.status === "lost" ? "The seller selected another offer." : "This offer is closed."}
+              {myOffer.status === "accepted" ? <div className="mt-2">
                 <LinkButton href="/deals" size="sm">
                   Open deals
                 </LinkButton>
-              </div>
-            ) : null}
-          </Alert>
+              </div> : null}
+            </Alert>
+          )
         ) : null}
 
-        {canEdit && verified ? (
+        {showForm ? (
           <form onSubmit={handleSubmit} className="mt-4 space-y-4">
             {error ? <Alert tone="error">{error}</Alert> : null}
             <div className="grid gap-4 sm:grid-cols-2">
@@ -543,7 +597,12 @@ function BuyerOfferCard({
             </div>
 
             <Button type="submit" loading={saving} className="w-full">
-              <Send size={15} /> {pending ? "Update private offer" : "Submit private offer"}
+              <Send size={15} />{" "}
+              {pending
+                ? "Update private offer"
+                : myOffer
+                  ? "Submit new private offer"
+                  : "Submit private offer"}
             </Button>
             <p className="flex items-center justify-center gap-1.5 text-[11px] text-stone-400">
               <Lock size={12} /> Only the seller and admins can see this offer.

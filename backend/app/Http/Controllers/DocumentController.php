@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\Document;
+use App\Services\VerificationService;
+use App\Support\Roles;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -11,8 +13,11 @@ class DocumentController extends Controller
     public function index(Request $request): JsonResponse
     {
         $query = Document::with('user');
-        if ($request->user()->activeRole() !== 'admin') {
-            $query->where('user_id', $request->user()->id);
+        $actor = $request->user();
+        if (Roles::isAssistant($actor->role)) {
+            $query->whereHas('user', fn ($user) => $user->whereNotIn('role', Roles::PROTECTED));
+        } elseif (!Roles::isAdmin($actor->role)) {
+            $query->where('user_id', $actor->id);
         }
 
         if ($request->filled('user_id')) {
@@ -30,20 +35,26 @@ class DocumentController extends Controller
         return response()->json($query->get());
     }
 
-    public function store(Request $request): JsonResponse
+    public function store(Request $request, VerificationService $verification): JsonResponse
     {
         $validated = $request->validate([
             'user_id' => 'required|exists:users,id',
             'document_type' => 'required|string|max:100',
             'status' => 'nullable|string|max:50',
             'verified_at' => 'nullable|date',
+            'challenge_token' => 'nullable|string',
         ]);
 
-        if ($request->user()->activeRole() !== 'admin') {
-            abort_unless((int) $validated['user_id'] === $request->user()->id, 403);
+        $actor = $request->user('sanctum');
+        if (!Roles::isAdmin($actor?->role)) {
+            $challenge = isset($validated['challenge_token']) ? $verification->getChallenge($validated['challenge_token']) : null;
+            $signup = ($challenge['purpose'] ?? null) === 'register'
+                && (int) ($challenge['user_id'] ?? 0) === (int) $validated['user_id'];
+            abort_unless(($actor && $actor->id === (int) $validated['user_id']) || $signup, 403);
             $validated['status'] = 'pending';
             $validated['verified_at'] = null;
         }
+        unset($validated['challenge_token']);
         $document = Document::create($validated);
 
         return response()->json($document->load('user'), 201);
@@ -51,13 +62,27 @@ class DocumentController extends Controller
 
     public function show(Request $request, Document $document): JsonResponse
     {
-        abort_unless($request->user()->activeRole() === 'admin' || $document->user_id === $request->user()->id, 404);
+        $actor = $request->user();
+        abort_unless(Roles::isAdmin($actor->role) || $document->user_id === $actor->id
+            || (Roles::isAssistant($actor->role) && !Roles::isProtected($document->user?->role)), 404);
         return response()->json($document->load('user'));
     }
 
     public function update(Request $request, Document $document): JsonResponse
     {
-        abort_unless($request->user()->activeRole() === 'admin', 403);
+        /** @var \App\Models\User $actor */
+        $actor = $request->user();
+        abort_unless(Roles::isAdmin($actor->role) || Roles::isAssistant($actor->role), 403, 'Only staff can review documents.');
+
+        if (Roles::isAssistant($actor->role)) {
+            abort_if(Roles::isProtected($document->user?->role), 403, 'Assistants cannot review staff documents.');
+            abort_if(
+                array_diff(array_keys($request->all()), ['status', 'verified_at']),
+                403,
+                'Assistants can only change review status.',
+            );
+        }
+
         $validated = $request->validate([
             'user_id' => 'sometimes|required|exists:users,id',
             'document_type' => 'sometimes|required|string|max:100',
@@ -72,7 +97,8 @@ class DocumentController extends Controller
 
     public function destroy(Request $request, Document $document): JsonResponse
     {
-        abort_unless($request->user()->activeRole() === 'admin' || $document->user_id === $request->user()->id, 404);
+        abort_unless(Roles::isAdmin($request->user()?->role), 403, 'Only administrators can delete documents.');
+
         $document->delete();
 
         return response()->json(null, 204);

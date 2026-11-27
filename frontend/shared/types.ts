@@ -1,14 +1,33 @@
-export type Role = "admin" | "manager" | "buyer";
+export type Role = "admin" | "assistant" | "manager" | "buyer" | "business_owner";
+
+export type VerificationChannel = "email" | "phone";
+
+export type VerificationFlow = "login_2fa" | "register" | "otp_login" | "social_login";
 export type SellerStatus = "not_applied" | "pending" | "approved" | "rejected" | "revoked";
 
 export type Numeric = number | string | null | undefined;
 
-export interface User {
+/** One company / farm group per account; sellers and owners must complete it. */
+export interface BusinessProfileFields {
+  company_name?: string | null;
+  business_type?: string | null;
+  tin_dti_number?: string | null;
+  street?: string | null;
+  barangay?: string | null;
+  city_municipality?: string | null;
+  province?: string | null;
+  region?: string | null;
+  postal_code?: string | null;
+}
+
+export interface User extends BusinessProfileFields {
   id: number;
   first_name: string;
   middle_name?: string | null;
   last_name: string;
+  birthdate?: string | null;
   email: string;
+  phone?: string | null;
   role: Role;
   primary_role?: Role;
   active_role?: Role;
@@ -16,8 +35,25 @@ export interface User {
   seller_status?: SellerStatus;
   seller_rejection_reason?: string | null;
   verification?: string | null;
+  email_verified_at?: string | null;
+  phone_verified_at?: string | null;
   full_name?: string;
   documents?: DocumentRecord[];
+  ownedBranches?: Branch[];
+  managedBranches?: Branch[];
+}
+
+/** One branch belongs to a business owner and has at most one manager. */
+export interface Branch {
+  id: number;
+  owner_id: number;
+  manager_id?: number | null;
+  name: string;
+  address?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  owner?: User;
+  manager?: User | null;
 }
 
 export interface SellerApplication {
@@ -38,9 +74,41 @@ export interface DocumentRecord {
   user?: User;
 }
 
+export type HarvestModel = "periodic_harvest" | "continuous_harvest" | "one_time";
+
+export type CropType =
+  | "fruit"
+  | "vegetable"
+  | "root_crop"
+  | "grain"
+  | "legume"
+  | "herb_spice"
+  | "plantation"
+  | "other";
+
+export interface CropCategory {
+  id: number;
+  name: string;
+  slug: string;
+  description?: string | null;
+  crops?: Crop[];
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+/** Generic catalogue entry: any harvestable produce that can be listed for bidding. */
 export interface Crop {
   id: number;
   crop_name: string;
+  crop_category_id?: number | null;
+  /** Convenience field returned by the API from the category relation. */
+  category_name?: string | null;
+  category?: CropCategory | null;
+  scientific_name?: string | null;
+  crop_type?: CropType | string | null;
+  harvest_model?: HarvestModel | string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
   cycles?: Cycle[];
 }
 
@@ -55,6 +123,17 @@ export interface CycleCalculator {
   cycle?: Cycle;
 }
 
+/** A crop attached to a cycle through the cycle_crop pivot. */
+export interface CycleCropEntry extends Crop {
+  pivot?: {
+    cycle_id: number;
+    crop_id: number;
+    quantity?: Numeric | null;
+    created_at?: string | null;
+    updated_at?: string | null;
+  };
+}
+
 export interface Cycle {
   id: number;
   crop_id: number;
@@ -63,15 +142,23 @@ export interface Cycle {
   total_puhunan?: Numeric;
   status?: string | null;
   target_profit?: Numeric;
+  length_days?: number | null;
+  starting_date?: string | null;
+  end_date?: string | null;
+  stage?: string | null;
   date_from?: string | null;
   date_to?: string | null;
   duration_days?: number | null;
   crop?: Crop;
+  /** Crops attached through the cycle_crop pivot, each with its own quantity. */
+  crops?: CycleCropEntry[];
   farmer?: User;
   calculator?: CycleCalculator | null;
   expenses?: Expense[];
   results?: ResultRecord[];
   stocks?: Stock[];
+  metrics?: CycleMetric[];
+  profit_shares?: CycleProfitShare[];
 }
 
 export interface Worker {
@@ -87,6 +174,10 @@ export interface Worker {
 export interface Expense {
   id: number;
   cycle_id: number;
+  supplier_name?: string | null;
+  date?: string | null;
+  notes?: string | null;
+  stage?: string | null;
   category?: string | null;
   worker_id?: number | null;
   amount: Numeric;
@@ -94,6 +185,47 @@ export interface Expense {
   input_date?: string | null;
   cycle?: Cycle;
   worker?: Worker | null;
+  items?: ExpenseItem[];
+}
+
+export interface ExpenseItem {
+  id: number;
+  expense_id: number;
+  worker_id?: number | null;
+  expense_date?: string | null;
+  category?: string | null;
+  description?: string | null;
+  qty: Numeric;
+  unit_price: Numeric;
+  total_amount: Numeric;
+  worker?: Worker | null;
+  expense?: Expense;
+}
+
+export interface CycleMetric {
+  id: number;
+  cycle_id: number;
+  cost_per_tree?: Numeric;
+  yield_per_tree_kg?: Numeric;
+  cost_per_kg?: Numeric;
+  break_even_price_per_kg?: Numeric;
+  average_selling_price_per_kg?: Numeric;
+  net_income?: Numeric;
+  net_income_per_tree?: Numeric;
+  profit_margin_percentage?: Numeric;
+  created_at?: string | null;
+  cycle?: Cycle;
+}
+
+export interface CycleProfitShare {
+  id: number;
+  cycle_id: number;
+  stakeholder_role: string;
+  share_count?: number | null;
+  percentage: Numeric;
+  description?: string | null;
+  created_at?: string | null;
+  cycle?: Cycle;
 }
 
 export interface ResultRecord {
@@ -115,7 +247,7 @@ export interface LocalBuy {
 
 export interface Stock {
   id: number;
-  cycle_id: number;
+  cycle_id?: number | null;
   quantity_harvested_kg?: Numeric;
   quantity_remaining_kg?: Numeric;
   quality_grade?: string | null;
@@ -165,7 +297,47 @@ export interface DealInspection {
   inspection_status?: string | null;
   accepted?: boolean | null;
   status?: string | null;
+  reason?: string | null;
   deal?: Deal;
+}
+
+/** One vehicle/trip carrying part of a deal's ordered quantity. */
+export interface DealDelivery {
+  id: number;
+  deal_id: number;
+  trip_number: number;
+  quantity_kg: Numeric;
+  vehicle?: string | null;
+  driver?: string | null;
+  departure_date?: string | null;
+  arrival_date?: string | null;
+  status?: string | null;
+  inspection_status?: string | null;
+  accepted?: boolean | null;
+  reason?: string | null;
+  notes?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  deal?: Deal;
+}
+
+/** A scheduled slice of a deal's unpaid balance ("utang"). */
+export interface DealInstallment {
+  id: number;
+  deal_id: number;
+  installment_number: number;
+  label?: string | null;
+  amount: Numeric;
+  paid_amount?: Numeric;
+  due_date?: string | null;
+  status?: string | null;
+  paid_at?: string | null;
+  payment_id?: number | null;
+  notes?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  deal?: Deal;
+  payment?: Payment | null;
 }
 
 export interface Payment {
@@ -175,6 +347,41 @@ export interface Payment {
   amount?: Numeric;
   paid_in?: string | null;
   paid_at?: string | null;
+  /** Null for legacy recorded payments; PayRex uses pending/succeeded/expired/failed. */
+  payment_status?: string | null;
+  currency?: string | null;
+  payrex_checkout_id?: string | null;
+  payrex_payment_intent_id?: string | null;
+  payrex_payment_id?: string | null;
+  payrex_status?: string | null;
+  failure_reason?: string | null;
+  /** Receipt/photo uploaded for an offline payment. */
+  proof_path?: string | null;
+  proof_name?: string | null;
+  proof_mime?: string | null;
+  proof_uploaded_at?: string | null;
+  /** Public URL generated by the API from `proof_path`. */
+  proof_url?: string | null;
+}
+
+export interface Refund {
+  id: number;
+  deal_id: number;
+  amount?: Numeric;
+  status?: string | null;
+  reason?: string | null;
+  requested_at?: string | null;
+  refunded_at?: string | null;
+  refund_note?: string | null;
+  payrex_refund_id?: string | null;
+  payrex_status?: string | null;
+  deal?: Deal;
+}
+
+export interface PayrexCheckoutResponse {
+  url: string;
+  checkout_id: string;
+  payment_id: number;
 }
 
 export interface Deal {
@@ -183,11 +390,30 @@ export interface Deal {
   agreed_price_per_kg?: Numeric;
   agree_price_per_kg?: Numeric;
   delivery_date?: string | null;
+  /** Seller-set deadline for the remaining balance. */
+  due_date?: string | null;
+  /** Computed by the API when a balance is still open past a deadline. */
+  is_overdue?: boolean;
+  /** Agreed terms for the outstanding balance (e.g. 30% down, 70% on delivery). */
+  payment_terms?: string | null;
+  /** Collect the balance when delivery is accepted; deadlines start at that point. */
+  collect_on_delivery?: boolean | null;
   status?: string | null;
+  cancellation_reason?: string | null;
+  /** Set when the buyer refused the whole lot at inspection. */
+  return_reason?: string | null;
   offer?: Offer;
   adjustments?: Adjustment[];
+  /** Laravel serializes the Eloquent relation as `dealInspections`. */
+  dealInspections?: DealInspection[];
+  /** Kept for older API responses that used snake_case. */
   deal_inspections?: DealInspection[];
+  /** Split/partial delivery trips for this deal. */
+  deliveries?: DealDelivery[];
+  /** Scheduled balance/installments for this deal. */
+  installments?: DealInstallment[];
   payments?: Payment[];
+  refund?: Refund | null;
 }
 
 export interface ChatMessage {

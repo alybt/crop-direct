@@ -1,18 +1,30 @@
 import { api } from "@/shared/api/client";
 import type {
   Adjustment,
+  Branch,
+  BusinessProfileFields,
   ChatMessage,
   Crop,
+  CropCategory,
+  CropType,
   Cycle,
   CycleCalculator,
+  CycleMetric,
+  CycleProfitShare,
   Deal,
+  DealDelivery,
+  DealInstallment,
   DealInspection,
   DocumentRecord,
   Expense,
+  ExpenseItem,
+  HarvestModel,
   Listing,
   LocalBuy,
   Offer,
+  PayrexCheckoutResponse,
   Payment,
+  Refund,
   ResultRecord,
   Role,
   Stock,
@@ -34,6 +46,14 @@ async function getOne<T>(path: string): Promise<T> {
 
 async function postOne<T>(path: string, payload: unknown): Promise<T> {
   const { data } = await api.post<T>(path, payload);
+  return data;
+}
+
+/** Clear the JSON default so the browser sets the multipart boundary. */
+async function postForm<T>(path: string, form: FormData): Promise<T> {
+  const { data } = await api.post<T>(path, form, {
+    headers: { "Content-Type": undefined },
+  });
   return data;
 }
 
@@ -62,10 +82,11 @@ export function updateUser(id: number, payload: Partial<User> & { password?: str
   return patchOne<User>(`/api/users/${id}`, payload);
 }
 
-export function createUser(payload: {
+export function createUser(payload: BusinessProfileFields & {
   first_name: string;
   middle_name?: string | null;
   last_name: string;
+  birthdate?: string | null;
   email: string;
   password: string;
   role: Role;
@@ -84,6 +105,7 @@ export function listDocuments(params?: Params): Promise<DocumentRecord[]> {
 
 export function createDocument(payload: {
   user_id: number;
+  challenge_token?: string;
   document_type: string;
   status?: string;
   verified_at?: string | null;
@@ -103,15 +125,67 @@ export function deleteDocument(id: number): Promise<void> {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Branches                                                                   */
+/* -------------------------------------------------------------------------- */
+
+export function listBranches(params?: Params): Promise<Branch[]> {
+  return getList<Branch>("/api/branches", params);
+}
+
+export function getBranch(id: number): Promise<Branch> {
+  return getOne<Branch>(`/api/branches/${id}`);
+}
+
+export function createBranch(payload: {
+  name: string;
+  address?: string | null;
+  manager_id?: number | null;
+  owner_id?: number;
+}): Promise<Branch> {
+  return postOne<Branch>("/api/branches", payload);
+}
+
+export function updateBranch(
+  id: number,
+  payload: Partial<Branch>,
+): Promise<Branch> {
+  return patchOne<Branch>(`/api/branches/${id}`, payload);
+}
+
+export function deleteBranch(id: number): Promise<void> {
+  return remove(`/api/branches/${id}`);
+}
+
+/* -------------------------------------------------------------------------- */
 /* Crops, cycles and calculators                                              */
 /* -------------------------------------------------------------------------- */
+
+export interface CropInput {
+  crop_name: string;
+  crop_category_id?: number | null;
+  scientific_name?: string | null;
+  crop_type?: CropType;
+  harvest_model?: HarvestModel;
+}
 
 export function listCrops(params?: Params): Promise<Crop[]> {
   return getList<Crop>("/api/crops", params);
 }
 
-export function createCrop(crop_name: string): Promise<Crop> {
-  return postOne<Crop>("/api/crops", { crop_name });
+export function createCrop(payload: CropInput): Promise<Crop> {
+  return postOne<Crop>("/api/crops", payload);
+}
+
+export function listCropCategories(params?: Params): Promise<CropCategory[]> {
+  return getList<CropCategory>("/api/crop-categories", params);
+}
+
+export function createCropCategory(payload: {
+  name: string;
+  slug?: string;
+  description?: string | null;
+}): Promise<CropCategory> {
+  return postOne<CropCategory>("/api/crop-categories", payload);
 }
 
 export function listCycles(params?: Params): Promise<Cycle[]> {
@@ -125,10 +199,16 @@ export function getCycle(id: number): Promise<Cycle> {
 export function createCycle(payload: {
   crop_id: number;
   farmer_id: number;
+  /** Legacy single-crop count; use `crops` for per-crop quantities. */
   tree_count?: number | null;
+  crops?: Array<{ crop_id: number; quantity?: number | null }>;
   total_puhunan?: number | null;
   status?: string;
   target_profit?: number | null;
+  length_days?: number | null;
+  starting_date?: string | null;
+  end_date?: string | null;
+  stage?: string;
   date_from?: string | null;
   date_to?: string | null;
 }): Promise<Cycle> {
@@ -186,13 +266,28 @@ export function listExpenses(params?: Params): Promise<Expense[]> {
   return getList<Expense>("/api/expenses", params);
 }
 
+export interface ExpenseItemPayload {
+  worker_id?: number | null;
+  expense_date?: string | null;
+  category?: string;
+  description?: string | null;
+  qty: number;
+  unit_price: number;
+  total_amount?: number;
+}
+
 export function createExpense(payload: {
   cycle_id: number;
+  supplier_name?: string | null;
+  date?: string | null;
+  notes?: string | null;
+  stage?: string | null;
   category?: string;
   worker_id?: number | null;
-  amount: number;
+  amount?: number;
   expense_date?: string | null;
   input_date?: string | null;
+  items?: ExpenseItemPayload[];
 }): Promise<Expense> {
   return postOne<Expense>("/api/expenses", payload);
 }
@@ -203,6 +298,75 @@ export function updateExpense(id: number, payload: Partial<Expense>): Promise<Ex
 
 export function deleteExpense(id: number): Promise<void> {
   return remove(`/api/expenses/${id}`);
+}
+
+export function listExpenseItems(params?: Params): Promise<ExpenseItem[]> {
+  return getList<ExpenseItem>("/api/expense-items", params);
+}
+
+export function createExpenseItem(payload: {
+  expense_id: number;
+  worker_id?: number | null;
+  expense_date?: string | null;
+  category?: string;
+  description?: string;
+  qty?: number;
+  unit_price?: number;
+  total_amount?: number;
+}): Promise<ExpenseItem> {
+  return postOne<ExpenseItem>("/api/expense-items", payload);
+}
+
+export function updateExpenseItem(
+  id: number,
+  payload: Partial<ExpenseItem>,
+): Promise<ExpenseItem> {
+  return patchOne<ExpenseItem>(`/api/expense-items/${id}`, payload);
+}
+
+export function deleteExpenseItem(id: number): Promise<void> {
+  return remove(`/api/expense-items/${id}`);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Cycle metrics and profit sharing                                           */
+/* -------------------------------------------------------------------------- */
+
+export function listCycleMetrics(params?: Params): Promise<CycleMetric[]> {
+  return getList<CycleMetric>("/api/cycle-metrics", params);
+}
+
+export function recalculateCycleMetrics(cycleId: number): Promise<CycleMetric> {
+  return postOne<CycleMetric>(`/api/cycle-metrics/recalculate/${cycleId}`, {});
+}
+
+export function listProfitShares(params?: Params): Promise<CycleProfitShare[]> {
+  return getList<CycleProfitShare>("/api/cycle-profit-shares", params);
+}
+
+export function initializeProfitShares(cycleId: number): Promise<CycleProfitShare[]> {
+  return postOne<CycleProfitShare[]>(`/api/cycle-profit-shares/initialize/${cycleId}`, {});
+}
+
+export function createProfitShare(payload: {
+  cycle_id: number;
+  stakeholder_role: string;
+  share_count?: number | null;
+  percentage: number;
+  description?: string;
+}): Promise<CycleProfitShare> {
+  return postOne<CycleProfitShare>("/api/cycle-profit-shares", payload);
+}
+
+export function updateProfitShare(
+  id: number,
+  payload: Partial<CycleProfitShare>,
+): Promise<CycleProfitShare> {
+  return patchOne<CycleProfitShare>(`/api/cycle-profit-shares/${id}`, payload);
+}
+
+export function deleteProfitShare(id: number): Promise<void> {
+  return remove(`/api/cycle-profit-shares/${id}`);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -323,8 +487,77 @@ export function updateDeal(id: number, payload: Partial<Deal>): Promise<Deal> {
   return patchOne<Deal>(`/api/deals/${id}`, payload);
 }
 
+export function resolveDeal(
+  id: number,
+  payload: {
+    action: "cancel" | "lower_price" | "return_lot";
+    reason: string;
+    revised_price_per_kg?: number;
+    record_inspection?: boolean;
+    arrival_date?: string | null;
+    inspection_status?: string;
+    accepted?: boolean;
+  },
+): Promise<Deal> {
+  return postOne<Deal>(`/api/deals/${id}/resolve`, payload);
+}
+
 export function deleteDeal(id: number): Promise<void> {
   return remove(`/api/deals/${id}`);
+}
+
+export function listDealDeliveries(params?: Params): Promise<DealDelivery[]> {
+  return getList<DealDelivery>("/api/deal-deliveries", params);
+}
+
+export function createDealDelivery(payload: {
+  deal_id: number;
+  trip_number?: number;
+  quantity_kg: number;
+  vehicle?: string | null;
+  driver?: string | null;
+  departure_date?: string | null;
+  arrival_date?: string | null;
+  status?: "planned" | "in_transit" | "arrived" | "inspected" | "returned";
+  notes?: string | null;
+}): Promise<DealDelivery> {
+  return postOne<DealDelivery>("/api/deal-deliveries", payload);
+}
+
+export function updateDealDelivery(
+  id: number,
+  payload: Partial<DealDelivery>,
+): Promise<DealDelivery> {
+  return patchOne<DealDelivery>(`/api/deal-deliveries/${id}`, payload);
+}
+
+export function deleteDealDelivery(id: number): Promise<void> {
+  return remove(`/api/deal-deliveries/${id}`);
+}
+
+export function listDealInstallments(params?: Params): Promise<DealInstallment[]> {
+  return getList<DealInstallment>("/api/deal-installments", params);
+}
+
+export function createDealInstallment(payload: {
+  deal_id: number;
+  amount: number;
+  label?: string | null;
+  due_date?: string | null;
+  notes?: string | null;
+}): Promise<DealInstallment> {
+  return postOne<DealInstallment>("/api/deal-installments", payload);
+}
+
+export function updateDealInstallment(
+  id: number,
+  payload: Partial<DealInstallment>,
+): Promise<DealInstallment> {
+  return patchOne<DealInstallment>(`/api/deal-installments/${id}`, payload);
+}
+
+export function deleteDealInstallment(id: number): Promise<void> {
+  return remove(`/api/deal-installments/${id}`);
 }
 
 export function listAdjustments(params?: Params): Promise<Adjustment[]> {
@@ -354,6 +587,7 @@ export function createInspection(payload: {
   inspection_status?: string;
   accepted?: boolean;
   status?: string;
+  reason?: string | null;
 }): Promise<DealInspection> {
   return postOne<DealInspection>("/api/deal-inspections", payload);
 }
@@ -375,12 +609,65 @@ export function createPayment(payload: {
   amount: number;
   paid_in?: string;
   paid_at?: string | null;
+  proof?: File | null;
 }): Promise<Payment> {
-  return postOne<Payment>("/api/payments", payload);
+  const { proof, ...fields } = payload;
+
+  if (proof) {
+    const form = new FormData();
+    Object.entries(fields).forEach(([key, value]) => {
+      if (value !== undefined && value !== null) form.append(key, String(value));
+    });
+    form.append("proof", proof, proof.name);
+    return postForm<Payment>("/api/payments", form);
+  }
+
+  return postOne<Payment>("/api/payments", fields);
+}
+
+export function uploadPaymentProof(id: number, proof: File): Promise<Payment> {
+  const form = new FormData();
+  form.append("proof", proof, proof.name);
+  return postForm<Payment>(`/api/payments/${id}/proof`, form);
+}
+
+export async function removePaymentProof(id: number): Promise<Payment> {
+  const { data } = await api.delete<Payment>(`/api/payments/${id}/proof`);
+  return data;
 }
 
 export function deletePayment(id: number): Promise<void> {
   return remove(`/api/payments/${id}`);
+}
+
+export function createPayrexCheckout(
+  id: number,
+  payload: { amount: number; payment_type?: string },
+): Promise<PayrexCheckoutResponse> {
+  return postOne<PayrexCheckoutResponse>(`/api/deals/${id}/payrex-checkout`, payload);
+}
+
+export function confirmPayrexCheckout(paymentId: number): Promise<Deal> {
+  return postOne<Deal>(`/api/payrex/checkout/${paymentId}/confirm`, {});
+}
+
+export function requestRefund(
+  id: number,
+  payload: { amount?: number; reason?: string } = {},
+): Promise<Refund> {
+  return postOne<Refund>(`/api/deals/${id}/request-refund`, payload);
+}
+
+export function recordRefund(
+  id: number,
+  payload: {
+    amount: number;
+    refunded_at?: string | null;
+    refund_note?: string | null;
+    via_payrex?: boolean;
+  },
+): Promise<Refund> {
+  return postOne<Refund>(`/api/deals/${id}/refund`, payload);
 }
 
 /* -------------------------------------------------------------------------- */

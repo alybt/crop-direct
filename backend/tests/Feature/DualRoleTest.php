@@ -29,17 +29,33 @@ class DualRoleTest extends TestCase
         $registration = $this->postJson('/api/register', [
             'first_name' => 'Jamie',
             'last_name' => 'Buyer',
+            'birthdate' => '1990-01-01',
             'email' => 'jamie@example.com',
+            'phone' => '09181234567',
             'password' => 'test-password',
             'role' => 'manager',
             'verification' => 'verified',
+            'company_name' => 'Jamie Farm',
+            'business_type' => 'Farm',
+            'tin_dti_number' => '123456789',
+            'street' => 'Farm Road',
+            'barangay' => 'Central',
+            'city_municipality' => 'Ipil',
+            'province' => 'Zamboanga Sibugay',
+            'region' => 'Region IX',
+            'postal_code' => '7001',
         ])->assertCreated()
             ->assertJsonPath('user.role', 'buyer')
             ->assertJsonPath('user.verification', 'pending')
             ->assertJsonPath('user.assigned_roles', ['buyer'])
             ->assertJsonPath('user.seller_status', 'not_applied');
         $id = $registration->json('user.id');
-        $buyerToken = $registration->json('token');
+        $registration->assertJsonMissingPath('token');
+        $buyerToken = $this->postJson('/api/verification/login', [
+            'challenge_token' => $registration->json('challenge_token'),
+            'email_code' => $registration->json('codes.email'),
+            'sms_code' => $registration->json('codes.phone'),
+        ])->assertOk()->assertJsonPath('user.assigned_roles', ['buyer'])->json('token');
         $admin = User::create([
             'first_name' => 'Admin',
             'last_name' => 'Reviewer',
@@ -60,7 +76,7 @@ class DualRoleTest extends TestCase
 
         $this->useToken($adminToken);
         $this->patchJson('/api/user/active-role', ['role' => 'buyer'])->assertForbidden();
-        $this->getJson('/api/seller-applications')
+        $this->getJson('/api/seller-applications')->assertOk()
             ->assertJsonPath('0.has_document', false)
             ->assertJsonMissingPath('0.document_path');
         $this->getJson("/api/seller-applications/{$id}/document")->assertNotFound();
@@ -163,6 +179,7 @@ class DualRoleTest extends TestCase
 
     private function useToken(string $token): void
     {
+        $this->app['auth']->guard('web')->logout();
         $this->app['auth']->forgetGuards();
         $this->withToken($token);
     }

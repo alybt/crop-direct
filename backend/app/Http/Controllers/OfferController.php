@@ -12,7 +12,7 @@ class OfferController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $query = Offer::visibleTo($request->user())->with(['buyer', 'listing.stock.cycle.crop']);
+        $query = Offer::visibleTo($request->user())->with(['buyer', 'listing.stock.cycle.crop', 'deals:id,offer_id,status']);
 
         if ($request->filled('buyer_id')) {
             $query->where('buyer_id', $request->buyer_id);
@@ -50,6 +50,8 @@ class OfferController extends Controller
             $listing = Listing::lockForUpdate()->findOrFail($validated['listing_id']);
             abort_unless($listing->stock?->cycle, 409, 'Bidding is closed for this listing.');
             abort_if($listing->stock?->cycle?->farmer_id === $buyer->id, 403, 'You cannot bid on your own listing.');
+            abort_if($this->hasActiveOffer($buyer->id, $listing->id), 422,
+                'You already have an active offer on this lot. Update or withdraw it before bidding again.');
             abort_if(($listing->status ?? 'available') !== 'available' || $listing->hasAwardedOffer(), 409, 'Bidding is closed for this listing.');
 
             return $listing->offers()->create([
@@ -60,14 +62,14 @@ class OfferController extends Controller
             ]);
         });
 
-        return response()->json($offer->load(['buyer', 'listing']), 201);
+        return response()->json($offer->load(['buyer', 'listing', 'deals:id,offer_id,status']), 201);
     }
 
     public function show(Request $request, Offer $offer): JsonResponse
     {
         abort_unless(Offer::visibleTo($request->user())->whereKey($offer->id)->exists(), 404);
 
-        return response()->json($offer->load(['buyer', 'listing.stock.cycle.crop', 'deals'])->hideFinancialsFor($request->user()));
+        return response()->json($offer->load(['buyer', 'listing.stock.cycle.crop', 'deals:id,offer_id,status'])->hideFinancialsFor($request->user()));
     }
 
     public function update(Request $request, Offer $offer): JsonResponse
@@ -93,7 +95,7 @@ class OfferController extends Controller
             return $current;
         });
 
-        return response()->json($offer->load(['buyer', 'listing']));
+        return response()->json($offer->load(['buyer', 'listing', 'deals:id,offer_id,status']));
     }
 
     public function destroy(Request $request, Offer $offer): JsonResponse
@@ -110,5 +112,40 @@ class OfferController extends Controller
         });
 
         return response()->json(null, 204);
+    }
+
+    /**
+     * A buyer may bid again after a rejected, withdrawn, expired or cancelled
+     * offer, or after the deal from an accepted offer was cancelled or the lot
+     * was returned. Pending offers and offers with an active deal still block
+     * a duplicate bid.
+     */
+    private function hasActiveOffer(int $buyerId, int $listingId): bool
+    {
+        return Offer::where('buyer_id', $buyerId)
+            ->where('listing_id', $listingId)
+            ->with('deals:id,offer_id,status')
+            ->get()
+            ->contains(function (Offer $offer) {
+                $status = strtolower((string) $offer->status);
+
+                if ($status === 'pending') {
+                    return true;
+                }
+
+                if ($status !== 'accepted') {
+                    return false;
+                }
+
+                $deals = $offer->deals;
+
+                if ($deals->isEmpty()) {
+                    return true;
+                }
+
+                return $deals->contains(
+                    fn ($deal) => ! in_array(strtolower((string) $deal->status), ['cancelled', 'returned'], true)
+                );
+            });
     }
 }

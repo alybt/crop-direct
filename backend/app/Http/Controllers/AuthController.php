@@ -2,37 +2,54 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\IssuesAuthTokens;
 use App\Models\User;
+use App\Services\SmsService;
+use App\Services\SupabaseAuthService;
+use App\Services\VerificationService;
+use App\Support\BusinessProfile;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\PersonalAccessToken;
 
 class AuthController extends Controller
 {
+    use IssuesAuthTokens;
+
+    public function __construct(private VerificationService $verification) {}
+
     public function register(Request $request): JsonResponse
     {
-        $validated = $request->validate([
+        $presence = BusinessProfile::requiredFor($request->input('role')) ? 'required' : 'nullable';
+
+        $validated = $request->validate(array_merge([
             'first_name' => 'required|string|max:100',
             'middle_name' => 'nullable|string|max:100',
             'last_name' => 'required|string|max:100',
+            'birthdate' => 'required|date|before:today',
             'email' => 'required|email|max:255|unique:users,email',
+            'phone' => ['required', 'regex:/^(?:\+?63|0)?9\d{9}$/', 'unique:users,phone'],
             'password' => 'required|string|min:6',
-            'role' => 'required|in:manager,buyer',
+            'role' => 'required|in:manager,buyer,business_owner',
             'verification' => 'nullable|string|max:50',
-        ]);
+        ], BusinessProfile::rules($presence)));
 
-        // Seller access is granted through the verification workflow after signup.
-        $user = User::create([...$validated, 'role' => 'buyer', 'verification' => 'pending']);
-        $token = $user->createToken('auth_token')->plainTextToken;
+        $validated['phone'] = app(SmsService::class)->normalize($validated['phone']);
+        $validated['role'] = $validated['role'] === 'manager' ? 'buyer' : $validated['role'];
+        $validated['verification'] = 'pending';
+        $user = User::create($validated);
 
-        return response()->json([
-            'message' => 'User registered successfully',
-            'user' => $user->accountDetails(),
-            'token' => $token,
-        ], 201);
+        // Codes are sent immediately; the token is issued only after both are verified.
+        $result = $this->verification->createChallenge($user, ['email', 'phone'], 'register');
+
+        return response()->json(array_merge(
+            ['message' => 'Account created. Verify your email and mobile number to continue.', 'user' => $user->accountDetails()],
+            $this->verification->payload($result['token'], $result['challenge'], $user, $result['codes']),
+        ), 201);
     }
 
     public function login(Request $request): JsonResponse
@@ -42,25 +59,98 @@ class AuthController extends Controller
             'password' => 'required|string',
         ]);
 
-        if (!Auth::attempt($credentials)) {
+        // Validate only — no session is established until the codes are verified.
+        if (! Auth::validate($credentials)) {
             throw ValidationException::withMessages([
                 'email' => ['The provided credentials do not match our records.'],
             ]);
         }
 
-        // Establish the Sanctum SPA session (cookies) for the Next.js frontend.
-        if ($request->hasSession()) {
-            $request->session()->regenerate();
+        /** @var User $user */
+        $user = User::where('email', $credentials['email'])->firstOrFail();
+        $result = $this->verification->createChallenge($user, ['email', 'phone'], 'login_2fa');
+
+        return response()->json(array_merge(
+            ['message' => 'Enter the code sent to your email or mobile number to finish signing in.'],
+            $this->verification->payload($result['token'], $result['challenge'], $user, $result['codes']),
+        ));
+    }
+
+    /**
+     * Sign in / sign up with a social provider (Google, etc.) via Supabase Auth.
+     *
+     * The frontend completes the OAuth redirect with Supabase and sends us the
+     * resulting access token. We verify it with Supabase, match or create the
+     * local account by email, and issue our own Sanctum token. Accounts without
+     * a mobile number finish the usual phone + SMS verification step first.
+     */
+    public function socialLogin(Request $request, SupabaseAuthService $supabase): JsonResponse
+    {
+        $data = $request->validate([
+            'access_token' => ['required', 'string'],
+            'role' => ['nullable', 'in:manager,buyer,business_owner'],
+        ]);
+
+        $profile = $supabase->userFromToken($data['access_token']);
+
+        /** @var User|null $user */
+        $user = User::where('email', $profile['email'])->first();
+
+        if (! $user) {
+            $user = User::create(array_merge(
+                $this->namesFromProfile($profile['meta']),
+                [
+                    'email' => $profile['email'],
+                    // Social accounts sign in with their provider or an email
+                    // code; this random password is never shown to anyone.
+                    'password' => Str::random(40),
+                    'role' => ($data['role'] ?? null) === 'business_owner' ? 'business_owner' : 'buyer',
+                    'verification' => 'pending',
+                    'email_verified_at' => now(),
+                ],
+            ));
+        } elseif (! $user->email_verified_at) {
+            // The provider has already proven ownership of this email.
+            $user->email_verified_at = now();
+            $user->save();
         }
 
-        $user = $request->user();
-        $token = $user->createToken('auth_token')->plainTextToken;
+        $provider = ucfirst($profile['provider']);
 
-        return response()->json([
-            'message' => 'Login successful',
-            'user' => $user->accountDetails(),
-            'token' => $token,
-        ]);
+        if ($user->phone) {
+            return $this->authenticatedResponse($request, $user, "Signed in with {$provider}");
+        }
+
+        $result = $this->verification->createChallenge($user, ['phone'], 'social_login');
+
+        return response()->json(array_merge(
+            ['message' => "Signed in with {$provider}. Add your mobile number to finish setting up your account."],
+            $this->verification->payload($result['token'], $result['challenge'], $user, $result['codes']),
+        ));
+    }
+
+    /**
+     * Split the provider's profile name into first/last name columns.
+     *
+     * @param  array<string, mixed>  $meta
+     * @return array{first_name: string, last_name: string}
+     */
+    private function namesFromProfile(array $meta): array
+    {
+        $first = trim((string) ($meta['given_name'] ?? ''));
+        $last = trim((string) ($meta['family_name'] ?? ''));
+
+        if ($first === '' && $last === '') {
+            $full = trim((string) ($meta['full_name'] ?? $meta['name'] ?? ''));
+            $parts = preg_split('/\s+/', $full, 2) ?: [];
+            $first = $parts[0] ?? '';
+            $last = $parts[1] ?? '';
+        }
+
+        return [
+            'first_name' => Str::limit($first !== '' ? $first : 'CropDirect', 100, ''),
+            'last_name' => Str::limit($last !== '' ? $last : 'User', 100, ''),
+        ];
     }
 
     public function logout(Request $request): JsonResponse
@@ -98,7 +188,7 @@ class AuthController extends Controller
         $user = DB::transaction(function () use ($request, $role) {
             $user = User::lockForUpdate()->findOrFail($request->user()->id);
             abort_unless(
-                $user->role !== 'admin' && $user->sellerApproved()
+                in_array($user->role, ['buyer', 'manager'], true) && $user->sellerApproved()
                 && empty(array_diff(['buyer', 'manager'], $user->assignedRoles())),
                 403,
                 'An approved dual-role account is required.',

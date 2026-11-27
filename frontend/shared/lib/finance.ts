@@ -2,6 +2,8 @@ import type {
   Adjustment,
   Cycle,
   Deal,
+  DealDelivery,
+  DealInstallment,
   Listing,
   Numeric,
   Offer,
@@ -138,6 +140,38 @@ export function dealQuantity(deal: Deal): number {
   return num(deal.offer?.listing?.quantity_kg);
 }
 
+export function dealDeliveries(deal: Deal): DealDelivery[] {
+  return deal.deliveries ?? [];
+}
+
+export function dealHasSplitDeliveries(deal: Deal): boolean {
+  return dealDeliveries(deal).length > 0;
+}
+
+export function dealScheduledDeliveryKg(deal: Deal): number {
+  return round(dealDeliveries(deal).reduce((total, trip) => total + num(trip.quantity_kg), 0));
+}
+
+export function dealArrivedDeliveryKg(deal: Deal): number {
+  return round(
+    dealDeliveries(deal)
+      .filter((trip) => ["arrived", "inspected", "returned"].includes((trip.status ?? "").toLowerCase()))
+      .reduce((total, trip) => total + num(trip.quantity_kg), 0),
+  );
+}
+
+export function dealAcceptedDeliveryKg(deal: Deal): number {
+  return round(
+    dealDeliveries(deal)
+      .filter((trip) => trip.accepted === true)
+      .reduce((total, trip) => total + num(trip.quantity_kg), 0),
+  );
+}
+
+export function dealRemainingDeliveryKg(deal: Deal): number {
+  return round(Math.max(0, dealQuantity(deal) - dealScheduledDeliveryKg(deal)));
+}
+
 export function dealAgreedPrice(deal: Deal): number {
   return num(deal.agreed_price_per_kg ?? deal.agree_price_per_kg ?? deal.offer?.offered_price_per_kg);
 }
@@ -166,20 +200,108 @@ export function dealNetProfit(deal: Deal): number {
   return trueNetProfit(dealGrossValue(deal), dealPuhunan(deal), dealTransport(deal));
 }
 
+/** Pending, expired and failed PayRex checkouts must not count as money received. */
+function countedPayments(deal: Deal) {
+  const uncounted = ["pending", "expired", "failed"];
+
+  return (deal.payments ?? []).filter(
+    (payment) =>
+      !payment.payment_status || !uncounted.includes(payment.payment_status.toLowerCase()),
+  );
+}
+
 export function dealDownpayment(deal: Deal): number {
   return round(
-    (deal.payments ?? [])
+    countedPayments(deal)
       .filter((payment) => (payment.payment_type ?? "").toLowerCase().includes("down"))
       .reduce((total, payment) => total + num(payment.amount), 0),
   );
 }
 
 export function dealTotalPaid(deal: Deal): number {
-  return round((deal.payments ?? []).reduce((total, payment) => total + num(payment.amount), 0));
+  return round(countedPayments(deal).reduce((total, payment) => total + num(payment.amount), 0));
 }
 
 export function dealOutstanding(deal: Deal): number {
   return round(Math.max(0, dealGrossValue(deal) - dealTotalPaid(deal)));
+}
+
+export function dealInstallments(deal: Deal): DealInstallment[] {
+  return deal.installments ?? [];
+}
+
+/** Total balance already split into scheduled installments. */
+export function dealScheduledBalance(deal: Deal): number {
+  return round(
+    dealInstallments(deal)
+      .filter((installment) => (installment.status ?? "pending") !== "cancelled")
+      .reduce((total, installment) => total + num(installment.amount), 0),
+  );
+}
+
+export function dealPaidInstallmentAmount(deal: Deal): number {
+  return round(
+    dealInstallments(deal).reduce((total, installment) => total + num(installment.paid_amount), 0),
+  );
+}
+
+/** Balance that has not been given a due date or installment yet. */
+export function dealUnscheduledBalance(deal: Deal): number {
+  return round(Math.max(0, dealOutstanding(deal) - dealScheduledBalance(deal)));
+}
+
+export function dealPendingInstallmentBalance(deal: Deal): number {
+  return round(
+    dealInstallments(deal)
+      .filter((installment) => (installment.status ?? "pending") === "pending")
+      .reduce((total, installment) => total + Math.max(0, num(installment.amount) - num(installment.paid_amount)), 0),
+  );
+}
+
+export function installmentRemaining(installment: DealInstallment): number {
+  return round(Math.max(0, num(installment.amount) - num(installment.paid_amount)));
+}
+
+export function installmentIsOverdue(installment: DealInstallment, now: Date = new Date()): boolean {
+  if ((installment.status ?? "pending") !== "pending" || !installment.due_date) return false;
+  const due = dueDateStart(installment.due_date);
+  if (!due) return false;
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return due < today;
+}
+
+/** Parse a Laravel `Y-m-d` date as a local calendar day, not a UTC instant. */
+function dueDateStart(value: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value.trim());
+  if (!match) return null;
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+export function dealDaysOverdue(deal: Deal, now: Date = new Date()): number {
+  const due = deal.due_date ? dueDateStart(deal.due_date) : null;
+  if (!due) return 0;
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.max(0, Math.round((today.getTime() - due.getTime()) / 86400000));
+}
+
+/** A deal-wide or installment deadline only flags deals that still owe money. */
+export function dealIsOverdue(deal: Deal, now?: Date): boolean {
+  if (dealOutstanding(deal) <= 0) return false;
+  if (["completed", "cancelled", "returned"].includes((deal.status ?? "").toLowerCase())) {
+    return false;
+  }
+
+  const reference = now ?? new Date();
+  const today = new Date(reference.getFullYear(), reference.getMonth(), reference.getDate());
+  const dealDue = deal.due_date ? dueDateStart(deal.due_date) : null;
+  if (dealDue && dealDue < today) return true;
+
+  return dealInstallments(deal).some((installment) => {
+    if ((installment.status ?? "pending") !== "pending") return false;
+    const due = installment.due_date ? dueDateStart(installment.due_date) : null;
+    return due !== null && due < today;
+  });
 }
 
 export function suggestedDownpayment(deal: Deal, rate = 0.2): number {

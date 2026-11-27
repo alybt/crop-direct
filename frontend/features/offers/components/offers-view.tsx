@@ -10,6 +10,7 @@ import { getErrorMessage } from "@/shared/api/client";
 import type { Cycle, Listing, Offer } from "@/shared/types";
 import { OFFER_STATUS_LABELS, OFFER_STATUS_TONES } from "@/shared/constants";
 import { rankOffers } from "@/shared/lib/finance";
+import { offerWasReopened } from "@/shared/lib/offers";
 import {
   addDaysInput,
   dateLabel,
@@ -339,7 +340,7 @@ export function OffersView() {
                           size="sm"
                           className="flex-1"
                         >
-                          View lot
+                          {offerWasReopened(offer) ? "Submit new offer" : "View lot"}
                         </LinkButton>
                         {offer.status === "pending" ? (
                           <Button

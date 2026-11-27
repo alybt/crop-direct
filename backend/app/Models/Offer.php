@@ -74,6 +74,11 @@ class Offer extends Model
 
     public function scopeForParticipant(Builder $query, User $user): Builder
     {
+        if ($user->activeRole() === 'business_owner') {
+            $managerIds = $user->ownedBranches()->whereNotNull('manager_id')->select('manager_id')->getQuery();
+
+            return $query->whereHas('listing.stock.cycle', fn (Builder $cycle) => $cycle->withTrashed()->whereIn('farmer_id', $managerIds));
+        }
         return $user->activeRole() === 'admin' ? $query : $query->where(fn (Builder $offer) => $offer
             ->where('buyer_id', $user->id)
             ->orWhereHas('listing.stock.cycle', fn (Builder $cycle) => $cycle->withTrashed()->where('farmer_id', $user->id)));

@@ -127,6 +127,16 @@ class OfferAwardTest extends TestCase
         $this->patchJson("/api/deals/{$dealId}", ['status' => 'cancelled'])->assertOk();
         $this->getJson("/api/offers/{$winningOffer->id}")->assertJsonPath('status', 'accepted');
         $this->getJson("/api/offers/{$losingOffer->id}")->assertJsonPath('status', 'lost');
+
+        Sanctum::actingAs($loser);
+        $nextOfferId = $this->postJson('/api/offers', [
+            'listing_id' => $listing->id,
+            'offered_price_per_kg' => 61,
+        ])->assertCreated()->assertJsonPath('status', 'pending')->json('id');
+        Sanctum::actingAs($seller);
+        $this->postJson('/api/deals', ['offer_id' => $nextOfferId])->assertCreated();
+        $this->getJson("/api/offers/{$losingOffer->id}")->assertJsonPath('status', 'lost');
+        $this->getJson("/api/offers/{$otherOffer->id}")->assertJsonPath('status', 'pending');
     }
 
     public function test_award_rolls_back_when_the_offer_update_fails(): void

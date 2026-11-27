@@ -20,6 +20,7 @@ class DealInspection extends Model
         'inspection_status',
         'accepted',
         'status',
+        'reason',
     ];
 
     protected function casts(): array

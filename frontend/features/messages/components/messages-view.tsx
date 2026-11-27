@@ -142,6 +142,9 @@ export function MessagesView() {
       .filter((item) => {
         if (user.role === "admin") return true;
         if (item.role === "admin") return true;
+        if (user.role === "business_owner") {
+          return item.role === "manager" || item.role === "business_owner";
+        }
         return user.role === "buyer" ? item.role === "manager" : item.role === "buyer";
       })
       .sort((a, b) => displayName(a).localeCompare(displayName(b)));

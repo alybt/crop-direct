@@ -11,7 +11,7 @@ class ListingController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $query = Listing::with(['stock.cycle.crop', 'stock.cycle.farmer']);
+        $query = Listing::with(['stock.cycle.crop', 'stock.cycle.crops', 'stock.cycle.farmer']);
 
         if ($request->filled('status')) {
             $query->where('status', $request->status);
@@ -50,7 +50,7 @@ class ListingController extends Controller
 
     public function show(Request $request, Listing $listing): JsonResponse
     {
-        $listing->load(['stock.cycle.crop', 'stock.cycle.farmer']);
+        $listing->load(['stock.cycle.crop', 'stock.cycle.crops', 'stock.cycle.farmer']);
         $listing->hideFinancialsFor($request->user('sanctum'));
         $listing->setAttribute('bidding_closed', $listing->hasAwardedOffer());
 

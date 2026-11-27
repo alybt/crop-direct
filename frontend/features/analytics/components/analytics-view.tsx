@@ -1,11 +1,33 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/shared/providers/auth-provider";
+import { useToast } from "@/shared/providers/toast-provider";
 import { useAsync } from "@/shared/hooks/use-async";
-import { getCycle, listCycles, listDeals, listDocuments, listListings, listUsers } from "@/shared/api/resources";
+import { useCycleSelection } from "@/shared/hooks/use-cycle-selection";
+import {
+  getCycle,
+  initializeProfitShares,
+  listCycles,
+  listDeals,
+  listDocuments,
+  listListings,
+  listOffers,
+  listProfitShares,
+  listUsers,
+} from "@/shared/api/resources";
+import { getErrorMessage } from "@/shared/api/client";
 import { loadFullCycles } from "@/shared/api/aggregate";
-import type { Cycle, Deal, DocumentRecord, User } from "@/shared/types";
+import { buildCycleScope, type CycleScope } from "@/shared/lib/cycle-scope";
+import type {
+  Cycle,
+  CycleProfitShare,
+  Deal,
+  DocumentRecord,
+  Listing,
+  Offer,
+  User,
+} from "@/shared/types";
 import {
   cyclePuhunan,
   cycleYield,
@@ -33,9 +55,11 @@ import { StatCard } from "@/shared/ui/stat-card";
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
+import { Field, Select } from "@/shared/ui/input";
 import { LinkButton } from "@/shared/ui/link-button";
 import { Alert } from "@/shared/ui/alert";
 import { PageLoading } from "@/shared/ui/spinner";
+import { CycleRequired, CycleSelector } from "@/shared/ui/cycle-selector";
 import { EmptyState } from "@/shared/ui/empty-state";
 import { BarChart, DonutChart, HorizontalBars } from "@/shared/ui/charts";
 import { TBody, TD, TH, THead, TR, TableWrap } from "@/shared/ui/table";
@@ -54,11 +78,20 @@ import {
 interface AnalyticsData {
   cycles: Cycle[];
   deals: Deal[];
+  listings: Listing[];
+  offers: Offer[];
   users: User[];
   documents: DocumentRecord[];
 }
 
-const emptyData: AnalyticsData = { cycles: [], deals: [], users: [], documents: [] };
+const emptyData: AnalyticsData = {
+  cycles: [],
+  deals: [],
+  listings: [],
+  offers: [],
+  users: [],
+  documents: [],
+};
 
 export function AnalyticsView() {
   const { user } = useAuth();
@@ -67,41 +100,53 @@ export function AnalyticsView() {
     if (!user) return emptyData;
 
     if (user.role === "manager") {
-      const [cycles, deals] = await Promise.all([
+      const [cycles, deals, listings, offers] = await Promise.all([
         loadFullCycles(user.id),
         listDeals(),
+        listListings(),
+        listOffers(),
       ]);
-      const listingIds = new Set(
-        (await listListings()).filter((listing) => listing.stock?.cycle?.farmer_id === user.id).map((l) => l.id),
+      const ownListings = listings.filter(
+        (listing) => listing.stock?.cycle?.farmer_id === user.id,
       );
+      const listingIds = new Set(ownListings.map((listing) => listing.id));
       return {
         ...emptyData,
         cycles,
+        listings: ownListings,
+        offers: offers.filter((offer) => listingIds.has(offer.listing_id)),
         deals: deals.filter((deal) => deal.offer && listingIds.has(deal.offer.listing_id)),
       };
     }
 
     if (user.role === "admin") {
-      const [cycleList, deals, users, documents] = await Promise.all([
+      const [cycleList, deals, listings, offers, users, documents] = await Promise.all([
         listCycles(),
         listDeals(),
+        listListings(),
+        listOffers(),
         listUsers(),
         listDocuments(),
       ]);
       const cycles = await Promise.all(cycleList.map((cycle) => getCycle(cycle.id)));
-      return { cycles, deals, users, documents };
+      return { cycles, deals, listings, offers, users, documents };
     }
 
     return emptyData;
   }, [user?.id, user?.role]);
 
+  const source = useMemo(() => data ?? emptyData, [data]);
+  const { selection, setSelection } = useCycleSelection(source.cycles);
+  const scope = useMemo(() => buildCycleScope(source, selection), [source, selection]);
+
   const performance = useMemo(() => {
-    if (!data) return [];
-    return data.cycles
+    return scope.cycles
       .map((cycle) => {
         const result = cycle.results?.[0];
-        const cycleDeals = data.deals.filter(
-          (deal) => dealCycle(deal)?.id === cycle.id && deal.status !== "cancelled",
+        const cycleDeals = scope.deals.filter(
+          (deal) =>
+            dealCycle(deal)?.id === cycle.id &&
+            !["cancelled", "returned"].includes(deal.status ?? ""),
         );
         const localRevenue = (cycle.stocks ?? []).reduce(
           (total, stock) =>
@@ -134,7 +179,7 @@ export function AnalyticsView() {
         };
       })
       .sort((a, b) => (a.cycle.date_from ?? "").localeCompare(b.cycle.date_from ?? ""));
-  }, [data]);
+  }, [scope]);
 
   const totals = useMemo(() => {
     const revenue = sumBy(performance, (entry) => entry.revenue);
@@ -152,24 +197,24 @@ export function AnalyticsView() {
   }, [performance]);
 
   const expenseData = useMemo(() => {
-    const expenses = (data?.cycles ?? []).flatMap((cycle) => cycle.expenses ?? []);
+    const expenses = scope.cycles.flatMap((cycle) => cycle.expenses ?? []);
     return groupSum(expenses, (expense) => expense.category ?? "Uncategorized", (expense) =>
       num(expense.amount),
     ).slice(0, 8);
-  }, [data]);
+  }, [scope]);
 
   const statusData = useMemo(() => {
     const groups = new Map<string, number>();
-    for (const deal of data?.deals ?? []) {
+    for (const deal of scope.deals) {
       const label = DEAL_STATUS_LABELS[deal.status ?? "pending_downpayment"] ?? "Other";
       groups.set(label, (groups.get(label) ?? 0) + 1);
     }
     return [...groups.entries()].map(([label, value]) => ({ label, value }));
-  }, [data]);
+  }, [scope]);
 
   const monthlyData = useMemo(() => {
     const groups = new Map<string, number>();
-    for (const deal of data?.deals ?? []) {
+    for (const deal of scope.deals) {
       const date = deal.delivery_date ?? "";
       if (!date) continue;
       const parsed = new Date(date);
@@ -178,7 +223,7 @@ export function AnalyticsView() {
       groups.set(key, (groups.get(key) ?? 0) + dealGrossValue(deal));
     }
     return [...groups.entries()].map(([label, value]) => ({ label, value }));
-  }, [data]);
+  }, [scope]);
 
   if (!user) return null;
 
@@ -234,39 +279,43 @@ export function AnalyticsView() {
         </Alert>
       ) : null}
 
-      {user.role === "admin" ? <AdminOverview data={data ?? emptyData} /> : null}
+      <CycleSelector cycles={source.cycles} selection={selection} onSelect={setSelection} />
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {user.role === "admin" ? <AdminOverview data={source} scope={scope} /> : null}
+
+      {scope.isNone ? <CycleRequired /> : null}
+
+      <div className={scope.isNone ? "hidden" : "grid gap-4 sm:grid-cols-2 xl:grid-cols-4"}>
         <StatCard
           label="Revenue tracked"
-          value={peso(totals.revenue)}
+          value={scope.isNone ? "—" : peso(totals.revenue)}
           hint="Results plus recorded deal value"
           icon={<Wallet size={17} />}
         />
         <StatCard
           label="Total puhunan"
-          value={peso(totals.puhunan)}
-          hint={`${data?.cycles.length ?? 0} production cycle${(data?.cycles.length ?? 0) === 1 ? "" : "s"}`}
+          value={scope.isNone ? "—" : peso(totals.puhunan)}
+          hint={`${scope.cycles.length} production cycle${scope.cycles.length === 1 ? "" : "s"}`}
           icon={<BarChartIcon size={17} />}
           tone="mango"
         />
         <StatCard
           label="True net profit"
-          value={peso(totals.net)}
+          value={scope.isNone ? "—" : peso(totals.net)}
           hint={`${percent(totals.margin)} margin after costs`}
           icon={<CheckCircle size={17} />}
           tone="blue"
         />
         <StatCard
           label="Return on puhunan"
-          value={percent(totals.returnOnInvestment)}
+          value={scope.isNone ? "—" : percent(totals.returnOnInvestment)}
           hint="Net profit ÷ total puhunan"
           icon={<TrendingUp size={17} />}
           tone="violet"
         />
       </div>
 
-      {performance.length === 0 ? (
+      {scope.isNone ? null : performance.length === 0 ? (
         <EmptyState
           icon={<BarChartIcon size={22} />}
           title="No cycle data yet"
@@ -331,7 +380,7 @@ export function AnalyticsView() {
             <Card>
               <CardHeader>
                 <CardTitle>Deal value by delivery month</CardTitle>
-                <Badge tone="blue">{data?.deals.length ?? 0} deals</Badge>
+                <Badge tone="blue">{scope.deals.length} deals</Badge>
               </CardHeader>
               <CardContent>
                 {monthlyData.length === 0 ? (
@@ -404,6 +453,13 @@ export function AnalyticsView() {
             </CardContent>
           </Card>
 
+          <ProfitSharingCard
+            cycles={performance.map((entry) => entry.cycle)}
+            netByCycle={Object.fromEntries(
+              performance.map((entry) => [entry.cycle.id, entry.net]),
+            )}
+          />
+
           <Card>
             <CardHeader>
               <CardTitle>Deal status mix</CardTitle>
@@ -418,11 +474,11 @@ export function AnalyticsView() {
   );
 }
 
-function AdminOverview({ data }: { data: AnalyticsData }) {
+function AdminOverview({ data, scope }: { data: AnalyticsData; scope: CycleScope }) {
   const buyers = data.users.filter((user) => user.role === "buyer");
   const verifiedBuyers = buyers.filter((user) => user.verification === "verified");
   const pendingDocuments = data.documents.filter((document) => document.status !== "approved");
-  const completed = data.deals.filter((deal) => deal.status === "completed");
+  const completed = scope.deals.filter((deal) => deal.status === "completed");
 
   return (
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -448,11 +504,167 @@ function AdminOverview({ data }: { data: AnalyticsData }) {
       />
       <StatCard
         label="Completed deals"
-        value={String(completed.length)}
-        hint={`${peso(sumBy(completed, (deal) => dealNetProfit(deal)))} net profit`}
+        value={scope.isNone ? "—" : String(completed.length)}
+        hint={
+          scope.isNone
+            ? "No cycle selected"
+            : `${peso(sumBy(completed, (deal) => dealNetProfit(deal)))} net profit`
+        }
         icon={<Handshake size={17} />}
         tone="blue"
       />
     </div>
+  );
+}
+
+function ProfitSharingCard({
+  cycles,
+  netByCycle,
+}: {
+  cycles: Cycle[];
+  netByCycle: Record<number, number>;
+}) {
+  const { toast } = useToast();
+  const [shares, setShares] = useState<CycleProfitShare[]>([]);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+
+    listProfitShares()
+      .then((items) => {
+        if (active) setShares(items);
+      })
+      .catch((reason: unknown) => {
+        if (active) setError(getErrorMessage(reason));
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (cycles.length > 0 && !cycles.some((cycle) => cycle.id === selectedId)) {
+      setSelectedId(cycles[0].id);
+    }
+  }, [cycles, selectedId]);
+
+  const selectedCycle = cycles.find((cycle) => cycle.id === selectedId) ?? null;
+  const cycleShares = shares.filter((share) => share.cycle_id === selectedId);
+  const net = selectedId ? (netByCycle[selectedId] ?? 0) : 0;
+  const totalPercentage = cycleShares.reduce((sum, share) => sum + num(share.percentage), 0);
+
+  async function handleInitialize() {
+    if (!selectedCycle) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const created = await initializeProfitShares(selectedCycle.id);
+      setShares((current) => [
+        ...current.filter((share) => share.cycle_id !== selectedCycle.id),
+        ...created,
+      ]);
+      toast({ title: "Default profit split loaded", variant: "success" });
+    } catch (reason: unknown) {
+      setError(getErrorMessage(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <div>
+          <CardTitle>Profit sharing</CardTitle>
+          <p className="mt-1 text-sm text-stone-500">
+            Interview rule: 1 share for the tree owner, 4 for the spray team and financier.
+          </p>
+        </div>
+        <Badge tone={Math.abs(totalPercentage - 100) < 0.01 ? "emerald" : "amber"}>
+          {percent(totalPercentage)} allocated
+        </Badge>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {error ? <Alert tone="error">{error}</Alert> : null}
+
+        {cycles.length > 0 ? (
+          <Field label="Cycle">
+            <Select
+              value={selectedId ?? ""}
+              onChange={(event) => setSelectedId(Number(event.target.value))}
+            >
+              {cycles.map((cycle) => (
+                <option key={cycle.id} value={cycle.id}>
+                  {cycle.crop?.crop_name ?? "Mango"} · #{cycle.id} ·{" "}
+                  {dateLabel(cycle.starting_date ?? cycle.date_from)}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        ) : null}
+
+        {cycleShares.length === 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-stone-50 p-4">
+            <p className="text-sm text-stone-500">
+              No share breakdown saved for this cycle. Load the default 1 : 4 split to begin.
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleInitialize}
+              loading={busy}
+              disabled={!selectedCycle}
+            >
+              Load default split
+            </Button>
+          </div>
+        ) : (
+          <TableWrap>
+            <THead>
+              <TR>
+                <TH>Stakeholder</TH>
+                <TH>Shares</TH>
+                <TH className="text-right">Share of profit</TH>
+                <TH className="text-right">Amount from net</TH>
+              </TR>
+            </THead>
+            <TBody>
+              {cycleShares.map((share) => {
+                const amount = (net * num(share.percentage)) / 100;
+                return (
+                  <TR key={share.id}>
+                    <TD>
+                      <p className="font-medium text-stone-800">{share.stakeholder_role}</p>
+                      {share.description ? (
+                        <p className="text-[11px] text-stone-400">{share.description}</p>
+                      ) : null}
+                    </TD>
+                    <TD>{share.share_count ?? "—"}</TD>
+                    <TD className="text-right font-semibold">{percent(share.percentage)}</TD>
+                    <TD
+                      className={`text-right font-semibold ${
+                        amount >= 0 ? "text-emerald-700" : "text-red-600"
+                      }`}
+                    >
+                      {peso(amount)}
+                    </TD>
+                  </TR>
+                );
+              })}
+            </TBody>
+          </TableWrap>
+        )}
+
+        <Alert tone="info" title="Rules from the interview">
+          Sprayers paid daily wages receive no share. If the season fails, the tree owner&apos;s
+          share absorbs the shortfall first. Profit is divided by the shares the financier has
+          booked.
+        </Alert>
+      </CardContent>
+    </Card>
   );
 }
