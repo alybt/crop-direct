@@ -62,7 +62,10 @@ export interface Cycle {
 export interface Worker {
   id: number;
   name: string;
+  first_name?: string | null;
+  last_name?: string | null;
   salary?: Numeric;
+  expenses_count?: number;
   expenses?: Expense[];
 }
 

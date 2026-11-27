@@ -66,7 +66,8 @@ Route::apiResource('documents', DocumentController::class);
 
 // Farming Setup & Cycles
 Route::apiResource('crops', CropController::class);
-Route::apiResource('workers', WorkerController::class);
+Route::apiResource('workers', WorkerController::class)
+    ->middleware(['auth:sanctum', 'can:manage-workers']);
 Route::apiResource('cycles', CycleController::class);
 Route::apiResource('cycle-calculators', CycleCalculatorController::class);
 

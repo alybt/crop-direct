@@ -168,7 +168,9 @@ export function listWorkers(params?: Params): Promise<Worker[]> {
   return getList<Worker>("/api/workers", params);
 }
 
-export function createWorker(payload: { name: string; salary?: number | null }): Promise<Worker> {
+type WorkerNameInput = { first_name: string; last_name: string } | { name: string };
+
+export function createWorker(payload: WorkerNameInput & { salary?: number | null }): Promise<Worker> {
   return postOne<Worker>("/api/workers", payload);
 }
 

@@ -10,8 +10,10 @@ import {
   createExpense,
   createWorker,
   deleteExpense,
+  deleteWorker,
   listCrops,
   listWorkers,
+  updateWorker,
 } from "@/shared/api/resources";
 import { getErrorMessage } from "@/shared/api/client";
 import type { Cycle, Expense, Worker } from "@/shared/types";
@@ -41,6 +43,7 @@ import {
   Calendar,
   Leaf,
   Package,
+  Pencil,
   Plus,
   Trash,
   Users,
@@ -48,7 +51,7 @@ import {
 } from "@/shared/ui/icons";
 
 export function PuhunanView() {
-  const { user } = useAuth();
+  const { user, isManager } = useAuth();
   const { toast } = useToast();
 
   const {
@@ -57,12 +60,22 @@ export function PuhunanView() {
     error,
     refetch,
   } = useAsync<Cycle[]>(() => (user ? loadFullCycles(user.id) : Promise.resolve([])), [user?.id]);
-  const { data: workers, refetch: refetchWorkers } = useAsync<Worker[]>(() => listWorkers(), []);
+  const {
+    data: workers,
+    setData: setWorkers,
+    loading: workersLoading,
+    error: workersError,
+    refetch: refetchWorkers,
+  } = useAsync<Worker[]>(
+    () => (isManager ? listWorkers() : Promise.resolve([])),
+    [user?.id, isManager],
+  );
   const { data: crops } = useAsync(() => listCrops(), []);
 
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [expenseOpen, setExpenseOpen] = useState(false);
-  const [workerOpen, setWorkerOpen] = useState(false);
+  const [workerForm, setWorkerForm] = useState<Worker | "add" | null>(null);
+  const [workerToDelete, setWorkerToDelete] = useState<Worker | null>(null);
   const [cycleOpen, setCycleOpen] = useState(false);
 
   useEffect(() => {
@@ -101,6 +114,74 @@ export function PuhunanView() {
     return <PageLoading label="Loading puhunan records…" />;
   }
 
+  const workersCard = (
+    <Card>
+      <CardHeader>
+        <div>
+          <CardTitle>Workers</CardTitle>
+          <p className="mt-1 text-sm text-stone-500">Optional labor reference for expenses.</p>
+        </div>
+        <Button variant="outline" size="sm" aria-label="Add worker" title="Add worker" onClick={() => setWorkerForm("add")}>
+          <Plus size={14} />
+        </Button>
+      </CardHeader>
+      <CardContent className="space-y-2.5">
+        {workersError ? (
+          <Alert tone="error" title="Could not load workers">
+            {workersError}
+            <Button variant="outline" size="sm" className="mt-2" onClick={refetchWorkers}>
+              Retry
+            </Button>
+          </Alert>
+        ) : null}
+        {workersLoading && !workers ? <p className="text-xs text-stone-500">Loading workers…</p> : null}
+        {!workersLoading && !workersError && !workers?.length ? (
+          <p className="text-xs text-stone-500">No workers yet. Add one to tag labor expenses.</p>
+        ) : null}
+        {workers?.map((worker) => (
+          <div
+            key={worker.id}
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-200 p-3"
+          >
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-stone-100 text-[11px] font-bold text-stone-600">
+                {workerNameParts(worker).map((part) => Array.from(part)[0]).join("").toUpperCase()}
+              </span>
+              <div className="min-w-0">
+                <p className="break-words text-xs font-semibold text-stone-800">{worker.name}</p>
+                <p className="text-[11px] text-stone-500">
+                  {worker.salary != null ? `${peso(worker.salary)} salary` : "No salary set"}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1">
+              <Badge tone="stone">{worker.expenses_count ?? worker.expenses?.length ?? 0} tags</Badge>
+              <Button
+                variant="ghost"
+                size="icon"
+                title="Edit worker"
+                aria-label={`Edit ${worker.name}`}
+                onClick={() => setWorkerForm(worker)}
+              >
+                <Pencil size={15} />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="text-red-600 hover:bg-red-50 hover:text-red-700"
+                title="Delete worker"
+                aria-label={`Delete ${worker.name}`}
+                onClick={() => setWorkerToDelete(worker)}
+              >
+                <Trash size={15} />
+              </Button>
+            </div>
+          </div>
+        ))}
+      </CardContent>
+    </Card>
+  );
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -137,6 +218,8 @@ export function PuhunanView() {
           }
         />
       ) : null}
+
+      {!selectedCycle && isManager ? workersCard : null}
 
       {selectedCycle ? (
         <>
@@ -260,6 +343,7 @@ export function PuhunanView() {
                               onDeleted={() => {
                                 toast({ title: "Expense removed", variant: "success" });
                                 refetch();
+                                if (isManager) refetchWorkers();
                               }}
                             />
                           </TD>
@@ -281,48 +365,7 @@ export function PuhunanView() {
                 </CardContent>
               </Card>
 
-              <Card>
-                <CardHeader>
-                  <div>
-                    <CardTitle>Workers</CardTitle>
-                    <p className="mt-1 text-sm text-stone-500">Optional labor reference for expenses.</p>
-                  </div>
-                  <Button variant="outline" size="sm" onClick={() => setWorkerOpen(true)}>
-                    <Plus size={14} />
-                  </Button>
-                </CardHeader>
-                <CardContent className="space-y-2.5">
-                  {(workers ?? []).length === 0 ? (
-                    <p className="text-xs text-stone-400">
-                      No workers yet. Add one to tag labor expenses.
-                    </p>
-                  ) : (
-                    (workers ?? []).map((worker) => (
-                      <div
-                        key={worker.id}
-                        className="flex items-center justify-between gap-3 rounded-xl border border-stone-200 p-3"
-                      >
-                        <div className="flex items-center gap-2.5">
-                          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-stone-100 text-[11px] font-bold text-stone-600">
-                            {worker.name
-                              .split(" ")
-                              .slice(0, 2)
-                              .map((part) => part[0])
-                              .join("")}
-                          </span>
-                          <div>
-                            <p className="text-xs font-semibold text-stone-800">{worker.name}</p>
-                            <p className="text-[11px] text-stone-400">
-                              {worker.salary ? `${peso(worker.salary)} salary` : "No salary set"}
-                            </p>
-                          </div>
-                        </div>
-                        <Badge tone="stone">{worker.expenses?.length ?? 0} tags</Badge>
-                      </div>
-                    ))
-                  )}
-                </CardContent>
-              </Card>
+              {isManager ? workersCard : null}
             </div>
           </div>
 
@@ -359,23 +402,50 @@ export function PuhunanView() {
         open={expenseOpen}
         onClose={() => setExpenseOpen(false)}
         cycle={selectedCycle}
-        workers={workers ?? []}
+        workers={isManager ? workers ?? [] : []}
         onSaved={() => {
           setExpenseOpen(false);
           toast({ title: "Expense recorded", variant: "success" });
           refetch();
+          if (isManager) refetchWorkers();
         }}
       />
 
-      <WorkerModal
-        open={workerOpen}
-        onClose={() => setWorkerOpen(false)}
-        onSaved={() => {
-          setWorkerOpen(false);
-          toast({ title: "Worker added", variant: "success" });
-          refetchWorkers();
-        }}
-      />
+      {isManager && workerForm ? (
+        <WorkerModal
+          worker={workerForm === "add" ? undefined : workerForm}
+          onClose={() => setWorkerForm(null)}
+          onSaved={(savedWorker) => {
+            const editing = workerForm !== "add";
+            setWorkerForm(null);
+            setWorkers((current) => {
+              const list = current ?? [];
+              return editing
+                ? list.map((worker) => worker.id === savedWorker.id ? { ...worker, ...savedWorker } : worker)
+                : [...list, savedWorker];
+            });
+            toast({ title: editing ? "Worker updated" : "Worker added", variant: "success" });
+            refetchWorkers();
+            if (editing) refetch();
+          }}
+          onError={(message) => toast({ title: message, variant: "error" })}
+        />
+      ) : null}
+
+      {isManager && workerToDelete ? (
+        <DeleteWorkerModal
+          worker={workerToDelete}
+          onClose={() => setWorkerToDelete(null)}
+          onDeleted={() => {
+            setWorkers((current) => current?.filter((worker) => worker.id !== workerToDelete.id) ?? []);
+            setWorkerToDelete(null);
+            toast({ title: "Worker deleted", variant: "success" });
+            refetchWorkers();
+            refetch();
+          }}
+          onError={(message) => toast({ title: message, variant: "error" })}
+        />
+      ) : null}
 
       <CycleModal
         open={cycleOpen}
@@ -542,37 +612,65 @@ function ExpenseModal({
   );
 }
 
+function workerNameParts(worker?: Worker): [string, string] {
+  if (!worker) return ["", ""];
+  if (worker.first_name != null) return [worker.first_name, worker.last_name ?? ""];
+
+  const [first, ...rest] = worker.name.trim().split(/\s+/);
+  return [first, rest.join(" ")];
+}
+
 function WorkerModal({
-  open,
+  worker,
   onClose,
   onSaved,
+  onError,
 }: {
-  open: boolean;
+  worker?: Worker;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (worker: Worker) => void;
+  onError: (message: string) => void;
 }) {
-  const [name, setName] = useState("");
-  const [salary, setSalary] = useState("");
+  const [initialFirstName, initialLastName] = workerNameParts(worker);
+  const [firstName, setFirstName] = useState(initialFirstName);
+  const [lastName, setLastName] = useState(initialLastName);
+  const [salary, setSalary] = useState(worker?.salary?.toString() ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (open) {
-      setName("");
-      setSalary("");
-      setError(null);
-    }
-  }, [open]);
-
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (saving) return;
+
+    const first = firstName.trim();
+    const last = lastName.trim();
+    if (!first || !last) {
+      setError("First name and last name are required.");
+      return;
+    }
+    if (Array.from(first).length > 100 || Array.from(last).length > 100) {
+      setError("First name and last name must each be 100 characters or fewer.");
+      return;
+    }
+    if (Array.from(`${first} ${last}`).length > 150) {
+      setError("First and last name together may not exceed 150 characters.");
+      return;
+    }
+    const amount = salary === "" ? null : Number(salary);
+    if (amount !== null && (!Number.isFinite(amount) || amount < 0 || amount > 99999999.99)) {
+      setError("Enter a salary between ₱0 and ₱99,999,999.99.");
+      return;
+    }
+
     setSaving(true);
     setError(null);
     try {
-      await createWorker({ name: name.trim(), salary: salary ? Number(salary) : null });
-      onSaved();
+      const payload = { first_name: first, last_name: last, salary: amount };
+      onSaved(worker ? await updateWorker(worker.id, payload) : await createWorker(payload));
     } catch (reason: unknown) {
-      setError(getErrorMessage(reason));
+      const message = getErrorMessage(reason);
+      setError(message);
+      onError(message);
     } finally {
       setSaving(false);
     }
@@ -580,9 +678,10 @@ function WorkerModal({
 
   return (
     <Modal
-      open={open}
-      onClose={onClose}
-      title="Add a worker"
+      open
+      onClose={() => { if (!saving) onClose(); }}
+      dismissible={!saving}
+      title={worker ? "Edit worker" : "Add a worker"}
       description="Workers are optional. Use them to tag labor expenses."
       size="sm"
       footer={
@@ -591,32 +690,99 @@ function WorkerModal({
             Cancel
           </Button>
           <Button type="submit" form="worker-form" loading={saving}>
-            Add worker
+            {worker ? "Save Changes" : "Add worker"}
           </Button>
         </>
       }
     >
       <form id="worker-form" onSubmit={handleSubmit} className="space-y-4">
         {error ? <Alert tone="error">{error}</Alert> : null}
-        <Field label="Full name" required>
-          <Input
-            required
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            placeholder="Danilo Ramos"
-          />
-        </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="First name" required>
+            <Input
+              required
+              autoComplete="given-name"
+              disabled={saving}
+              value={firstName}
+              onChange={(event) => setFirstName(event.target.value)}
+            />
+          </Field>
+          <Field label="Last name" required>
+            <Input
+              required
+              autoComplete="family-name"
+              disabled={saving}
+              value={lastName}
+              onChange={(event) => setLastName(event.target.value)}
+            />
+          </Field>
+        </div>
         <Field label="Salary (₱)" hint="Optional reference amount.">
           <Input
             type="number"
             min="0"
+            max="99999999.99"
             step="0.01"
+            disabled={saving}
             value={salary}
             onChange={(event) => setSalary(event.target.value)}
             placeholder="12000.00"
           />
         </Field>
       </form>
+    </Modal>
+  );
+}
+
+function DeleteWorkerModal({
+  worker,
+  onClose,
+  onDeleted,
+  onError,
+}: {
+  worker: Worker;
+  onClose: () => void;
+  onDeleted: () => void;
+  onError: (message: string) => void;
+}) {
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleDelete() {
+    if (deleting) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      await deleteWorker(worker.id);
+      onDeleted();
+    } catch (reason: unknown) {
+      const message = getErrorMessage(reason);
+      setError(message);
+      onError(message);
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <Modal
+      open
+      onClose={() => { if (!deleting) onClose(); }}
+      dismissible={!deleting}
+      title="Delete worker"
+      size="sm"
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose} disabled={deleting}>Cancel</Button>
+          <Button variant="danger" onClick={handleDelete} loading={deleting}>Delete Worker</Button>
+        </>
+      }
+    >
+      <p className="mb-2 break-words text-sm font-semibold text-stone-900">{worker.name}</p>
+      <p className="text-sm text-stone-600">
+        Are you sure you want to delete this worker? Existing expense records will be retained, but their association with this worker will be removed. This action cannot be undone.
+      </p>
+      {error ? <div className="mt-3"><Alert tone="error">{error}</Alert></div> : null}
     </Modal>
   );
 }
