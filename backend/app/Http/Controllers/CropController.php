@@ -18,7 +18,7 @@ class CropController extends Controller
             $query->where('crop_name', 'like', "%{$request->search}%");
         }
 
-        if ($request->boolean('with_cycles')) {
+        if ($request->boolean('with_cycles') && $request->user('sanctum')?->activeRole() === 'admin') {
             $query->with('cycles');
         }
 
@@ -40,9 +40,9 @@ class CropController extends Controller
         return response()->json($crop, 201);
     }
 
-    public function show(Crop $crop): JsonResponse
+    public function show(Request $request, Crop $crop): JsonResponse
     {
-        return response()->json($crop->load('cycles'));
+        return response()->json($request->user('sanctum')?->activeRole() === 'admin' ? $crop->load('cycles') : $crop);
     }
 
     public function update(Request $request, Crop $crop): JsonResponse

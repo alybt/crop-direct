@@ -77,7 +77,6 @@ export function RegisterForm() {
         email: email.trim(),
         password,
         role,
-        verification: role === "buyer" ? "pending" : "verified",
       });
 
       if (role === "buyer") {
@@ -106,12 +105,12 @@ export function RegisterForm() {
       } else {
         toast({
           title: "Welcome to CropDirect",
-          description: "Start by creating a production cycle in the Puhunan tracker.",
+          description: "Request Seller access from your profile.",
           variant: "success",
         });
       }
 
-      router.replace("/dashboard");
+      router.replace(role === "manager" ? "/profile" : "/dashboard");
     } catch (reason: unknown) {
       setError(getErrorMessage(reason));
     } finally {

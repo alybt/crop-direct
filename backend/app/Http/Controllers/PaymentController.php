@@ -11,6 +11,16 @@ class PaymentController extends Controller
     public function index(Request $request): JsonResponse
     {
         $query = Payment::query();
+        $user = $request->user();
+        if ($user->activeRole() !== 'admin') {
+            $query->where(function ($payments) use ($user) {
+                $payments->whereHas('deal.offer', fn ($offer) => $offer->forParticipant($user));
+                if ($user->actingAsSeller()) {
+                    $payments->orWhere(fn ($local) => $local->whereDoesntHave('deal')
+                        ->whereHas('localBuy.stock.cycle', fn ($cycle) => $cycle->where('farmer_id', $user->id)));
+                }
+            });
+        }
 
         if ($request->filled('deal_id_local_id')) {
             $query->where('deal_id_local_id', $request->deal_id_local_id);
@@ -52,7 +62,12 @@ class PaymentController extends Controller
 
     public function show(Payment $payment): JsonResponse
     {
-        return response()->json($payment->load(['deal', 'localBuy']));
+        $payment->load('deal');
+        if (!$payment->deal) {
+            $payment->load('localBuy');
+        }
+
+        return response()->json($payment);
     }
 
     public function update(Request $request, Payment $payment): JsonResponse

@@ -43,11 +43,20 @@ export const DOCUMENT_TYPES = [
 
 export const PAYMENT_TYPES = ["Downpayment", "Partial Payment", "Final Payment"] as const;
 
+export const SELLER_STATUS_LABELS = {
+  not_applied: "Not Applied",
+  pending: "Pending Verification",
+  approved: "Approved",
+  rejected: "Rejected",
+  revoked: "Revoked",
+} as const;
+
 export const PAYMENT_CHANNELS = ["Cash", "Bank Transfer", "GCash", "Maya", "Other E-Wallet"] as const;
 
 export const OFFER_STATUS_LABELS: Record<string, string> = {
   pending: "Pending",
-  accepted: "Accepted",
+  accepted: "Awarded",
+  lost: "Lost the Bid",
   rejected: "Rejected",
   withdrawn: "Withdrawn",
   expired: "Expired",
@@ -122,6 +131,7 @@ export const OFFER_STATUS_TONES: Record<
 > = {
   pending: "amber",
   accepted: "emerald",
+  lost: "red",
   rejected: "red",
   withdrawn: "stone",
   expired: "stone",

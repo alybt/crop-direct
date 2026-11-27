@@ -13,7 +13,7 @@ import {
   Wallet,
   type IconProps,
 } from "@/shared/ui/icons";
-import type { Role } from "@/shared/types";
+import type { Role, SellerStatus } from "@/shared/types";
 
 export interface NavItem {
   href: string;
@@ -103,7 +103,7 @@ export const NAV_SECTIONS: NavSection[] = [
     items: [
       {
         href: "/admin/verifications",
-        label: "Buyer verification",
+        label: "Account verification",
         icon: ShieldCheck,
         roles: ["admin"],
         hint: "Review documents",
@@ -138,16 +138,18 @@ export const NAV_SECTIONS: NavSection[] = [
   },
 ];
 
-export function navForRole(role: Role | undefined): NavSection[] {
+export function navForRole(role: Role | undefined, sellerStatus?: SellerStatus): NavSection[] {
   if (!role) return [];
+  const sellerRestricted = role === "manager" && sellerStatus !== "approved";
   return NAV_SECTIONS.map((section) => ({
     ...section,
-    items: section.items.filter((item) => item.roles.includes(role)),
+    items: section.items.filter((item) => item.roles.includes(role) &&
+      (!sellerRestricted || !["/puhunan", "/break-even", "/harvest", "/offers", "/analytics"].includes(item.href))),
   })).filter((section) => section.items.length > 0);
 }
 
-export function activeNavItem(pathname: string, role: Role | undefined): NavItem | undefined {
-  const items = navForRole(role).flatMap((section) => section.items);
+export function activeNavItem(pathname: string, role: Role | undefined, sellerStatus?: SellerStatus): NavItem | undefined {
+  const items = navForRole(role, sellerStatus).flatMap((section) => section.items);
   return items
     .filter((item) => pathname === item.href || pathname.startsWith(`${item.href}/`))
     .sort((a, b) => b.href.length - a.href.length)[0];

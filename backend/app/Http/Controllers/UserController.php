@@ -16,7 +16,12 @@ class UserController extends Controller
         $query = User::query();
 
         if ($request->filled('role')) {
-            $query->where('role', $request->role);
+            $query->where(function ($users) use ($request) {
+                $users->where('role', $request->role)->orWhereExists(function ($grants) use ($request) {
+                    $grants->selectRaw('1')->from('user_role_grants')
+                        ->whereColumn('user_role_grants.user_id', 'users.id')->where('user_role_grants.role', $request->role);
+                });
+            });
         }
 
         if ($request->filled('search')) {
@@ -28,19 +33,26 @@ class UserController extends Controller
             });
         }
 
-        if ($request->boolean('with_relations')) {
+        $admin = $request->user('sanctum')?->activeRole() === 'admin';
+        if ($admin && $request->boolean('with_relations')) {
             $query->with(['documents', 'cycles']);
         }
 
-        if ($request->has('per_page')) {
-            return response()->json($query->paginate((int) $request->per_page));
+        if ($admin) {
+            $query->with('sellerApplication');
         }
-
-        return response()->json($query->get());
+        if ($request->has('per_page')) {
+            $page = $query->paginate((int) $request->per_page);
+            return response()->json($admin ? $page->through(fn (User $user) => $user->accountDetails()) : $page);
+        }
+        $users = $query->get();
+        return response()->json($admin ? $users->map(fn (User $user) => $user->accountDetails()) : $users);
     }
 
     public function store(Request $request): JsonResponse
     {
+        abort_unless($request->user()->role === 'admin', 403);
+
         $validated = $request->validate([
             'first_name' => 'required|string|max:100',
             'middle_name' => 'nullable|string|max:100',
@@ -56,13 +68,25 @@ class UserController extends Controller
         return response()->json($user, 201);
     }
 
-    public function show(User $user): JsonResponse
+    public function show(Request $request, User $user): JsonResponse
     {
-        return response()->json($user->load(['documents', 'cycles', 'offers']));
+        if ($request->user('sanctum')?->activeRole() === 'admin') {
+            return response()->json([...$user->accountDetails(), 'documents' => $user->documents()->get(), 'cycles' => $user->cycles()->get()]);
+        }
+
+        return response()->json($user);
     }
 
     public function update(Request $request, User $user): JsonResponse
     {
+        $actor = $request->user();
+        if ($actor->role !== 'admin') {
+            abort_unless($actor->is($user), 403);
+            abort_if($request->has('role'), 403);
+            abort_if($request->has('verification') && $request->input('verification') !== 'pending', 403);
+        }
+        abort_if($request->input('role') === 'manager' && $user->role !== 'manager', 422, 'Approve the Seller application to grant Seller access.');
+
         $validated = $request->validate([
             'first_name' => 'sometimes|required|string|max:100',
             'middle_name' => 'nullable|string|max:100',

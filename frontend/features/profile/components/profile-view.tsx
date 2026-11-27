@@ -1,5 +1,7 @@
 "use client";
 
+import { SellerApplicationCard } from "./seller-application-card";
+
 import { useEffect, useState } from "react";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { useToast } from "@/shared/providers/toast-provider";
@@ -170,6 +172,7 @@ export function ProfileView() {
 
       <div className="grid gap-6 xl:grid-cols-[1fr_1.35fr]">
         <div className="space-y-6">
+          <SellerApplicationCard />
           <Card>
             <CardContent className="flex flex-col items-center py-8 text-center">
               <Avatar

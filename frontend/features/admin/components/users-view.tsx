@@ -13,7 +13,7 @@ import {
 } from "@/shared/api/resources";
 import { getErrorMessage } from "@/shared/api/client";
 import type { DocumentRecord, Role, User } from "@/shared/types";
-import { ROLE_LABELS, VERIFICATION_LABELS, VERIFICATION_TONES } from "@/shared/constants";
+import { ROLE_LABELS, SELLER_STATUS_LABELS, VERIFICATION_LABELS, VERIFICATION_TONES } from "@/shared/constants";
 import { dateLabel, displayName, titleCase } from "@/shared/lib/format";
 import { PageHeader } from "@/shared/ui/page-header";
 import { StatCard } from "@/shared/ui/stat-card";
@@ -66,7 +66,7 @@ export function UsersView() {
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
     return [...users]
-      .filter((item) => (tab === "all" ? true : item.role === tab))
+      .filter((item) => tab === "all" || (item.assigned_roles ?? [item.role]).includes(tab))
       .filter((item) => {
         if (!query) return true;
         return (
@@ -78,8 +78,8 @@ export function UsersView() {
   }, [users, tab, search]);
 
   const counts = {
-    manager: users.filter((item) => item.role === "manager").length,
-    buyer: users.filter((item) => item.role === "buyer").length,
+    manager: users.filter((item) => (item.assigned_roles ?? [item.role]).includes("manager")).length,
+    buyer: users.filter((item) => (item.assigned_roles ?? [item.role]).includes("buyer")).length,
     admin: users.filter((item) => item.role === "admin").length,
   };
 
@@ -232,9 +232,16 @@ export function UsersView() {
                         <p className="text-[11px] text-stone-400">{item.email}</p>
                       </TD>
                       <TD>
-                        <Badge tone={item.role === "admin" ? "violet" : item.role === "buyer" ? "blue" : "mango"}>
-                          {ROLE_LABELS[item.role]}
-                        </Badge>
+                        <div className="flex flex-wrap gap-1">
+                          {(item.assigned_roles ?? [item.role]).map((role) => (
+                            <Badge key={role} tone={role === "admin" ? "violet" : role === "buyer" ? "blue" : "mango"}>
+                              {ROLE_LABELS[role]}
+                            </Badge>
+                          ))}
+                        </div>
+                        {item.seller_status && item.role !== "admin" ? (
+                          <p className="mt-1 text-xs text-stone-500">Seller · {SELLER_STATUS_LABELS[item.seller_status]}</p>
+                        ) : null}
                       </TD>
                       <TD>
                         <Badge tone={VERIFICATION_TONES[item.verification ?? "unverified"] ?? "stone"} dot>
@@ -332,7 +339,7 @@ function UserFormModal({
     setMiddleName(user?.middle_name ?? "");
     setLastName(user?.last_name ?? "");
     setEmail(user?.email ?? "");
-    setRole(user?.role ?? "buyer");
+    setRole(user?.primary_role ?? user?.role ?? "buyer");
     setVerification(user?.verification ?? "unverified");
     setPassword("");
     setError(null);
@@ -419,7 +426,7 @@ function UserFormModal({
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Role" required>
             <Select value={role} onChange={(event) => setRole(event.target.value as Role)}>
-              <option value="manager">{ROLE_LABELS.manager}</option>
+              {!user || (user.primary_role ?? user.role) === "manager" ? <option value="manager">{ROLE_LABELS.manager}</option> : null}
               <option value="buyer">{ROLE_LABELS.buyer}</option>
               <option value="admin">{ROLE_LABELS.admin}</option>
             </Select>

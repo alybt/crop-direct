@@ -106,6 +106,7 @@ export function DashboardView() {
     if (!user) return emptyData;
 
     if (user.role === "manager") {
+      if (user.seller_status !== "approved") return emptyData;
       const [cycles, listings, deals, offers] = await Promise.all([
         loadFullCycles(user.id),
         loadManagerListings(user.id),
@@ -143,9 +144,16 @@ export function DashboardView() {
       listListings(),
     ]);
     return { ...emptyData, users, documents, deals, listings };
-  }, [user?.id, user?.role]);
+  }, [user?.id, user?.role, user?.seller_status]);
 
   if (!user) return null;
+  if (user.role === "manager" && user.seller_status !== "approved") {
+    return (
+      <Alert tone="warning" title="Seller verification required">
+        <LinkButton href="/profile" variant="outline" size="sm">Open profile</LinkButton>
+      </Alert>
+    );
+  }
 
   if (loading && !data) {
     return <PageLoading label="Loading your dashboard…" />;
@@ -837,7 +845,7 @@ function BuyerDashboard({ data, user }: { data: DashboardData; user: User }) {
           icon={<Handshake size={17} />}
         />
         <StatCard
-          label="Accepted offers"
+          label="Awarded offers"
           value={String(acceptedOffers.length)}
           hint="Ready to become deals"
           icon={<CheckCircle size={17} />}

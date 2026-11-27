@@ -1,5 +1,5 @@
 import { api, ensureCsrfCookie, TOKEN_KEY } from "@/shared/api/client";
-import type { Role, User } from "@/shared/types";
+import type { Role, SellerApplication, User } from "@/shared/types";
 
 export interface LoginPayload {
   email: string;
@@ -42,6 +42,30 @@ export async function registerRequest(payload: RegisterPayload): Promise<AuthRes
 
 export async function meRequest(): Promise<User> {
   const { data } = await api.get<User>("/api/user");
+  return data;
+}
+
+export async function switchRoleRequest(role: "buyer" | "manager"): Promise<User> {
+  const { data } = await api.patch<User>("/api/user/active-role", { role });
+  return data;
+}
+
+export async function submitSellerApplication(): Promise<User> {
+  const { data } = await api.post<User>("/api/seller-application");
+  return data;
+}
+
+export async function listSellerApplications(): Promise<SellerApplication[]> {
+  const { data } = await api.get<SellerApplication[]>("/api/seller-applications");
+  return data;
+}
+
+export async function reviewSellerApplication(userId: number, status: "approved" | "rejected" | "revoked", reason?: string): Promise<void> {
+  await api.patch(`/api/seller-applications/${userId}`, { status, reason });
+}
+
+export async function downloadSellerDocument(userId: number): Promise<Blob> {
+  const { data } = await api.get<Blob>(`/api/seller-applications/${userId}/document`, { responseType: "blob" });
   return data;
 }
 

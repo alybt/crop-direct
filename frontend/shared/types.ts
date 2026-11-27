@@ -1,4 +1,5 @@
 export type Role = "admin" | "manager" | "buyer";
+export type SellerStatus = "not_applied" | "pending" | "approved" | "rejected" | "revoked";
 
 export type Numeric = number | string | null | undefined;
 
@@ -9,9 +10,23 @@ export interface User {
   last_name: string;
   email: string;
   role: Role;
+  primary_role?: Role;
+  active_role?: Role;
+  assigned_roles?: Role[];
+  seller_status?: SellerStatus;
+  seller_rejection_reason?: string | null;
   verification?: string | null;
   full_name?: string;
   documents?: DocumentRecord[];
+}
+
+export interface SellerApplication {
+  user_id: number;
+  user: Pick<User, "first_name" | "last_name" | "email">;
+  status: Exclude<SellerStatus, "not_applied">;
+  document_type?: string | null;
+  has_document: boolean;
+  reason?: string | null;
 }
 
 export interface DocumentRecord {
@@ -116,6 +131,7 @@ export interface Listing {
   asking_price_per_kg?: Numeric;
   is_transportation_avail?: boolean | null;
   status?: string | null;
+  bidding_closed?: boolean;
   stock?: Stock;
   offers?: Offer[];
 }

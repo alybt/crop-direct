@@ -12,6 +12,9 @@ class CycleController extends Controller
     public function index(Request $request): JsonResponse
     {
         $query = Cycle::with(['crop', 'farmer', 'calculator']);
+        if ($sellerId = $request->attributes->get('seller_id')) {
+            $query->where('farmer_id', $sellerId);
+        }
 
         if ($request->filled('farmer_id')) {
             $query->where('farmer_id', $request->farmer_id);
@@ -67,6 +70,10 @@ class CycleController extends Controller
 
     public function update(Request $request, Cycle $cycle): JsonResponse
     {
+        if ($request->has('farmer_id') && (string) $request->input('farmer_id') !== (string) $cycle->farmer_id) {
+            abort_unless($request->user('sanctum')?->role === 'admin', 403);
+        }
+
         $validated = $request->validate([
             'crop_id' => 'sometimes|required|exists:crops,id',
             'farmer_id' => 'sometimes|required|exists:users,id',

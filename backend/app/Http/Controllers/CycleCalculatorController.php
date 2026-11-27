@@ -11,6 +11,9 @@ class CycleCalculatorController extends Controller
     public function index(Request $request): JsonResponse
     {
         $query = CycleCalculator::with('cycle');
+        if ($sellerId = $request->attributes->get('seller_id')) {
+            $query->whereHas('cycle', fn ($cycle) => $cycle->where('farmer_id', $sellerId));
+        }
 
         if ($request->filled('cycle_id')) {
             $query->where('cycle_id', $request->cycle_id);

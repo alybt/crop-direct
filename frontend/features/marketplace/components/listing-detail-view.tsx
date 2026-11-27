@@ -74,13 +74,16 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
 
   const { data, loading, error, refetch } = useAsync<ListingDetailData>(async () => {
     const listing = await getListing(listingId);
-    const cycleId = listing.stock?.cycle_id;
+    const ownsListing = listing.stock?.cycle?.farmer_id === user?.id;
+    const cycleId = user?.role === "admin" || (ownsListing && user?.role === "manager" && user.seller_status === "approved")
+      ? listing.stock?.cycle_id
+      : undefined;
     const [offers, cycle] = await Promise.all([
-      listOffers({ listing_id: listingId }),
+      user ? listOffers({ listing_id: listingId }) : Promise.resolve([]),
       cycleId ? getCycle(cycleId) : Promise.resolve(null),
     ]);
     return { listing, offers, cycle };
-  }, [listingId]);
+  }, [listingId, user?.id, user?.role, user?.seller_status]);
 
   if (loading && !data) {
     return <PageLoading label="Loading listing details…" />;
@@ -103,7 +106,8 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
   }
 
   const { listing, offers, cycle } = data;
-  const isOwner = user?.role === "manager" && listing.stock?.cycle?.farmer_id === user.id;
+  const ownsListing = listing.stock?.cycle?.farmer_id === user?.id;
+  const isOwner = ownsListing && user?.role === "manager" && user.seller_status === "approved";
   const isAdmin = user?.role === "admin";
   const isBuyer = user?.role === "buyer";
   const available = listingAvailable(listing);
@@ -111,7 +115,10 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
   const lotValue = available * askingPrice;
   const manager = listing.stock?.cycle?.farmer;
   const breakEven = cycle ? breakEvenPrice(cyclePuhunan(cycle), cycleYield(cycle)) : 0;
-  const myOffer = offers.find((offer) => offer.buyer_id === user?.id);
+  const myOffers = offers.filter((offer) => offer.buyer_id === user?.id).sort((a, b) => b.id - a.id);
+  const myOffer = myOffers.find((offer) => offer.status === "accepted")
+    ?? myOffers.find((offer) => offer.status === "pending")
+    ?? myOffers[0];
   const visibleOffers = isOwner || isAdmin ? offers : myOffer ? [myOffer] : [];
   const verification = manager?.verification ?? "unverified";
 
@@ -222,14 +229,15 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
             </CardContent>
           </Card>
 
-          {isBuyer ? (
+          {isBuyer && ownsListing ? (
+            <Alert tone="info" title="Your listing">You cannot bid on your own listing.</Alert>
+          ) : isBuyer ? (
             <BuyerOfferCard
               listing={listing}
               available={available}
               askingPrice={askingPrice}
               myOffer={myOffer}
               verification={user?.verification ?? "unverified"}
-              buyerId={user?.id ?? 0}
               onSaved={(message) => {
                 toast({ title: message, variant: "success" });
                 refetch();
@@ -382,7 +390,6 @@ function BuyerOfferCard({
   askingPrice,
   myOffer,
   verification,
-  buyerId,
   onSaved,
 }: {
   listing: Listing;
@@ -390,7 +397,6 @@ function BuyerOfferCard({
   askingPrice: number;
   myOffer: Offer | undefined;
   verification: string;
-  buyerId: number;
   onSaved: (message: string) => void;
 }) {
   const pending = myOffer?.status === "pending";
@@ -412,7 +418,8 @@ function BuyerOfferCard({
   const priceValue = Number(price) || 0;
   const total = priceValue * available;
   const verified = verification === "verified";
-  const canEdit = !myOffer || pending;
+  const biddingOpen = (listing.status ?? "available") === "available" && !listing.bidding_closed;
+  const canEdit = biddingOpen && (!myOffer || pending);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -429,12 +436,9 @@ function BuyerOfferCard({
         onSaved("Private offer updated");
       } else {
         await createOffer({
-          buyer_id: buyerId,
           listing_id: listing.id,
           offered_price_per_kg: priceValue,
           valid_until: validUntil || null,
-          status: "pending",
-          verification,
         });
         onSaved("Private offer submitted");
       }
@@ -449,7 +453,7 @@ function BuyerOfferCard({
     <Card>
       <CardHeader>
         <div>
-          <CardTitle>{pending ? "Your private offer" : "Submit a private offer"}</CardTitle>
+          <CardTitle>{myOffer ? "Your private offer" : biddingOpen ? "Submit a private offer" : "Bidding closed"}</CardTitle>
           <p className="mt-1 text-sm text-stone-500">
             {kg(available)} lot · asking {peso(askingPrice)}/kg
           </p>
@@ -480,8 +484,10 @@ function BuyerOfferCard({
         {myOffer && !pending ? (
           <Alert tone="info" title="This offer is no longer editable">
             {myOffer.status === "accepted"
-              ? "The seller accepted your offer. Check your deals page for the next steps."
-              : `Your offer is ${OFFER_STATUS_LABELS[myOffer.status ?? ""] ?? myOffer.status}. You can submit a new offer only if the listing is still available.`}
+              ? "The seller awarded your offer. Check your deals page for the next steps."
+              : myOffer.status === "lost"
+                ? "The seller selected another offer for this listing."
+                : `Your offer status is ${OFFER_STATUS_LABELS[myOffer.status ?? ""] ?? titleCase(myOffer.status)}.`}
             {myOffer.status === "accepted" ? (
               <div className="mt-2">
                 <LinkButton href="/deals" size="sm">

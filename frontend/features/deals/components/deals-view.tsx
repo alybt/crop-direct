@@ -63,7 +63,7 @@ export function DealsView() {
   const [tab, setTab] = useState<DealTab>("all");
 
   const { data: deals, loading, error, refetch } = useAsync<Deal[]>(
-    () => (user ? loadDealsForUser(user) : Promise.resolve([])),
+    () => (user ? loadDealsForUser() : Promise.resolve([])),
     [user?.id, user?.role],
   );
 

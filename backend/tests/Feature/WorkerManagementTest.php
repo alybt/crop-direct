@@ -81,6 +81,8 @@ class WorkerManagementTest extends TestCase
             ->assertJsonPath('0.last_name', 'Santos')
             ->assertJsonPath('0.salary', '99999999.99')
             ->assertJsonPath('0.expenses_count', 1);
+        $this->getJson("/api/cycles/{$cycle->id}")->assertNotFound();
+        Sanctum::actingAs($manager);
         $this->getJson("/api/cycles/{$cycle->id}")
             ->assertJsonPath('expenses.0.worker.name', 'Danilo Santos');
         $this->patchJson("/api/workers/{$id}", ['salary' => null])
@@ -235,12 +237,17 @@ class WorkerManagementTest extends TestCase
 
     private function createUser(string $role): User
     {
-        return User::create([
+        $user = User::create([
             'first_name' => 'Test',
             'last_name' => 'User',
             'email' => fake()->unique()->safeEmail(),
             'password' => 'test-password',
             'role' => $role,
         ]);
+        if ($role === 'manager') {
+            $user->sellerApplication()->create(['status' => 'approved']);
+        }
+
+        return $user;
     }
 }

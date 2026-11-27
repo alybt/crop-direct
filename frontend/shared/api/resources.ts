@@ -285,12 +285,9 @@ export function getOffer(id: number): Promise<Offer> {
 }
 
 export function createOffer(payload: {
-  buyer_id: number;
   listing_id: number;
   offered_price_per_kg: number;
   valid_until?: string | null;
-  status?: string;
-  verification?: string;
 }): Promise<Offer> {
   return postOne<Offer>("/api/offers", payload);
 }
@@ -317,10 +314,7 @@ export function getDeal(id: number): Promise<Deal> {
 
 export function createDeal(payload: {
   offer_id: number;
-  agreed_price_per_kg?: number;
-  agree_price_per_kg?: number;
   delivery_date?: string | null;
-  status?: string;
 }): Promise<Deal> {
   return postOne<Deal>("/api/deals", payload);
 }

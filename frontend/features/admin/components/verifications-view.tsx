@@ -1,5 +1,7 @@
 "use client";
 
+import { SellerApplicationsView } from "./seller-applications-view";
+
 import { useMemo, useState } from "react";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { useToast } from "@/shared/providers/toast-provider";
@@ -49,7 +51,7 @@ export function VerificationsView() {
 
   const documents = useMemo(() => data?.documents ?? [], [data]);
   const users = useMemo(() => data?.users ?? [], [data]);
-  const buyers = users.filter((item) => item.role === "buyer");
+  const buyers = users.filter((item) => (item.assigned_roles ?? [item.role]).includes("buyer"));
 
   const counts = {
     pending: documents.filter((document) => document.status === "pending" || !document.status).length,
@@ -114,14 +116,16 @@ export function VerificationsView() {
     <div className="space-y-6">
       <PageHeader
         eyebrow="Trust & safety"
-        title="Buyer verification queue"
-        description="Review buyer documents, approve legitimate businesses, and keep the marketplace trustworthy."
+        title="Account verification"
+        description="Review Buyer documents and Seller applications."
         actions={
           <Button variant="outline" size="sm" onClick={refetch}>
             <RefreshCw size={14} /> Refresh
           </Button>
         }
       />
+
+      <SellerApplicationsView />
 
       {error ? (
         <Alert tone="error" title="Could not load documents">
