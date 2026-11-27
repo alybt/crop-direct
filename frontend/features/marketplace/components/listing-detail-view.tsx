@@ -44,6 +44,7 @@ import {
   peso,
   titleCase,
 } from "@/shared/lib/format";
+import { cycleCropSummary } from "@/shared/lib/cycles";
 import { PageHeader } from "@/shared/ui/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
 import { Badge } from "@/shared/ui/badge";
@@ -297,7 +298,7 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
                 <Badge tone={VERIFICATION_TONES[verification] ?? "stone"} dot>
                   {VERIFICATION_LABELS[verification] ?? "Not submitted"}
                 </Badge>
-                {cycle ? <Badge tone="stone">{cycle.tree_count ?? "—"} trees</Badge> : null}
+                {cycle ? <Badge tone="stone">{cycleCropSummary(cycle)}</Badge> : null}
               </div>
               <div className="mt-4 space-y-2 border-t border-stone-100 pt-3 text-xs">
                 <div className="flex justify-between gap-2">

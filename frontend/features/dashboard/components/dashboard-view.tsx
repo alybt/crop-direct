@@ -46,6 +46,8 @@ import {
 } from "@/shared/lib/format";
 import {
   cropName,
+  cycleCropNamesLabel,
+  cycleCropSummary,
   currentCycle,
   cycleDaysRemaining,
   cycleProgress,
@@ -472,7 +474,7 @@ function ManagerDashboard({ scope }: { scope: CycleScope }) {
               </p>
               <CardTitle className="mt-1">
                 {activeCycleOngoing ? "You're in: " : "In view: "}
-                {cropName(activeCycle)}
+                {cycleCropNamesLabel(activeCycle)}
               </CardTitle>
               <p className="mt-1 flex flex-wrap items-center gap-1.5 text-sm text-stone-500">
                 <Calendar size={13} />
@@ -486,9 +488,7 @@ function ManagerDashboard({ scope }: { scope: CycleScope }) {
                 {cycleStatusLabel(activeCycle.status)}
               </Badge>
               <span className="text-[11px] text-stone-400">
-                {activeCycle.tree_count
-                  ? `${activeCycle.tree_count} plants`
-                  : "Plant count not set"}
+                {cycleCropSummary(activeCycle)}
               </span>
             </div>
           </CardHeader>
@@ -741,9 +741,7 @@ function ManagerDashboard({ scope }: { scope: CycleScope }) {
 
                         <div className="mt-3 flex items-center justify-between">
                           <span className="text-[11px] text-stone-500">
-                            {cycle.tree_count
-                              ? `${cycle.tree_count} plants`
-                              : "Plant count not set"}
+                            {cycleCropSummary(cycle)}
                           </span>
                           <Link
                             href="/harvest"

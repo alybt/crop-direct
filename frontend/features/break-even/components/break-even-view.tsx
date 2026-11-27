@@ -23,6 +23,7 @@ import {
   targetSellingPrice,
   trueNetProfit,
 } from "@/shared/lib/finance";
+import { cycleCropNamesLabel, cycleCropSummary } from "@/shared/lib/cycles";
 import { dateLabel, kg, num, percent, peso } from "@/shared/lib/format";
 import { PageHeader } from "@/shared/ui/page-header";
 import { StatCard } from "@/shared/ui/stat-card";
@@ -241,7 +242,7 @@ export function BreakEvenView() {
                   >
                     {(cycles ?? []).map((item) => (
                       <option key={item.id} value={item.id}>
-                        {item.crop?.crop_name ?? "Mango cycle"} · {dateLabel(item.date_from)}
+                        {cycleCropNamesLabel(item)} · {dateLabel(item.date_from)}
                       </option>
                     ))}
                   </Select>
@@ -250,7 +251,7 @@ export function BreakEvenView() {
               <div className="flex flex-wrap gap-2">
                 <Badge tone="stone">Puhunan {peso(puhunan)}</Badge>
                 <Badge tone="stone">
-                  <Leaf size={12} /> {cycle.tree_count ?? "—"} trees
+                  <Leaf size={12} /> {cycleCropSummary(cycle)}
                 </Badge>
                 <Badge tone={cycle.calculator ? "emerald" : "amber"} dot>
                   {cycle.calculator ? "Target saved" : "Not saved yet"}

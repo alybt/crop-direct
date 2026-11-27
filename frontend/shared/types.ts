@@ -108,6 +108,17 @@ export interface CycleCalculator {
   cycle?: Cycle;
 }
 
+/** A crop attached to a cycle through the cycle_crop pivot. */
+export interface CycleCropEntry extends Crop {
+  pivot?: {
+    cycle_id: number;
+    crop_id: number;
+    quantity?: Numeric | null;
+    created_at?: string | null;
+    updated_at?: string | null;
+  };
+}
+
 export interface Cycle {
   id: number;
   crop_id: number;
@@ -124,6 +135,8 @@ export interface Cycle {
   date_to?: string | null;
   duration_days?: number | null;
   crop?: Crop;
+  /** Crops attached through the cycle_crop pivot, each with its own quantity. */
+  crops?: CycleCropEntry[];
   farmer?: User;
   calculator?: CycleCalculator | null;
   expenses?: Expense[];

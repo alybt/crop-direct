@@ -198,7 +198,9 @@ export function getCycle(id: number): Promise<Cycle> {
 export function createCycle(payload: {
   crop_id: number;
   farmer_id: number;
+  /** Legacy single-crop count; use `crops` for per-crop quantities. */
   tree_count?: number | null;
+  crops?: Array<{ crop_id: number; quantity?: number | null }>;
   total_puhunan?: number | null;
   status?: string;
   target_profit?: number | null;

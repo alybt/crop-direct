@@ -266,6 +266,12 @@ class DatabaseSeeder extends Seeder
             'date_to' => now()->addDays(65)->toDateString(),
         ]);
 
+        // Per-crop quantities on the pivot. Kept in sync with the legacy
+        // tree_count values so old screens and new screens agree.
+        $cycle1->crops()->sync([$mango->id => ['quantity' => $cycle1->tree_count]]);
+        $cycle2->crops()->sync([$mango->id => ['quantity' => $cycle2->tree_count]]);
+        $bananaCycle->crops()->sync([$banana->id => ['quantity' => $bananaCycle->tree_count]]);
+
         // 6. Cycle Calculators
         CycleCalculator::create([
             'cycle_id' => $cycle1->id,

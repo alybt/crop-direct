@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -58,6 +59,17 @@ class Cycle extends Model
     public function crop(): BelongsTo
     {
         return $this->belongsTo(Crop::class, 'crop_id');
+    }
+
+    /**
+     * Crops carried by this cycle, each with its own tree/plant quantity on
+     * the pivot. The legacy `crop()` relation stays for older clients.
+     */
+    public function crops(): BelongsToMany
+    {
+        return $this->belongsToMany(Crop::class, 'cycle_crop', 'cycle_id', 'crop_id')
+            ->withPivot('quantity')
+            ->withTimestamps();
     }
 
     public function farmer(): BelongsTo
