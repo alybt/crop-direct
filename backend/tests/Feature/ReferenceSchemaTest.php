@@ -34,7 +34,7 @@ class ReferenceSchemaTest extends TestCase
             'end_date' => '2026-04-16',
         ])
             ->assertCreated()
-            ->assertJsonPath('length_days', 105)
+            ->assertJsonPath('length_days', 106)
             ->assertJsonPath('stage', 'planning');
 
         $created = Cycle::where('tree_count', 115)->firstOrFail();

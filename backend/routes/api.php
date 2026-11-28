@@ -11,6 +11,7 @@ use App\Http\Controllers\CropController;
 use App\Http\Controllers\CropCategoryController;
 use App\Http\Controllers\WorkerController;
 use App\Http\Controllers\CycleController;
+use App\Http\Controllers\ProductionStageController;
 use App\Http\Controllers\CycleCalculatorController;
 use App\Http\Controllers\ExpenseController;
 use App\Http\Controllers\ExpenseItemController;
@@ -143,6 +144,7 @@ Route::apiResource('workers', WorkerController::class)
     ->middleware(['auth:sanctum', 'can:manage-workers']);
 Route::middleware(['auth:sanctum', SellerWorkspace::class])->group(function () {
     Route::apiResource('cycles', CycleController::class);
+    Route::post('cycles/{cycle}/production-stages/{stage}', [ProductionStageController::class, 'update']);
     Route::apiResource('cycle-calculators', CycleCalculatorController::class);
     Route::apiResource('cycle-metrics', CycleMetricController::class);
     Route::apiResource('cycle-profit-shares', CycleProfitShareController::class);

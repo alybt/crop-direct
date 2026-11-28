@@ -106,6 +106,8 @@ class DualRoleTest extends TestCase
             'crop_id' => Crop::create(['crop_name' => 'Mango'])->id,
             'farmer_id' => $id,
             'total_puhunan' => 200,
+            'starting_date' => '2026-11-28',
+            'end_date' => '2026-11-30',
         ])->assertCreated()->json('id');
         $stock = $this->postJson('/api/stocks', [
             'cycle_id' => $cycle, 'quantity_harvested_kg' => 100,

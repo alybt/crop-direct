@@ -94,6 +94,11 @@ class Cycle extends Model
         return $this->hasMany(Expense::class, 'cycle_id');
     }
 
+    public function productionStages(): HasMany
+    {
+        return $this->hasMany(ProductionStage::class);
+    }
+
     public function results(): HasMany
     {
         return $this->hasMany(Result::class, 'cycle_id');

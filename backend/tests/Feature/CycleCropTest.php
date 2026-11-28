@@ -47,11 +47,13 @@ class CycleCropTest extends TestCase
             'crop_id' => $crops[0]->id,
             'farmer_id' => $manager->id,
             'tree_count' => 10,
+            'starting_date' => '2026-11-28',
+            'end_date' => '2026-12-28',
             'crops' => [
                 ['crop_id' => $crops[0]->id, 'quantity' => 25],
                 ['crop_id' => $crops[1]->id, 'quantity' => 40],
             ],
-        ])->assertCreated()->assertJsonCount(2, 'crops');
+        ])->assertCreated()->assertJsonCount(2, 'crops')->assertJsonPath('length_days', 31);
 
         $cycle = Cycle::findOrFail($response->json('id'));
         $this->assertSame(
@@ -70,8 +72,11 @@ class CycleCropTest extends TestCase
             'crop_id' => $crop->id,
             'farmer_id' => $manager->id,
             'tree_count' => 75,
+            'date_from' => '2026-11-28',
+            'date_to' => '2026-11-28',
         ])->assertCreated()
             ->assertJsonCount(1, 'crops')
+            ->assertJsonPath('length_days', 1)
             ->assertJsonPath('crops.0.pivot.quantity', 75);
 
         $this->assertDatabaseHas('cycle_crop', [
@@ -89,6 +94,8 @@ class CycleCropTest extends TestCase
             'crop_id' => $crops[0]->id,
             'farmer_id' => $manager->id,
             'tree_count' => 10,
+            'starting_date' => '2026-11-28',
+            'end_date' => '2026-11-30',
             'crops' => [
                 ['crop_id' => $crops[0]->id, 'quantity' => 10],
                 ['crop_id' => $crops[1]->id, 'quantity' => 20],
@@ -113,9 +120,62 @@ class CycleCropTest extends TestCase
         $this->postJson('/api/cycles', [
             'crop_id' => $crop->id,
             'farmer_id' => $manager->id,
+            'starting_date' => '2026-11-28',
+            'end_date' => '2026-11-30',
             'crops' => [
                 ['crop_id' => 999999, 'quantity' => 5],
             ],
         ])->assertStatus(422)->assertJsonValidationErrors('crops.0.crop_id');
+    }
+
+    public function test_creation_requires_real_calendar_dates_in_chronological_order(): void
+    {
+        $cycle = Cycle::firstOrFail();
+        $path = '/api/cycles';
+        $payload = ['crop_id' => $cycle->crop_id, 'farmer_id' => $cycle->farmer_id];
+        $count = Cycle::count();
+
+        $this->postJson($path, $payload)->assertUnprocessable()
+            ->assertJsonValidationErrors(['starting_date', 'end_date']);
+        $this->postJson($path, $payload + ['starting_date' => '', 'end_date' => '2026-11-28'])
+            ->assertUnprocessable()->assertJsonValidationErrors('starting_date');
+        $this->postJson($path, $payload + ['starting_date' => '2026-11-28', 'end_date' => ''])
+            ->assertUnprocessable()->assertJsonValidationErrors('end_date');
+        $this->postJson($path, $payload + ['starting_date' => '2027-02-29', 'end_date' => '2027-03-01'])
+            ->assertUnprocessable()->assertJsonValidationErrors('starting_date');
+        $this->postJson($path, $payload + ['starting_date' => '2026-11-28', 'end_date' => '2026-11-17'])
+            ->assertUnprocessable()->assertJsonPath(
+                'errors.end_date.0', 'Planned cycle end date must be on or after the planned cycle start date.'
+            );
+        $this->postJson($path, $payload + [
+            'starting_date' => '2026-11-28', 'date_from' => '2026-11-27', 'end_date' => '2026-11-30',
+        ])->assertUnprocessable()->assertJsonValidationErrors('date_from');
+        $this->assertSame($count, Cycle::count());
+    }
+
+    public function test_schedule_uses_inclusive_days_across_years_and_leap_days_and_persists_changes(): void
+    {
+        $legacy = Cycle::firstOrFail();
+        $payload = ['crop_id' => $legacy->crop_id, 'farmer_id' => $legacy->farmer_id];
+        $created = $this->postJson('/api/cycles', $payload + [
+            'starting_date' => '2027-12-31', 'date_to' => '2028-03-01', 'length_days' => 1,
+        ])->assertCreated()->assertJsonPath('length_days', 62);
+        $path = '/api/cycles/'.$created->json('id');
+
+        $this->patchJson($path, ['date_from' => '2028-03-02'])
+            ->assertUnprocessable()->assertJsonValidationErrors('end_date');
+        $this->getJson($path)->assertOk()->assertJsonPath('length_days', 62);
+        $this->patchJson($path, ['date_from' => '2028-02-28', 'length_days' => 0])
+            ->assertOk()->assertJsonPath('length_days', 3);
+        $this->getJson($path)->assertOk()->assertJsonPath('length_days', 3);
+        $saved = Cycle::findOrFail($created->json('id'));
+        $this->assertSame('2028-02-28', $saved->starting_date->toDateString());
+        $this->assertSame('2028-02-28', $saved->date_from->toDateString());
+        $this->assertSame('2028-03-01', $saved->end_date->toDateString());
+        $this->assertSame('2028-03-01', $saved->date_to->toDateString());
+        $this->assertSame(3, $saved->length_days);
+
+        $this->patchJson("/api/cycles/{$legacy->id}", ['target_profit' => 100])->assertOk();
+        $this->assertSame($legacy->length_days, $legacy->fresh()->length_days);
     }
 }

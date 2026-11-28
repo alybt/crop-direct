@@ -134,6 +134,17 @@ export interface CycleCropEntry extends Crop {
   };
 }
 
+export interface ProductionStage {
+  stage: string;
+  start_date: string;
+  estimated_duration_days: number;
+  expected_end_date: string;
+  actual_end_date: string | null;
+  actual_duration_days: number | null;
+  schedule_variance_days: number | null;
+  status: "in_progress" | "overdue" | "completed";
+}
+
 export interface Cycle {
   id: number;
   crop_id: number;
@@ -157,6 +168,7 @@ export interface Cycle {
   expenses?: Expense[];
   results?: ResultRecord[];
   stocks?: Stock[];
+  production_stages?: ProductionStage[];
   metrics?: CycleMetric[];
   profit_shares?: CycleProfitShare[];
 }

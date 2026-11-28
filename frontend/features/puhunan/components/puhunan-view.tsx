@@ -22,7 +22,6 @@ import type { Crop, CropCategory, CropType, Cycle, Expense, HarvestModel, Worker
 import {
   CROP_TYPES,
   CROP_TYPE_LABELS,
-  CYCLE_STAGES,
   EXPENSE_CATEGORIES,
   EXPENSE_STAGES,
   HARVEST_MODELS,
@@ -36,7 +35,8 @@ import {
   puhunanPerKg,
   totalExpenses,
 } from "@/shared/lib/finance";
-import { addDaysInput, dateLabel, kg, num, peso, titleCase, todayInput } from "@/shared/lib/format";
+import { dateLabel, kg, num, peso, titleCase, todayInput } from "@/shared/lib/format";
+import { ProductionTimeline } from "./production-timeline";
 import {
   cropName,
   cycleCropNamesLabel,
@@ -192,7 +192,7 @@ export function PuhunanView() {
   );
   const stageTotals = groupSum(
     expenses,
-    (expense) => stageLabel(expense.stage),
+    (expense) => expense.stage ?? "whole_cycle",
     (expense) => Number(expense.amount) || 0,
   );
   const salaryCommitment = (workers ?? []).reduce(
@@ -410,7 +410,7 @@ export function PuhunanView() {
                   {cycleStatusLabel(selectedCycle.status)}
                 </Badge>
                 <Badge tone="stone">
-                  <Calendar size={12} /> {dateLabel(selectedCycle.date_from)} –{" "}
+                  <Calendar size={12} /> Planned cycle dates {dateLabel(selectedCycle.date_from)} –{" "}
                   {dateLabel(selectedCycle.date_to)}
                 </Badge>
                 {cycleCropQuantityLabels(selectedCycle).map((label, index) => (
@@ -610,27 +610,13 @@ export function PuhunanView() {
               <Badge tone="emerald">{stageLabel(selectedCycle.stage)}</Badge>
             </CardHeader>
             <CardContent className="space-y-5">
-              <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
-                {CYCLE_STAGES.map((stage) => {
-                  const total = stageTotals.find((entry) => entry.label === stage.label)?.value ?? 0;
-                  const active = selectedCycle.stage === stage.value;
-
-                  return (
-                    <div
-                      key={stage.value}
-                      className={`rounded-xl border p-3 ${
-                        active
-                          ? "border-brand-300 bg-brand-50"
-                          : "border-stone-200 bg-stone-50"
-                      }`}
-                    >
-                      <p className="text-xs font-semibold text-stone-800">{stage.label}</p>
-                      <p className="mt-1 text-[11px] leading-4 text-stone-500">{stage.detail}</p>
-                      <p className="mt-2 text-xs font-semibold text-brand-700">{peso(total)}</p>
-                    </div>
-                  );
-                })}
-              </div>
+              <ProductionTimeline
+                key={selectedCycle.id}
+                cycle={selectedCycle}
+                totals={stageTotals}
+                canEdit={isManager}
+                onSaved={refetch}
+              />
 
               <div>
                 <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-stone-400">
@@ -1385,6 +1371,22 @@ function CropModal({
   );
 }
 
+const CYCLE_DATE_ORDER_ERROR = "Planned cycle end date must be on or after the planned cycle start date.";
+
+function localDateInput(): string {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${month}-${day}`;
+}
+
+function calendarDay(value: string): number | null {
+  if (!/^[1-9]\d{3}-\d{2}-\d{2}$/.test(value)) return null;
+  const timestamp = Date.parse(`${value}T00:00:00Z`);
+  if (!Number.isFinite(timestamp) || new Date(timestamp).toISOString().slice(0, 10) !== value) return null;
+  return timestamp / 86_400_000;
+}
+
 function CycleModal({
   open,
   onClose,
@@ -1407,10 +1409,9 @@ function CycleModal({
   const [creatingCrop, setCreatingCrop] = useState(false);
   const [cropError, setCropError] = useState<string | null>(null);
   const [totalPuhunan, setTotalPuhunan] = useState("");
-  const [startingDate, setStartingDate] = useState(todayInput());
-  const [endDate, setEndDate] = useState(addDaysInput(105));
-  const [stage, setStage] = useState<string>(CYCLE_STAGES[0].value);
-  const [status, setStatus] = useState("ongoing");
+  const [startingDate, setStartingDate] = useState(localDateInput);
+  const [endDate, setEndDate] = useState("");
+  const [endDateCleared, setEndDateCleared] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -1425,19 +1426,38 @@ function CycleModal({
       setNewCropName("");
       setCropError(null);
       setTotalPuhunan("");
-      setStartingDate(todayInput());
-      setEndDate(addDaysInput(105));
-      setStage(CYCLE_STAGES[0].value);
-      setStatus("ongoing");
+      setStartingDate(localDateInput());
+      setEndDate("");
+      setEndDateCleared(false);
       setError(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialCropId]);
 
-  const lengthDays =
-    startingDate && endDate
-      ? Math.max(0, Math.round((new Date(endDate).getTime() - new Date(startingDate).getTime()) / 86_400_000))
-      : null;
+  const startDay = calendarDay(startingDate);
+  const endDay = calendarDay(endDate);
+  const datesReversed = startDay !== null && endDay !== null && endDay < startDay;
+  const lengthDays = startDay !== null && endDay !== null && !datesReversed ? endDay - startDay + 1 : null;
+  const cropIds = cropRows.map((row) => row.cropId);
+  const cropsValid = cropIds.length > 0 && new Set(cropIds).size === cropIds.length
+    && cropIds.every((id) => crops.some((crop) => String(crop.id) === id));
+  const quantitiesValid = cropRows.every(({ quantity }) => {
+    const value = Number(quantity);
+    return Number.isSafeInteger(value) && value >= 0;
+  });
+  const puhunanValid = Number.isFinite(Number(totalPuhunan)) && Number(totalPuhunan) >= 0;
+  const canSubmit = lengthDays !== null && cropsValid && quantitiesValid && puhunanValid && !creatingCrop;
+  const endDateError = datesReversed || endDateCleared ? CYCLE_DATE_ORDER_ERROR
+    : endDate && endDay === null ? "Enter a valid planned cycle end date." : undefined;
+
+  function changeStartDate(value: string) {
+    const day = calendarDay(value);
+    setStartingDate(value);
+    if (day !== null && endDay !== null && endDay < day) {
+      setEndDate("");
+      setEndDateCleared(true);
+    }
+  }
 
   function updateCropRow(index: number, patch: { cropId?: string; quantity?: string }) {
     setCropRows((rows) => rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
@@ -1470,16 +1490,11 @@ function CycleModal({
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (saving || !canSubmit || !event.currentTarget.reportValidity()) return;
     setSaving(true);
     setError(null);
-    const selectedRows = cropRows.filter((row) => row.cropId);
-    if (selectedRows.length === 0) {
-      setError("Select at least one crop.");
-      setSaving(false);
-      return;
-    }
 
-    const crops = selectedRows.map((row) => ({
+    const crops = cropRows.map((row) => ({
       crop_id: Number(row.cropId),
       quantity: row.quantity ? Number(row.quantity) : null,
     }));
@@ -1493,13 +1508,9 @@ function CycleModal({
         tree_count: totalQuantity > 0 ? totalQuantity : null,
         crops,
         total_puhunan: totalPuhunan ? Number(totalPuhunan) : null,
-        status,
-        stage,
-        length_days: lengthDays,
-        starting_date: startingDate || null,
-        end_date: endDate || null,
-        date_from: startingDate || null,
-        date_to: endDate || null,
+        status: "planning",
+        starting_date: startingDate,
+        end_date: endDate,
       });
       onSaved(cycle);
     } catch (reason: unknown) {
@@ -1524,7 +1535,7 @@ function CycleModal({
             type="submit"
             form="cycle-form"
             loading={saving}
-            disabled={!cropRows.some((row) => row.cropId)}
+            disabled={!canSubmit}
           >
             Create cycle
           </Button>
@@ -1631,41 +1642,37 @@ function CycleModal({
           </Field>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Starting date" required>
+          <Field label="Planned cycle start" required
+            error={startingDate && startDay === null ? "Enter a valid planned cycle start date." : undefined}>
             <Input
               type="date"
               required
+              min="1000-01-01"
+              max="9999-12-31"
+              aria-label="Planned cycle start"
               value={startingDate}
-              onChange={(event) => setStartingDate(event.target.value)}
+              onChange={(event) => changeStartDate(event.target.value)}
             />
           </Field>
-          <Field label="End date" required>
+          <Field label="Planned cycle end" required>
             <Input
               type="date"
               required
+              min={startDay === null ? "1000-01-01" : startingDate}
+              max="9999-12-31"
+              aria-label="Planned cycle end"
+              aria-invalid={Boolean(endDateError)}
+              aria-describedby={endDateError ? "cycle-end-date-error" : undefined}
               value={endDate}
-              onChange={(event) => setEndDate(event.target.value)}
+              onChange={(event) => {
+                setEndDate(event.target.value);
+                setEndDateCleared(false);
+              }}
             />
+            {endDateError ? <p id="cycle-end-date-error" role="alert" className="text-xs font-medium text-red-600">{endDateError}</p> : null}
           </Field>
         </div>
-        <Field label="Production stage" hint={`Planned cycle length: ${lengthDays ?? 0} days`}>
-          <Select value={stage} onChange={(event) => setStage(event.target.value)}>
-            {CYCLE_STAGES.map((item) => (
-              <option key={item.value} value={item.value}>
-                {item.label} — {item.detail}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Field label="Status">
-          <Select value={status} onChange={(event) => setStatus(event.target.value)}>
-            <option value="planning">Planning</option>
-            <option value="ongoing">Ongoing</option>
-            <option value="harvested">Harvested</option>
-            <option value="ended">Ended</option>
-            <option value="archived">Archived</option>
-          </Select>
-        </Field>
+        {lengthDays != null ? <p className="text-sm text-stone-500">Planned cycle length {lengthDays} days</p> : null}
       </form>
     </Modal>
   );

@@ -24,6 +24,7 @@ import type {
   Offer,
   PayrexCheckoutResponse,
   Payment,
+  ProductionStage,
   Refund,
   ResultRecord,
   Role,
@@ -217,6 +218,15 @@ export function createCycle(payload: {
 
 export function updateCycle(id: number, payload: Partial<Cycle>): Promise<Cycle> {
   return patchOne<Cycle>(`/api/cycles/${id}`, payload);
+}
+
+export type StageChange =
+  | { action: "start" | "schedule"; start_date: string; estimated_duration_days: number }
+  | { action: "complete"; actual_end_date: string }
+  | { action: "correct"; start_date: string; estimated_duration_days: number; actual_end_date: string };
+
+export function updateProductionStage(cycleId: number, stage: string, change: StageChange): Promise<ProductionStage> {
+  return postOne<ProductionStage>(`/api/cycles/${cycleId}/production-stages/${stage}`, change);
 }
 
 export function deleteCycle(id: number): Promise<void> {
