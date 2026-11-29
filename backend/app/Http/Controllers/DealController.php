@@ -7,6 +7,7 @@ use App\Models\Deal;
 use App\Models\DealInspection;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 
@@ -14,7 +15,12 @@ class DealController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $query = Deal::with(['offer.buyer', 'offer.listing.stock.cycle.crop']);
+        $query = Deal::with([
+            'offer.buyer',
+            'offer.listing.stock.cycle.crop',
+            'offer.listing.stock.cycle.farmer',
+            'offer.listing.components.stock.cycle.crop',
+        ]);
 
         if ($request->filled('offer_id')) {
             $query->where('offer_id', $request->offer_id);
@@ -25,10 +31,16 @@ class DealController extends Controller
         }
 
         if ($request->has('per_page')) {
-            return response()->json($query->paginate((int) $request->per_page));
+            $deals = $query->paginate((int) $request->per_page);
+            $this->exposeListingPuhunan($deals, $request);
+
+            return response()->json($deals);
         }
 
-        return response()->json($query->get());
+        $deals = $query->get();
+        $this->exposeListingPuhunan($deals, $request);
+
+        return response()->json($deals);
     }
 
     public function store(Request $request): JsonResponse
@@ -52,23 +64,33 @@ class DealController extends Controller
 
         $deal = Deal::create($validated);
 
-        return response()->json($deal->load('offer'), 201);
+        $deal->load([
+            'offer.buyer',
+            'offer.listing.stock.cycle.farmer',
+            'offer.listing.components.stock.cycle.crop',
+        ]);
+        $deal->offer?->listing?->exposePuhunanTo($request->user('sanctum'));
+
+        return response()->json($deal, 201);
     }
 
-    public function show(Deal $deal): JsonResponse
+    public function show(Request $request, Deal $deal): JsonResponse
     {
-        return response()->json(
-            $deal->load([
+        $deal->load([
                 'offer.buyer',
                 'offer.listing.stock.cycle.crop',
+                'offer.listing.stock.cycle.farmer',
+                'offer.listing.components.stock.cycle.crop',
                 'adjustments',
                 'dealInspections',
                 'deliveries',
                 'payments',
                 'installments.payment',
                 'refund'
-            ])
-        );
+            ]);
+        $deal->offer?->listing?->exposePuhunanTo($request->user('sanctum'));
+
+        return response()->json($deal);
     }
 
     public function update(Request $request, Deal $deal): JsonResponse
@@ -93,7 +115,14 @@ class DealController extends Controller
             $deal->activateDeliveryBalance();
         }
 
-        return response()->json($deal->load('offer'));
+        $deal->load([
+            'offer.buyer',
+            'offer.listing.stock.cycle.farmer',
+            'offer.listing.components.stock.cycle.crop',
+        ]);
+        $deal->offer?->listing?->exposePuhunanTo($request->user('sanctum'));
+
+        return response()->json($deal);
     }
 
     /**
@@ -183,14 +212,19 @@ class DealController extends Controller
             ]);
         }
 
-        return response()->json($deal->load([
+        $deal->load([
             'offer.buyer',
             'offer.listing.stock.cycle.crop',
+            'offer.listing.stock.cycle.farmer',
+            'offer.listing.components.stock.cycle.crop',
             'adjustments',
             'dealInspections',
             'payments',
             'refund',
-        ]));
+        ]);
+        $deal->offer?->listing?->exposePuhunanTo($request->user('sanctum'));
+
+        return response()->json($deal);
     }
 
     public function destroy(Deal $deal): JsonResponse
@@ -204,5 +238,11 @@ class DealController extends Controller
                 'error' => $e->getMessage()
             ], 409);
         }
+    }
+
+    private function exposeListingPuhunan($deals, Request $request): void
+    {
+        $items = $deals instanceof LengthAwarePaginator ? $deals->getCollection() : $deals;
+        $items->each(fn (Deal $deal) => $deal->offer?->listing?->exposePuhunanTo($request->user('sanctum')));
     }
 }

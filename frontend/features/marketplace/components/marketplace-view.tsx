@@ -8,6 +8,7 @@ import { listListings } from "@/shared/api/resources";
 import type { Listing } from "@/shared/types";
 import { GRADES } from "@/shared/constants";
 import { listingAvailable } from "@/shared/lib/finance";
+import { listingGradeLabel } from "@/shared/lib/listings";
 import { displayName, gradeLabel, gradeTone, kg, num, peso } from "@/shared/lib/format";
 import { PageHeader } from "@/shared/ui/page-header";
 import { StatCard } from "@/shared/ui/stat-card";
@@ -55,9 +56,12 @@ export function MarketplaceView() {
         !query ||
         (listing.stock?.cycle?.crop?.crop_name ?? "").toLowerCase().includes(query) ||
         displayName(listing.stock?.cycle?.farmer).toLowerCase().includes(query) ||
-        gradeLabel(listing.stock?.quality_grade).toLowerCase().includes(query);
+        listingGradeLabel(listing).toLowerCase().includes(query);
       const matchesGrade =
-        grade === "all" || gradeLabel(listing.stock?.quality_grade) === grade;
+        grade === "all"
+        || (listing.components?.length
+          ? listing.components.some((component) => gradeLabel(component.stock?.quality_grade) === grade)
+          : gradeLabel(listing.stock?.quality_grade) === grade);
       const matchesTransport = !transportOnly || Boolean(listing.is_transportation_avail);
       return matchesSearch && matchesGrade && matchesTransport;
     });
@@ -229,7 +233,7 @@ export function MarketplaceView() {
               >
                 <div className="flex items-start justify-between gap-2">
                   <Badge tone={gradeTone(listing.stock?.quality_grade)}>
-                    {gradeLabel(listing.stock?.quality_grade)}
+                    {listingGradeLabel(listing)}
                   </Badge>
                   <Badge tone={listing.is_transportation_avail ? "emerald" : "stone"}>
                     {listing.is_transportation_avail ? (
@@ -248,6 +252,13 @@ export function MarketplaceView() {
                 <p className="mt-1 flex items-center gap-1.5 text-xs text-stone-500">
                   <MapPin size={12} /> Zamboanga Sibugay
                 </p>
+                {listing.components && listing.components.length > 1 ? (
+                  <p className="mt-2 text-[11px] leading-5 text-stone-500">
+                    Mix: {listing.components.map((component) =>
+                      `${gradeLabel(component.stock?.quality_grade)} · ${kg(component.quantity_kg)}`
+                    ).join(" + ")}
+                  </p>
+                ) : null}
 
                 <div className="mt-4 grid grid-cols-2 gap-2">
                   <div className="rounded-xl bg-stone-50 p-3">

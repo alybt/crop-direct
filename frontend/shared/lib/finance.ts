@@ -94,6 +94,28 @@ export function allocatedPuhunan(cycle: Cycle | undefined, quantity: Numeric): n
   return round(perKg * num(quantity));
 }
 
+export function listingPuhunan(listing: Listing, fallbackCycle?: Cycle): number {
+  const components = listing.components ?? [];
+  if (
+    components.length > 0
+    && components.every((component) => component.puhunan_per_kg !== undefined && component.puhunan_per_kg !== null)
+  ) {
+    return round(
+      components.reduce(
+        (total, component) => total + num(component.quantity_kg) * num(component.puhunan_per_kg),
+        0,
+      ),
+    );
+  }
+
+  return allocatedPuhunan(fallbackCycle ?? listing.stock?.cycle, listing.quantity_kg ?? 0);
+}
+
+export function listingBreakEvenPrice(listing: Listing, fallbackCycle?: Cycle): number {
+  const quantity = num(listing.quantity_kg);
+  return quantity > 0 ? round(listingPuhunan(listing, fallbackCycle) / quantity) : 0;
+}
+
 export function offerQuantity(offer: Offer): number {
   return num(offer.listing?.quantity_kg);
 }
@@ -103,15 +125,17 @@ export function offerCycle(offer: Offer): Cycle | undefined {
 }
 
 export function offerBreakEven(offer: Offer): number {
-  return breakEvenPrice(cyclePuhunan(offerCycle(offer)), cycleYield(offerCycle(offer)));
+  const listing = offer.listing;
+  return listing ? listingBreakEvenPrice(listing) : 0;
 }
 
 export function rankOffers(offers: Offer[], transportByListing?: Record<number, number>): RankedOffer[] {
   const ranked = offers.map((offer) => {
+    const listing = offer.listing;
     const cycle = offerCycle(offer);
     const quantity = offerQuantity(offer);
     const gross = grossPayout(offer.offered_price_per_kg, quantity);
-    const allocated = allocatedPuhunan(cycle, quantity);
+    const allocated = listing ? listingPuhunan(listing) : allocatedPuhunan(cycle, quantity);
     const transport = num(transportByListing?.[offer.listing_id] ?? 0);
     const net = trueNetProfit(gross, allocated, transport);
     const breakEven = offerBreakEven(offer);
@@ -185,7 +209,8 @@ export function dealCycle(deal: Deal): Cycle | undefined {
 }
 
 export function dealPuhunan(deal: Deal): number {
-  return allocatedPuhunan(dealCycle(deal), dealQuantity(deal));
+  const listing = deal.offer?.listing;
+  return listing ? listingPuhunan(listing) : allocatedPuhunan(dealCycle(deal), dealQuantity(deal));
 }
 
 export function dealTransport(deal: Deal): number {
@@ -309,6 +334,7 @@ export function suggestedDownpayment(deal: Deal, rate = 0.2): number {
 }
 
 export function listingAvailable(listing: Listing): number {
+  if (listing.components?.length) return num(listing.quantity_kg);
   const remaining = num(listing.stock?.quantity_remaining_kg);
   if (remaining > 0) return Math.min(num(listing.quantity_kg), remaining);
   return num(listing.quantity_kg);

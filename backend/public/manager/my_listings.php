@@ -2,6 +2,8 @@
 require_once __DIR__ . '/../init.php';
 
 use App\Models\Listing;
+use App\Services\ListingCompositionService;
+use Illuminate\Validation\ValidationException;
 
 $user = require_role(['manager'], '../');
 
@@ -17,19 +19,32 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']))
     $listing = Listing::where('id', $listingId)
         ->whereHas('stock.cycle', function ($q) use ($user) {
             $q->where('farmer_id', $user->id);
-        })->first();
+        })->with('components')->first();
 
     if (!$listing) {
         set_flash('error', 'Listing not found or you do not have access to it.');
+    } elseif ($_POST['action'] === 'cancel_listing') {
+        try {
+            app(ListingCompositionService::class)->cancel($listing, (int)$user->id);
+            set_flash('success', "Listing #{$listing->id} cancelled and its source quantities returned to inventory.");
+        } catch (ValidationException $exception) {
+            $errors = $exception->errors();
+            $firstError = reset($errors);
+            set_flash('error', $firstError[0] ?? 'The listing could not be cancelled.');
+        }
     } elseif ($_POST['action'] === 'update_listing') {
         $newPrice  = (float)($_POST['asking_price_per_kg'] ?? 0);
         $newQty    = (float)($_POST['quantity_kg'] ?? 0);
         $newStatus = strtolower(trim((string)($_POST['status'] ?? 'available')));
 
-        if ($newPrice <= 0 || $newQty <= 0) {
+        if (in_array($listing->status, ['cancelled', 'completed'], true)) {
+            set_flash('error', 'Cancelled or completed listings cannot be edited or reopened.');
+        } elseif ($newPrice <= 0 || $newQty <= 0) {
             set_flash('error', 'Enter a price and quantity greater than zero.');
         } elseif (!in_array($newStatus, LISTING_STATUSES, true)) {
             set_flash('error', 'Choose a valid status.');
+        } elseif ($listing->components->isNotEmpty() && abs($newQty - (float)$listing->quantity_kg) > 0.001) {
+            set_flash('error', 'A mixed listing quantity is based on its source lots. Cancel it and create a new listing to change the mix.');
         } else {
             $listing->asking_price_per_kg = $newPrice;
             $listing->quantity_kg         = $newQty;
@@ -38,12 +53,16 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']))
             set_flash('success', "Listing #{$listing->id} saved.");
         }
     } elseif ($_POST['action'] === 'toggle_status') {
-        $isLive = in_array($listing->status, ['available', 'active'], true);
-        $listing->status = $isLive ? 'paused' : 'available';
-        $listing->save();
-        set_flash('success', $isLive
-            ? "Listing #{$listing->id} paused."
-            : "Listing #{$listing->id} is available again.");
+        if (in_array($listing->status, ['cancelled', 'completed'], true)) {
+            set_flash('error', 'Cancelled or completed listings cannot be reopened.');
+        } else {
+            $isLive = in_array($listing->status, ['available', 'active'], true);
+            $listing->status = $isLive ? 'paused' : 'available';
+            $listing->save();
+            set_flash('success', $isLive
+                ? "Listing #{$listing->id} paused."
+                : "Listing #{$listing->id} is available again.");
+        }
     }
 
     header('Location: my_listings.php');
@@ -56,7 +75,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']))
 $listings = Listing::whereHas('stock.cycle', function ($q) use ($user) {
         $q->where('farmer_id', $user->id);
     })
-    ->with(['stock.cycle.crop', 'offers'])
+    ->with(['stock.cycle.crop', 'offers', 'components.stock.cycle.crop'])
     ->orderBy('id', 'desc')
     ->get();
 
@@ -320,13 +339,24 @@ $icons = [
                     <?php
                         $id         = (int)$item->id;
                         $cropName   = $item->stock->cycle->crop->crop_name ?? 'Crop';
-                        $grade      = $item->stock->quality_grade ?? 'Standard';
+                        $components = $item->components;
+                        $grades     = $components->isNotEmpty()
+                            ? $components->map(fn($component) => $component->stock->quality_grade ?? 'Standard')->unique()->values()
+                            : collect([$item->stock->quality_grade ?? 'Standard']);
+                        $grade      = $grades->count() > 1
+                            ? 'Mixed grades'
+                            : ($components->count() > 1
+                                ? $grades->first() . ' · ' . $components->count() . ' batches'
+                                : $grades->first());
+                        $puhunan    = $components->sum(fn($component) => (float)$component->quantity_kg * (float)$component->puhunan_per_kg);
                         $qty        = (float)$item->quantity_kg;
                         $price      = (float)$item->asking_price_per_kg;
                         $tot        = $qty * $price;
                         $bidCount   = $item->offers->count();
                         $statusText = strtolower((string)($item->status ?? 'available'));
                         $isLive     = in_array($statusText, ['available', 'active'], true);
+                        $canManage  = !in_array($statusText, ['cancelled', 'completed'], true);
+                        $canCancel  = in_array($statusText, ['available', 'active', 'paused'], true);
                         $selStatus  = $statusText === 'active' ? 'available' : $statusText;
                         $sc         = ml_status_class($statusText);
                         $label      = $statusText === 'active' ? 'Available' : ucfirst($statusText);
@@ -343,12 +373,23 @@ $icons = [
                             <span class="ml-badge <?= $sc; ?>"><?= ml_e($label); ?></span>
                         </div>
 
-                        <div><span class="ml-tag">Grade: <?= ml_e($grade); ?></span></div>
+                        <div><span class="ml-tag">Grade / mix: <?= ml_e($grade); ?></span></div>
+
+                        <?php if ($components->isNotEmpty()): ?>
+                            <div class="ml-sub">
+                                <?php foreach ($components as $component): ?>
+                                    <span><?= ml_e($component->stock->quality_grade ?? 'Standard'); ?> · Lot #<?= (int)$component->stock_id; ?> · <?= number_format((float)$component->quantity_kg, 2); ?> kg · PHP <?= number_format((float)$component->puhunan_per_kg, 2); ?>/kg</span><br>
+                                <?php endforeach; ?>
+                            </div>
+                        <?php endif; ?>
 
                         <dl class="ml-metrics">
                             <div class="ml-metric"><dt>Quantity</dt><dd><?= number_format($qty, 2); ?> kg</dd></div>
                             <div class="ml-metric"><dt>Asking rate</dt><dd>PHP <?= number_format($price, 2); ?>/kg</dd></div>
                             <div class="ml-metric total"><dt>Total lot value</dt><dd>PHP <?= number_format($tot, 2); ?></dd></div>
+                            <?php if ($components->isNotEmpty()): ?>
+                                <div class="ml-metric"><dt>Allocated puhunan</dt><dd>PHP <?= number_format($puhunan, 2); ?></dd></div>
+                            <?php endif; ?>
                         </dl>
 
                         <a class="ml-bids" href="review_bids.php?listing_id=<?= $id; ?>">
@@ -357,18 +398,28 @@ $icons = [
                         </a>
 
                         <div class="ml-actions">
-                            <form method="POST" action="my_listings.php">
-                                <input type="hidden" name="action" value="toggle_status">
-                                <input type="hidden" name="listing_id" value="<?= $id; ?>">
-                                <button type="submit" class="ml-btn ml-btn-sm <?= $isLive ? 'ml-btn-secondary' : 'ml-btn-primary'; ?>">
-                                    <?= $isLive ? 'Pause listing' : 'Relist listing'; ?>
-                                </button>
-                            </form>
+                            <?php if ($canManage): ?>
+                                <form method="POST" action="my_listings.php">
+                                    <input type="hidden" name="action" value="toggle_status">
+                                    <input type="hidden" name="listing_id" value="<?= $id; ?>">
+                                    <button type="submit" class="ml-btn ml-btn-sm <?= $isLive ? 'ml-btn-secondary' : 'ml-btn-primary'; ?>">
+                                        <?= $isLive ? 'Pause listing' : 'Resume listing'; ?>
+                                    </button>
+                                </form>
+                            <?php endif; ?>
+                            <?php if ($canCancel): ?>
+                                <form method="POST" action="my_listings.php" onsubmit="return confirm('Cancel this listing and return its source quantities to inventory?');">
+                                    <input type="hidden" name="action" value="cancel_listing">
+                                    <input type="hidden" name="listing_id" value="<?= $id; ?>">
+                                    <button type="submit" class="ml-btn ml-btn-sm ml-btn-ghost">Cancel listing</button>
+                                </form>
+                            <?php endif; ?>
                             <a class="ml-btn ml-btn-sm ml-btn-ghost" href="review_bids.php?listing_id=<?= $id; ?>">Review bids</a>
                         </div>
 
+                        <?php if ($canManage): ?>
                         <details class="ml-edit">
-                            <summary>Edit price, quantity or status <?= $icons['chev']; ?></summary>
+                            <summary>Edit price, <?= $components->isNotEmpty() ? 'status' : 'quantity or status'; ?> <?= $icons['chev']; ?></summary>
                             <form class="ml-form" method="POST" action="my_listings.php">
                                 <input type="hidden" name="action" value="update_listing">
                                 <input type="hidden" name="listing_id" value="<?= $id; ?>">
@@ -379,7 +430,10 @@ $icons = [
                                 </div>
                                 <div class="ml-field">
                                     <label for="qty-<?= $id; ?>">Quantity (kg)</label>
-                                    <input id="qty-<?= $id; ?>" type="number" name="quantity_kg" step="0.01" min="0.01" value="<?= number_format($qty, 2, '.', ''); ?>" inputmode="decimal" required>
+                                    <input id="qty-<?= $id; ?>" type="number" name="quantity_kg" step="0.01" min="0.01" value="<?= number_format($qty, 2, '.', ''); ?>" inputmode="decimal" <?= $components->isNotEmpty() ? 'readonly' : ''; ?> required>
+                                    <?php if ($components->isNotEmpty()): ?>
+                                        <small>To change this mix, cancel the listing and publish it again with new source quantities.</small>
+                                    <?php endif; ?>
                                 </div>
                                 <div class="ml-field full">
                                     <label for="status-<?= $id; ?>">Status</label>
@@ -392,6 +446,7 @@ $icons = [
                                 <button type="submit" class="ml-btn ml-btn-primary">Save changes</button>
                             </form>
                         </details>
+                        <?php endif; ?>
                     </article>
                 <?php endforeach; ?>
             </section>

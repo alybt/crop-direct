@@ -5,13 +5,20 @@ namespace App\Http\Controllers;
 use App\Models\Offer;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
 
 class OfferController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $query = Offer::with(['buyer', 'listing.stock.cycle.crop', 'deals:id,offer_id,status']);
+        $query = Offer::with([
+            'buyer',
+            'listing.stock.cycle.crop',
+            'listing.stock.cycle.farmer',
+            'listing.components.stock.cycle.crop',
+            'deals:id,offer_id,status',
+        ]);
 
         if ($request->filled('buyer_id')) {
             $query->where('buyer_id', $request->buyer_id);
@@ -26,10 +33,16 @@ class OfferController extends Controller
         }
 
         if ($request->has('per_page')) {
-            return response()->json($query->paginate((int) $request->per_page));
+            $offers = $query->paginate((int) $request->per_page);
+            $this->exposeListingPuhunan($offers, $request);
+
+            return response()->json($offers);
         }
 
-        return response()->json($query->get());
+        $offers = $query->get();
+        $this->exposeListingPuhunan($offers, $request);
+
+        return response()->json($offers);
     }
 
     public function store(Request $request): JsonResponse
@@ -53,16 +66,29 @@ class OfferController extends Controller
 
         $offer = Offer::create($validated);
 
-        return response()->json($offer->load(['buyer', 'listing', 'deals:id,offer_id,status']), 201);
+        $offer->load([
+            'buyer',
+            'listing.stock.cycle.farmer',
+            'listing.components.stock.cycle.crop',
+            'deals:id,offer_id,status',
+        ]);
+        $offer->listing?->exposePuhunanTo($request->user('sanctum'));
+
+        return response()->json($offer, 201);
     }
 
-    public function show(Offer $offer): JsonResponse
+    public function show(Request $request, Offer $offer): JsonResponse
     {
-        return response()->json($offer->load([
+        $offer->load([
             'buyer',
             'listing.stock.cycle.crop',
+            'listing.stock.cycle.farmer',
+            'listing.components.stock.cycle.crop',
             'deals:id,offer_id,status',
-        ]));
+        ]);
+        $offer->listing?->exposePuhunanTo($request->user('sanctum'));
+
+        return response()->json($offer);
     }
 
     public function update(Request $request, Offer $offer): JsonResponse
@@ -80,7 +106,15 @@ class OfferController extends Controller
 
         $offer->update($validated);
 
-        return response()->json($offer->load(['buyer', 'listing', 'deals:id,offer_id,status']));
+        $offer->load([
+            'buyer',
+            'listing.stock.cycle.farmer',
+            'listing.components.stock.cycle.crop',
+            'deals:id,offer_id,status',
+        ]);
+        $offer->listing?->exposePuhunanTo($request->user('sanctum'));
+
+        return response()->json($offer);
     }
 
     public function destroy(Offer $offer): JsonResponse
@@ -129,5 +163,11 @@ class OfferController extends Controller
                     fn ($deal) => ! in_array(strtolower((string) $deal->status), ['cancelled', 'returned'], true)
                 );
             });
+    }
+
+    private function exposeListingPuhunan($offers, Request $request): void
+    {
+        $items = $offers instanceof LengthAwarePaginator ? $offers->getCollection() : $offers;
+        $items->each(fn (Offer $offer) => $offer->listing?->exposePuhunanTo($request->user('sanctum')));
     }
 }

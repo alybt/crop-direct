@@ -19,7 +19,7 @@ class CycleController extends Controller
         'expenses.worker',
         'expenses.items.worker',
         'results',
-        'stocks.listings',
+        'stocks.listings.components.stock.cycle.crop',
         'stocks.localBuys',
         'metrics',
         'profitShares',

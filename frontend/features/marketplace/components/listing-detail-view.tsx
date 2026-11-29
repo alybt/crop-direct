@@ -24,15 +24,14 @@ import {
 import { canCancelListing } from "@/shared/lib/listings";
 import { OFFER_STATUS_LABELS, OFFER_STATUS_TONES, VERIFICATION_LABELS, VERIFICATION_TONES } from "@/shared/constants";
 import {
-  allocatedPuhunan,
-  breakEvenPrice,
-  cyclePuhunan,
-  cycleYield,
   grossPayout,
+  listingBreakEvenPrice,
   listingAvailable,
+  listingPuhunan,
   profitMargin,
   trueNetProfit,
 } from "@/shared/lib/finance";
+import { listingGradeLabel } from "@/shared/lib/listings";
 import {
   addDaysInput,
   dateLabel,
@@ -123,7 +122,7 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
   const askingPrice = num(listing.asking_price_per_kg);
   const lotValue = available * askingPrice;
   const manager = listing.stock?.cycle?.farmer;
-  const breakEven = cycle ? breakEvenPrice(cyclePuhunan(cycle), cycleYield(cycle)) : 0;
+  const breakEven = listingBreakEvenPrice(listing, cycle ?? undefined);
   const myOffers = offers.filter((offer) => offer.buyer_id === user?.id);
   const activeOffer = myOffers.find(isActiveOffer);
   const myOffer = activeOffer ?? latestBuyerOffer(offers, user?.id);
@@ -142,7 +141,7 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
 
       <PageHeader
         eyebrow={`Listing #${listing.id}`}
-        title={`${listing.stock?.cycle?.crop?.crop_name ?? "Mango lot"} · ${gradeLabel(listing.stock?.quality_grade)}`}
+        title={`${listing.stock?.cycle?.crop?.crop_name ?? "Mango lot"} · ${listingGradeLabel(listing)}`}
         description={`${kg(available)} available at ${peso(askingPrice)} per kilo. ${
           listing.is_transportation_avail
             ? "Seller can arrange transport."
@@ -192,7 +191,7 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
                 <div className="rounded-xl bg-stone-50 p-3.5">
                   <p className="text-[10px] uppercase tracking-wide text-stone-400">Grade</p>
                   <p className="mt-1 text-sm font-semibold text-stone-900">
-                    {gradeLabel(listing.stock?.quality_grade)}
+                    {listingGradeLabel(listing)}
                   </p>
                 </div>
                 <div className="rounded-xl bg-stone-50 p-3.5">
@@ -211,11 +210,47 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
                 </div>
               </div>
 
+              {listing.components && listing.components.length > 0 ? (
+                <div className="rounded-xl border border-stone-200 p-4">
+                  <p className="mb-3 text-xs font-semibold text-stone-800">Lot composition</p>
+                  <div className="space-y-2">
+                    {listing.components.map((component) => (
+                      <div
+                        key={component.id}
+                        className="flex flex-wrap items-center justify-between gap-2 text-xs"
+                      >
+                        <span className="text-stone-600">
+                          Lot #{component.stock_id} · {gradeLabel(component.stock?.quality_grade)} · Cycle #{component.stock?.cycle_id}
+                        </span>
+                        <span className="font-medium text-stone-800">
+                          {kg(component.quantity_kg)}
+                          {isOwner && component.puhunan_per_kg !== undefined
+                            ? ` · ${peso(component.puhunan_per_kg)}/kg puhunan`
+                            : ""}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  {isOwner ? (
+                    <p className="mt-3 border-t border-stone-100 pt-3 text-xs font-semibold text-stone-800">
+                      Total allocated puhunan: {peso(listingPuhunan(listing, cycle ?? undefined))}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+
               <div>
                 <Progress
                   value={
-                    num(listing.stock?.quantity_harvested_kg) > 0
-                      ? (available / num(listing.stock?.quantity_harvested_kg)) * 100
+                    listing.components?.length
+                      ? (available
+                        / listing.components.reduce(
+                          (total, component) =>
+                            total + num(component.stock?.quantity_harvested_kg),
+                          0,
+                        )) * 100
+                      : num(listing.stock?.quantity_harvested_kg) > 0
+                        ? (available / num(listing.stock?.quantity_harvested_kg)) * 100
                       : 0
                   }
                   tone="brand"
@@ -335,6 +370,12 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
                 <div className="flex items-center justify-between gap-2 text-sm">
                   <span className="text-stone-500">Break-even price</span>
                   <span className="font-semibold text-stone-900">{peso(breakEven)}/kg</span>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-sm">
+                  <span className="text-stone-500">Allocated puhunan</span>
+                  <span className="font-semibold text-stone-900">
+                    {peso(listingPuhunan(listing, cycle ?? undefined))}
+                  </span>
                 </div>
                 <div className="flex items-center justify-between gap-2 text-sm">
                   <span className="text-stone-500">Asking price</span>
@@ -637,7 +678,7 @@ function OwnerOffersCard({
     .map((offer) => {
       const quantity = num(offer.listing?.quantity_kg) || available;
       const gross = grossPayout(offer.offered_price_per_kg, quantity);
-      const allocated = allocatedPuhunan(cycle ?? undefined, quantity);
+      const allocated = listingPuhunan(listing, cycle ?? undefined);
       const net = trueNetProfit(gross, allocated, 0);
       return {
         offer,

@@ -238,6 +238,15 @@ export interface Stock {
   local_buys?: LocalBuy[];
 }
 
+export interface ListingStockComponent {
+  id: number;
+  listing_id: number;
+  stock_id: number;
+  quantity_kg: Numeric;
+  puhunan_per_kg?: Numeric;
+  stock?: Stock;
+}
+
 export interface Listing {
   id: number;
   stock_id: number;
@@ -246,6 +255,7 @@ export interface Listing {
   is_transportation_avail?: boolean | null;
   status?: string | null;
   stock?: Stock;
+  components?: ListingStockComponent[];
   offers?: Offer[];
 }
 

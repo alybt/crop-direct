@@ -145,7 +145,12 @@ Route::apiResource('stocks', StockController::class);
 Route::apiResource('local-buys', LocalBuyController::class);
 
 // Marketplace, Deals & Payments
-Route::apiResource('listings', ListingController::class);
+Route::apiResource('listings', ListingController::class)->only(['index', 'show']);
+Route::middleware('auth:sanctum')->group(function () {
+    Route::post('listings', [ListingController::class, 'store']);
+    Route::match(['put', 'patch'], 'listings/{listing}', [ListingController::class, 'update']);
+    Route::delete('listings/{listing}', [ListingController::class, 'destroy']);
+});
 Route::apiResource('offers', OfferController::class);
 Route::apiResource('deals', DealController::class);
 Route::apiResource('deal-deliveries', DealDeliveryController::class)
