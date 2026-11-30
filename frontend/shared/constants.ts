@@ -34,6 +34,7 @@ export const EXPENSE_CATEGORIES = [
   "Harvester Meals & Snacks",
   "Crates, Sacks & Hauling",
   "Fuel & Transport",
+  "Drivers",
   "Tools & Equipment",
   "Water & Utilities",
   "Other Production Cost",

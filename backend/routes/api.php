@@ -4,6 +4,7 @@ use Illuminate\Support\Facades\Route;
 
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BranchController;
+use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\VerificationController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\DocumentController;
@@ -52,6 +53,9 @@ Route::post('/otp/request', [VerificationController::class, 'requestOtpLogin'])-
 Route::post('/otp/verify', [VerificationController::class, 'verifyOtpLogin'])->middleware('throttle:10,1');
 Route::post('/verification/login', [VerificationController::class, 'verifyLogin'])->middleware('throttle:10,1');
 Route::post('/verification/resend', [VerificationController::class, 'resend'])->middleware('throttle:10,1');
+
+Route::post('/password/forgot', [PasswordResetController::class, 'forgot'])->middleware('throttle:5,1');
+Route::post('/password/reset', [PasswordResetController::class, 'reset'])->middleware('throttle:10,1');
 
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/user', [AuthController::class, 'me']);

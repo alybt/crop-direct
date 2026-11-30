@@ -1,4 +1,6 @@
 import { api, ensureCsrfCookie, TOKEN_KEY } from "@/shared/api/client";
+
+export const DEVICE_TOKEN_KEY = "cropdirect_device_token";
 import type {
   BusinessProfileFields,
   Role,
@@ -11,6 +13,7 @@ import type {
 export interface LoginPayload {
   email: string;
   password: string;
+  device_token?: string;
 }
 
 export interface RegisterPayload extends BusinessProfileFields {
@@ -53,6 +56,17 @@ export interface SocialLoginPayload {
   role?: Extract<Role, "manager" | "buyer" | "business_owner">;
 }
 
+export interface ForgotPasswordPayload {
+  email: string;
+}
+
+export interface ResetPasswordPayload {
+  email: string;
+  token: string;
+  password: string;
+  password_confirmation: string;
+}
+
 /**
  * Login/register either return a token (verification already complete) or a
  * verification challenge that must be completed on the /verify page.
@@ -61,6 +75,7 @@ export interface AuthResponse {
   message: string;
   user?: User;
   token?: string;
+  device_token?: string;
   verification_required?: boolean;
   flow?: VerificationFlow;
   challenge_token?: string;
@@ -83,8 +98,12 @@ export function isVerificationChallenge(response: AuthResponse): response is Aut
 }
 
 function persistToken(response: AuthResponse): void {
-  if (typeof window !== "undefined" && response.token) {
+  if (typeof window === "undefined") return;
+  if (response.token) {
     window.localStorage.setItem(TOKEN_KEY, response.token);
+  }
+  if (response.device_token) {
+    window.localStorage.setItem(DEVICE_TOKEN_KEY, response.device_token);
   }
 }
 
@@ -96,7 +115,12 @@ async function postAuth(path: string, payload: object): Promise<AuthResponse> {
 }
 
 export function loginRequest(payload: LoginPayload): Promise<AuthResponse> {
-  return postAuth("/api/login", payload);
+  const deviceToken =
+    typeof window !== "undefined" ? window.localStorage.getItem(DEVICE_TOKEN_KEY) : null;
+  return postAuth("/api/login", {
+    ...payload,
+    ...(deviceToken && !payload.device_token ? { device_token: deviceToken } : {}),
+  });
 }
 
 export function registerRequest(payload: RegisterPayload): Promise<AuthResponse> {
@@ -121,6 +145,14 @@ export function resendVerificationCode(payload: ResendCodePayload): Promise<Auth
 
 export function socialLoginRequest(payload: SocialLoginPayload): Promise<AuthResponse> {
   return postAuth("/api/auth/social", payload);
+}
+
+export function forgotPasswordRequest(payload: ForgotPasswordPayload): Promise<AuthResponse> {
+  return postAuth("/api/password/forgot", payload);
+}
+
+export function resetPasswordRequest(payload: ResetPasswordPayload): Promise<AuthResponse> {
+  return postAuth("/api/password/reset", payload);
 }
 
 export async function meRequest(): Promise<User> {
@@ -158,6 +190,7 @@ export async function logoutRequest(): Promise<void> {
   } finally {
     if (typeof window !== "undefined") {
       window.localStorage.removeItem(TOKEN_KEY);
+      window.localStorage.removeItem(DEVICE_TOKEN_KEY);
     }
   }
 }

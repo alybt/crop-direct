@@ -148,8 +148,27 @@ export function dealHasSplitDeliveries(deal: Deal): boolean {
   return dealDeliveries(deal).length > 0;
 }
 
+/** Sira (damaged) + kulang (missing) kilograms for one trip. */
+export function deliveryDeductedKg(delivery: DealDelivery): number {
+  return round(num(delivery.damaged_kg) + num(delivery.missing_kg));
+}
+
+/** Quantity from one trip that can be billed after inspection deductions. */
+export function deliveryBillableKg(delivery: DealDelivery): number {
+  return round(Math.max(0, num(delivery.quantity_kg) - deliveryDeductedKg(delivery)));
+}
+
+/** Returned and rejected trips free up capacity for a replacement delivery. */
+function deliveryContributionKg(delivery: DealDelivery): number {
+  const status = (delivery.status ?? "").toLowerCase();
+  if (status === "returned" || (status === "inspected" && delivery.accepted === false)) {
+    return 0;
+  }
+  return deliveryBillableKg(delivery);
+}
+
 export function dealScheduledDeliveryKg(deal: Deal): number {
-  return round(dealDeliveries(deal).reduce((total, trip) => total + num(trip.quantity_kg), 0));
+  return round(dealDeliveries(deal).reduce((total, trip) => total + deliveryContributionKg(trip), 0));
 }
 
 export function dealArrivedDeliveryKg(deal: Deal): number {
@@ -164,8 +183,42 @@ export function dealAcceptedDeliveryKg(deal: Deal): number {
   return round(
     dealDeliveries(deal)
       .filter((trip) => trip.accepted === true)
-      .reduce((total, trip) => total + num(trip.quantity_kg), 0),
+      .reduce((total, trip) => total + deliveryBillableKg(trip), 0),
   );
+}
+
+/** Latest accepted whole-lot inspection, used when a deal has no trips. */
+function latestAcceptedInspection(deal: Deal) {
+  const inspections = deal.dealInspections ?? deal.deal_inspections ?? [];
+  const accepted = inspections.filter((inspection) => inspection.accepted === true);
+  return accepted.length > 0 ? accepted[accepted.length - 1] : null;
+}
+
+/** Total sira + kulang deducted from the deal's billable quantity. */
+export function dealDeductedKg(deal: Deal): number {
+  const deliveries = dealDeliveries(deal);
+  if (deliveries.length > 0) {
+    return round(deliveries.reduce((total, trip) => total + deliveryDeductedKg(trip), 0));
+  }
+  const inspection = latestAcceptedInspection(deal);
+  return inspection ? round(num(inspection.damaged_kg) + num(inspection.missing_kg)) : 0;
+}
+
+/**
+ * Billable kilograms: split trips contribute what actually arrived minus
+ * sira/kulang; a whole lot uses its latest accepted inspection. Returned or
+ * rejected trips contribute nothing so a replacement can cover the shortfall.
+ */
+export function dealBillableKg(deal: Deal): number {
+  const quantity = dealQuantity(deal);
+  if (quantity <= 0) return 0;
+  if (!dealHasSplitDeliveries(deal)) {
+    const inspection = latestAcceptedInspection(deal);
+    if (!inspection) return quantity;
+    const deduction = round(num(inspection.damaged_kg) + num(inspection.missing_kg));
+    return round(Math.max(0, quantity - deduction));
+  }
+  return round(Math.min(quantity, dealScheduledDeliveryKg(deal)));
 }
 
 export function dealRemainingDeliveryKg(deal: Deal): number {
@@ -176,8 +229,9 @@ export function dealAgreedPrice(deal: Deal): number {
   return num(deal.agreed_price_per_kg ?? deal.agree_price_per_kg ?? deal.offer?.offered_price_per_kg);
 }
 
+/** The bill always follows the received quantity, not just the ordered one. */
 export function dealGrossValue(deal: Deal): number {
-  return grossPayout(dealAgreedPrice(deal), dealQuantity(deal));
+  return grossPayout(dealAgreedPrice(deal), dealBillableKg(deal));
 }
 
 export function dealCycle(deal: Deal): Cycle | undefined {

@@ -26,6 +26,9 @@ return [
 
     'expose_codes' => (bool) env('OTP_EXPOSE_CODES', false),
 
+    // Trusted browsers/devices skip login verification for this many days.
+    'trusted_device_days' => (int) env('TRUSTED_DEVICE_DAYS', 30),
+
     'sms' => [
         // smsgate | semaphore | log — switch providers by editing .env only.
         // If the selected provider has no credentials, messages fall back to the log.

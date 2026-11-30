@@ -378,6 +378,9 @@ CREATE TABLE deal_inspections (
     accepted BOOLEAN NULL,
     status VARCHAR(50) NULL,
     reason TEXT NULL,
+    damaged_kg DECIMAL(10, 2) NOT NULL DEFAULT 0,
+    missing_kg DECIMAL(10, 2) NOT NULL DEFAULT 0,
+    deduction_reason TEXT NULL,
     CONSTRAINT fk_deal_inspections_deal_id FOREIGN KEY (deal_id) REFERENCES deals(id) ON DELETE RESTRICT
 );
 
@@ -399,9 +402,14 @@ CREATE TABLE deal_deliveries (
     accepted BOOLEAN NULL DEFAULT NULL,
     reason TEXT NULL,
     notes TEXT NULL,
+    damaged_kg DECIMAL(10, 2) NOT NULL DEFAULT 0,
+    missing_kg DECIMAL(10, 2) NOT NULL DEFAULT 0,
+    deduction_reason TEXT NULL,
+    replaces_delivery_id BIGINT UNSIGNED NULL DEFAULT NULL,
     created_at TIMESTAMP NULL DEFAULT NULL,
     updated_at TIMESTAMP NULL DEFAULT NULL,
     UNIQUE KEY uq_deal_deliveries_deal_trip (deal_id, trip_number),
+    KEY idx_deal_deliveries_replaces (replaces_delivery_id),
     CONSTRAINT fk_deal_deliveries_deal_id FOREIGN KEY (deal_id) REFERENCES deals(id) ON DELETE RESTRICT
 );
 

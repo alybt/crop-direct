@@ -310,6 +310,11 @@ export interface DealInspection {
   accepted?: boolean | null;
   status?: string | null;
   reason?: string | null;
+  /** Damaged (sira) kilograms found at inspection. */
+  damaged_kg?: Numeric;
+  /** Missing (kulang) kilograms found at inspection. */
+  missing_kg?: Numeric;
+  deduction_reason?: string | null;
   deal?: Deal;
 }
 
@@ -328,6 +333,12 @@ export interface DealDelivery {
   accepted?: boolean | null;
   reason?: string | null;
   notes?: string | null;
+  /** Sira (damaged) and kulang (missing) kilograms recorded at inspection. */
+  damaged_kg?: Numeric;
+  missing_kg?: Numeric;
+  deduction_reason?: string | null;
+  /** Trip scheduled to cover the shortfall of an earlier trip. */
+  replaces_delivery_id?: number | null;
   created_at?: string | null;
   updated_at?: string | null;
   deal?: Deal;
@@ -406,6 +417,11 @@ export interface Deal {
   due_date?: string | null;
   /** Computed by the API when a balance is still open past a deadline. */
   is_overdue?: boolean;
+  /** Derived from delivered kg minus sira/kulang deductions. */
+  billable_kg?: Numeric;
+  deducted_kg?: Numeric;
+  /** Agreed price × billable kg; the bill always follows inspection deductions. */
+  bill_total?: Numeric;
   /** Agreed terms for the outstanding balance (e.g. 30% down, 70% on delivery). */
   payment_terms?: string | null;
   /** Collect the balance when delivery is accepted; deadlines start at that point. */
@@ -440,6 +456,19 @@ export interface ChatMessage {
   receiver?: User;
 }
 
+export type DeliveryRouteMode = "drive" | "light_truck" | "truck";
+
+/** Road distance returned by Geoapify for a delivery voucher. */
+export interface DeliveryRouteResult {
+  provider: "geoapify";
+  distanceMeters: number;
+  distanceKm: number;
+  durationSeconds: number;
+  durationMinutes: number;
+  mode: DeliveryRouteMode;
+  calculatedAt: string;
+}
+
 export interface DeliveryDetails {
   enabled: boolean;
   pickupLocation: string;
@@ -451,6 +480,7 @@ export interface DeliveryDetails {
   transportCost: string;
   notes: string;
   updatedAt: string;
+  route?: DeliveryRouteResult | null;
 }
 
 export interface RankedOffer {

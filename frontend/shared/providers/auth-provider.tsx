@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { TOKEN_KEY } from "@/shared/api/client";
 import {
+  DEVICE_TOKEN_KEY,
   loginRequest,
   logoutRequest,
   meRequest,
@@ -151,6 +152,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     if (typeof window !== "undefined") {
       window.localStorage.removeItem(TOKEN_KEY);
+      window.localStorage.removeItem(DEVICE_TOKEN_KEY);
     }
     setUser(null);
   }, []);
