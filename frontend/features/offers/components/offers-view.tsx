@@ -8,7 +8,7 @@ import { useAsync } from "@/shared/hooks/use-async";
 import { loadManagerListings, loadFullCycles } from "@/shared/api/aggregate";
 import { createDeal, listOffers, updateOffer } from "@/shared/api/resources";
 import { getErrorMessage } from "@/shared/api/client";
-import type { Cycle, Listing, Offer } from "@/shared/types";
+import type { Cycle, Deal, Listing, Offer } from "@/shared/types";
 import { OFFER_STATUS_LABELS, OFFER_STATUS_TONES } from "@/shared/constants";
 import { rankOffers } from "@/shared/lib/finance";
 import { offerWasReopened } from "@/shared/lib/offers";
@@ -754,14 +754,14 @@ export function OffersView() {
       <AcceptOfferModal
         offer={acceptTarget}
         onClose={() => setAcceptTarget(null)}
-        onAccepted={() => {
+        onAccepted={(deal) => {
           setAcceptTarget(null);
           toast({
             title: "Deal created",
             description: "The buyer can now record the downpayment.",
             variant: "success",
           });
-          router.push("/deals");
+          router.push(`/deals/${deal.id}`);
         }}
         onError={(message) =>
           toast({ title: "Could not create deal", description: message, variant: "error" })
@@ -815,7 +815,7 @@ function AcceptOfferModal({
 }: {
   offer: Offer | null;
   onClose: () => void;
-  onAccepted: () => void;
+  onAccepted: (deal: Deal) => void;
   onError: (message: string) => void;
 }) {
   const [deliveryDate, setDeliveryDate] = useState(addDaysInput(7));
@@ -830,7 +830,7 @@ function AcceptOfferModal({
     setSaving(true);
     setError(null);
     try {
-      await createDeal({
+      const deal = await createDeal({
         offer_id: offer.id,
         agreed_price_per_kg: price,
         agree_price_per_kg: price,
@@ -844,7 +844,7 @@ function AcceptOfferModal({
           .filter((item) => item.id !== offer.id && item.status === "pending")
           .map((item) => updateOffer(item.id, { status: "rejected" })),
       );
-      onAccepted();
+      onAccepted(deal);
     } catch (reason: unknown) {
       const message = getErrorMessage(reason);
       setError(message);

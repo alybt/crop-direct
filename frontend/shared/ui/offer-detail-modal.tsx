@@ -53,7 +53,7 @@ const STATUS_NOTES: Record<string, string> = {
   pending:
     "Still open. Accepting creates a deal at this price and rejects the other pending offers on the lot.",
   accepted:
-    "Accepted. A deal was created with these terms. Open Deals to follow the downpayment, delivery, and inspection steps.",
+    "Accepted. A deal was created with these terms. Open the linked deal to follow the downpayment, delivery, and inspection steps.",
   rejected:
     "Rejected. The buyer can submit a new offer while the lot is still available.",
   withdrawn:
@@ -118,6 +118,16 @@ export function OfferDetailModal({
     offer?.buyer?.verification ?? offer?.verification ?? "unverified";
   const buyerName = displayName(offer?.buyer);
   const deal = offer?.deals?.[0];
+  const dealHref = deal
+    ? `/deals/${deal.id}`
+    : offer?.status === "accepted"
+      ? "/deals"
+      : "/offers";
+  const dealActionLabel = deal
+    ? "Open deal"
+    : offer?.status === "accepted"
+      ? "Open deals"
+      : "Manage offers";
 
   return (
     <Modal
@@ -141,11 +151,9 @@ export function OfferDetailModal({
                 View lot <ArrowRight size={14} />
               </LinkButton>
             ) : null}
-            <LinkButton
-              href={offer?.status === "accepted" ? "/deals" : "/offers"}
-            >
+            <LinkButton href={dealHref}>
               <Handshake size={14} />
-              {offer?.status === "accepted" ? "Open deals" : "Manage offers"}
+              {dealActionLabel}
             </LinkButton>
           </>
         )
@@ -517,15 +525,15 @@ export function OfferDetailModal({
                 </div>
               </dl>
               <div className="mt-3">
-                <LinkButton href="/deals" size="sm">
+                <LinkButton href={`/deals/${deal.id}`} size="sm">
                   Open deal <ArrowRight size={13} />
                 </LinkButton>
               </div>
             </section>
           ) : offer.status === "accepted" ? (
             <Alert tone="success" title="A deal was created from this offer">
-              Open Deals to view the contract, downpayment, delivery voucher,
-              and inspection records.
+              Open the linked deal to view the contract, downpayment, delivery
+              voucher, and inspection records.
             </Alert>
           ) : null}
         </div>
