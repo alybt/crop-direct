@@ -11,20 +11,21 @@ import {
   VERIFICATION_TONES,
 } from "@/shared/constants";
 import {
-  allocatedPuhunan,
   breakEvenPrice,
   cyclePuhunan,
   cycleYield,
   grossPayout,
+  listingBreakEvenPrice,
   listingAvailable,
+  listingPuhunan,
   profitMargin,
   puhunanPerKg,
   trueNetProfit,
 } from "@/shared/lib/finance";
+import { listingGradeLabel } from "@/shared/lib/listings";
 import {
   dateLabel,
   displayName,
-  gradeLabel,
   gradeTone,
   initials,
   kg,
@@ -51,15 +52,21 @@ import {
 
 const STATUS_NOTES: Record<string, string> = {
   pending:
-    "Still open. Accepting creates a deal at this price and rejects the other pending offers on the lot.",
+    "Bidding is open. The seller can award an eligible offer after reviewing the bids.",
   accepted:
+<<<<<<< HEAD
     "Accepted. A deal was created with these terms. Open the linked deal to follow the downpayment, delivery, and inspection steps.",
+=======
+    "Awarded. Open Deals to follow the downpayment, delivery, and inspection steps.",
+  lost:
+    "Lost the Bid. The seller awarded another offer in this round.",
+>>>>>>> 47222046f6b204933f271ce9e9b024734aaef1b0
   rejected:
     "Rejected. The buyer can submit a new offer while the lot is still available.",
   withdrawn:
     "Withdrawn by the buyer. It no longer counts as an active bid on this lot.",
   expired:
-    "This offer passed its valid-until date and should no longer be accepted.",
+    "This offer passed its valid-until date and is ineligible for an award.",
 };
 
 export function OfferDetailModal({
@@ -97,11 +104,14 @@ export function OfferDetailModal({
   const price = num(offer?.offered_price_per_kg);
   const askingPrice = num(listing?.asking_price_per_kg);
   const gross = grossPayout(price, quantity);
-  const allocated = allocatedPuhunan(cycle ?? undefined, quantity);
+  const allocated = listing ? listingPuhunan(listing, cycle ?? undefined) : 0;
   const net = trueNetProfit(gross, allocated, transportCost);
   const margin = profitMargin(net, gross);
   const breakEven =
-    breakEvenOverride ?? breakEvenPrice(cyclePuhunan(cycle), cycleYield(cycle));
+    breakEvenOverride
+    ?? (listing
+      ? listingBreakEvenPrice(listing, cycle ?? undefined)
+      : breakEvenPrice(cyclePuhunan(cycle), cycleYield(cycle)));
 
   const priceGap = price - askingPrice;
   const breakEvenGap = price - breakEven;
@@ -136,7 +146,7 @@ export function OfferDetailModal({
       title={offer ? `Offer from ${buyerName}` : "Offer details"}
       description={
         offer
-          ? `Offer #${offer.id} · ${listing?.stock?.cycle?.crop?.crop_name ?? "Mango lot"} · ${gradeLabel(listing?.stock?.quality_grade)}`
+          ? `Offer #${offer.id} · ${listing?.stock?.cycle?.crop?.crop_name ?? "Mango lot"} · ${listing ? listingGradeLabel(listing) : "Standard"}`
           : undefined
       }
       size="lg"
@@ -322,11 +332,11 @@ export function OfferDetailModal({
                   </p>
                   <p className="mt-0.5 text-xs text-stone-500">
                     {listing ? `Listing #${listing.id}` : "Listing unavailable"}{" "}
-                    · {gradeLabel(listing?.stock?.quality_grade)}
+                    · {listing ? listingGradeLabel(listing) : "Standard"}
                   </p>
                 </div>
                 <Badge tone={gradeTone(listing?.stock?.quality_grade)}>
-                  {gradeLabel(listing?.stock?.quality_grade)}
+                  {listing ? listingGradeLabel(listing) : "Standard"}
                 </Badge>
               </div>
               <dl className="mt-3 space-y-1.5 border-t border-stone-100 pt-3 text-xs">

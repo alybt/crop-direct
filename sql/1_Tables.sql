@@ -186,6 +186,20 @@ CREATE TABLE cycles (
     CONSTRAINT fk_cycles_farmer_id FOREIGN KEY (farmer_id) REFERENCES users(id) ON DELETE RESTRICT
 );
 
+CREATE TABLE production_stages (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    cycle_id BIGINT UNSIGNED NOT NULL,
+    stage VARCHAR(50) NOT NULL,
+    start_date DATE NOT NULL,
+    estimated_duration_days INT UNSIGNED NOT NULL,
+    actual_end_date DATE NULL,
+    revisions JSON NULL,
+    created_at TIMESTAMP NULL DEFAULT NULL,
+    updated_at TIMESTAMP NULL DEFAULT NULL,
+    UNIQUE KEY uq_production_stages_cycle_stage (cycle_id, stage),
+    CONSTRAINT fk_production_stages_cycle_id FOREIGN KEY (cycle_id) REFERENCES cycles(id) ON DELETE CASCADE
+);
+
 /*
  * One production cycle can carry several crops. Each row holds the tree/plant
  * quantity for that crop; the legacy cycles.crop_id/tree_count stay in place.

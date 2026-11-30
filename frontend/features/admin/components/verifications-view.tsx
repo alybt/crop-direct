@@ -1,5 +1,7 @@
 "use client";
 
+import { SellerApplicationsView } from "./seller-applications-view";
+
 import { useMemo, useState } from "react";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { useToast } from "@/shared/providers/toast-provider";
@@ -71,7 +73,7 @@ export function VerificationsView() {
     [documents, users, isAssistant],
   );
 
-  const buyers = users.filter((item) => item.role === "buyer");
+  const buyers = users.filter((item) => (item.assigned_roles ?? [item.role]).includes("buyer"));
   const owners = users.filter((item) => item.role === "business_owner");
 
   const counts = {
@@ -149,6 +151,8 @@ export function VerificationsView() {
           </Button>
         }
       />
+
+      {!isAssistant ? <SellerApplicationsView /> : null}
 
       {error ? (
         <Alert tone="error" title="Could not load documents">

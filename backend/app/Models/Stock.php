@@ -44,4 +44,9 @@ class Stock extends Model
     {
         return $this->hasMany(Listing::class, 'stock_id');
     }
+
+    public function listingComponents(): HasMany
+    {
+        return $this->hasMany(ListingStockComponent::class, 'stock_id');
+    }
 }

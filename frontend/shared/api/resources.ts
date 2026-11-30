@@ -24,6 +24,7 @@ import type {
   Offer,
   PayrexCheckoutResponse,
   Payment,
+  ProductionStage,
   Refund,
   ResultRecord,
   Role,
@@ -105,6 +106,7 @@ export function listDocuments(params?: Params): Promise<DocumentRecord[]> {
 
 export function createDocument(payload: {
   user_id: number;
+  challenge_token?: string;
   document_type: string;
   status?: string;
   verified_at?: string | null;
@@ -218,6 +220,15 @@ export function updateCycle(id: number, payload: Partial<Cycle>): Promise<Cycle>
   return patchOne<Cycle>(`/api/cycles/${id}`, payload);
 }
 
+export type StageChange =
+  | { action: "start" | "schedule"; start_date: string; estimated_duration_days: number }
+  | { action: "complete"; actual_end_date: string }
+  | { action: "correct"; start_date: string; estimated_duration_days: number; actual_end_date: string };
+
+export function updateProductionStage(cycleId: number, stage: string, change: StageChange): Promise<ProductionStage> {
+  return postOne<ProductionStage>(`/api/cycles/${cycleId}/production-stages/${stage}`, change);
+}
+
 export function deleteCycle(id: number): Promise<void> {
   return remove(`/api/cycles/${id}`);
 }
@@ -247,7 +258,9 @@ export function listWorkers(params?: Params): Promise<Worker[]> {
   return getList<Worker>("/api/workers", params);
 }
 
-export function createWorker(payload: { name: string; salary?: number | null }): Promise<Worker> {
+type WorkerNameInput = { first_name: string; last_name: string } | { name: string };
+
+export function createWorker(payload: WorkerNameInput & { salary?: number | null }): Promise<Worker> {
   return postOne<Worker>("/api/workers", payload);
 }
 
@@ -420,8 +433,13 @@ export function getListing(id: number): Promise<Listing> {
 }
 
 export function createListing(payload: {
-  stock_id: number;
-  quantity_kg: number;
+  stock_id?: number;
+  quantity_kg?: number;
+  components?: Array<{
+    stock_id: number;
+    quantity_kg: number;
+    puhunan_per_kg: number;
+  }>;
   asking_price_per_kg: number;
   is_transportation_avail?: boolean;
   status?: string;
@@ -446,12 +464,9 @@ export function getOffer(id: number): Promise<Offer> {
 }
 
 export function createOffer(payload: {
-  buyer_id: number;
   listing_id: number;
   offered_price_per_kg: number;
   valid_until?: string | null;
-  status?: string;
-  verification?: string;
 }): Promise<Offer> {
   return postOne<Offer>("/api/offers", payload);
 }
@@ -478,10 +493,7 @@ export function getDeal(id: number): Promise<Deal> {
 
 export function createDeal(payload: {
   offer_id: number;
-  agreed_price_per_kg?: number;
-  agree_price_per_kg?: number;
   delivery_date?: string | null;
-  status?: string;
 }): Promise<Deal> {
   return postOne<Deal>("/api/deals", payload);
 }

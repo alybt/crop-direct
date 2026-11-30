@@ -3,6 +3,7 @@ export type Role = "admin" | "assistant" | "manager" | "buyer" | "business_owner
 export type VerificationChannel = "email" | "phone";
 
 export type VerificationFlow = "login_2fa" | "register" | "otp_login" | "social_login";
+export type SellerStatus = "not_applied" | "pending" | "approved" | "rejected" | "revoked";
 
 export type Numeric = number | string | null | undefined;
 
@@ -28,6 +29,11 @@ export interface User extends BusinessProfileFields {
   email: string;
   phone?: string | null;
   role: Role;
+  primary_role?: Role;
+  active_role?: Role;
+  assigned_roles?: Role[];
+  seller_status?: SellerStatus;
+  seller_rejection_reason?: string | null;
   verification?: string | null;
   email_verified_at?: string | null;
   phone_verified_at?: string | null;
@@ -48,6 +54,15 @@ export interface Branch {
   updated_at?: string | null;
   owner?: User;
   manager?: User | null;
+}
+
+export interface SellerApplication {
+  user_id: number;
+  user: Pick<User, "first_name" | "last_name" | "email">;
+  status: Exclude<SellerStatus, "not_applied">;
+  document_type?: string | null;
+  has_document: boolean;
+  reason?: string | null;
 }
 
 export interface DocumentRecord {
@@ -119,6 +134,17 @@ export interface CycleCropEntry extends Crop {
   };
 }
 
+export interface ProductionStage {
+  stage: string;
+  start_date: string;
+  estimated_duration_days: number;
+  expected_end_date: string;
+  actual_end_date: string | null;
+  actual_duration_days: number | null;
+  schedule_variance_days: number | null;
+  status: "in_progress" | "overdue" | "completed";
+}
+
 export interface Cycle {
   id: number;
   crop_id: number;
@@ -142,6 +168,7 @@ export interface Cycle {
   expenses?: Expense[];
   results?: ResultRecord[];
   stocks?: Stock[];
+  production_stages?: ProductionStage[];
   metrics?: CycleMetric[];
   profit_shares?: CycleProfitShare[];
 }
@@ -149,7 +176,10 @@ export interface Cycle {
 export interface Worker {
   id: number;
   name: string;
+  first_name?: string | null;
+  last_name?: string | null;
   salary?: Numeric;
+  expenses_count?: number;
   expenses?: Expense[];
 }
 
@@ -238,6 +268,15 @@ export interface Stock {
   local_buys?: LocalBuy[];
 }
 
+export interface ListingStockComponent {
+  id: number;
+  listing_id: number;
+  stock_id: number;
+  quantity_kg: Numeric;
+  puhunan_per_kg?: Numeric;
+  stock?: Stock;
+}
+
 export interface Listing {
   id: number;
   stock_id: number;
@@ -245,7 +284,9 @@ export interface Listing {
   asking_price_per_kg?: Numeric;
   is_transportation_avail?: boolean | null;
   status?: string | null;
+  bidding_closed?: boolean;
   stock?: Stock;
+  components?: ListingStockComponent[];
   offers?: Offer[];
 }
 

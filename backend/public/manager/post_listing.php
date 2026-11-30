@@ -4,6 +4,8 @@ require_once __DIR__ . '/../init.php';
 use App\Models\Stock;
 use App\Models\Listing;
 use App\Models\Cycle;
+use App\Services\ListingCompositionService;
+use Illuminate\Validation\ValidationException;
 
 $user = require_role(['manager'], '../');
 $stockId = isset($_GET['stock_id']) ? (int)$_GET['stock_id'] : 0;
@@ -11,43 +13,55 @@ $cycleId = isset($_GET['cycle_id']) ? (int)$_GET['cycle_id'] : 0;
 
 // Handle Listing Creation
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']) && $_POST['action'] === 'create_listing') {
-    $pStockId = (int)($_POST['stock_id'] ?? 0);
-    $quantityKg = (float)($_POST['quantity_kg'] ?? 0);
     $askingPrice = (float)($_POST['asking_price_per_kg'] ?? 0);
     $isTransportation = (int)($_POST['is_transportation_avail'] ?? 0) === 1;
     $desiredProfitInput = !empty($_POST['desired_profit']) ? (float)$_POST['desired_profit'] : null;
+    $components = [];
+    foreach (($_POST['components'] ?? []) as $component) {
+        $quantity = (float)($component['quantity_kg'] ?? 0);
+        if ($quantity <= 0) {
+            continue;
+        }
 
-    // Check ownership
-    $stock = Stock::where('id', $pStockId)->whereHas('cycle', function ($q) use ($user) {
-        $q->where('farmer_id', $user->id);
-    })->with(['cycle.crop', 'cycle.expenses'])->first();
+        $components[] = [
+            'stock_id' => (int)($component['stock_id'] ?? 0),
+            'quantity_kg' => $component['quantity_kg'] ?? '',
+            'puhunan_per_kg' => $component['puhunan_per_kg'] ?? '',
+        ];
+    }
 
-    if (!$stock) {
-        set_flash('error', "Invalid stock lot selected. You can only create listings from your own harvested stock.");
-    } elseif ($quantityKg <= 0 || $quantityKg > (float)$stock->quantity_remaining_kg) {
-        set_flash('error', "Listing quantity must be between 1 and the remaining stock (" . number_format((float)$stock->quantity_remaining_kg, 2) . " kg).");
+    if ($components === []) {
+        set_flash('error', "Choose at least one stock lot and enter a positive quantity.");
     } elseif ($askingPrice <= 0) {
         set_flash('error', "Please specify a positive asking price per kilogram.");
     } else {
-        // Optionally update cycle target_profit if entered here
-        if ($desiredProfitInput !== null && $desiredProfitInput > 0 && (float)$stock->cycle->target_profit <= 0) {
-            $stock->cycle->target_profit = $desiredProfitInput;
-            $stock->cycle->save();
+        try {
+            $listing = app(ListingCompositionService::class)->create(
+                (int)$user->id,
+                $components,
+                [
+                    'asking_price_per_kg' => $askingPrice,
+                    'is_transportation_avail' => $isTransportation,
+                    'status' => 'available',
+                ],
+            );
+
+            if ($desiredProfitInput !== null && $desiredProfitInput > 0) {
+                $cycle = $listing->stock->cycle;
+                if ($cycle && (float)$cycle->target_profit <= 0) {
+                    $cycle->target_profit = $desiredProfitInput;
+                    $cycle->save();
+                }
+            }
+
+            set_flash('success', "Marketplace listing #{$listing->id} for " . number_format((float)$listing->quantity_kg, 2) . " kg published. Source stock and puhunan allocations are saved per lot.");
+            header("Location: my_listings.php");
+            exit;
+        } catch (ValidationException $exception) {
+            $errors = $exception->errors();
+            $firstError = reset($errors);
+            set_flash('error', $firstError[0] ?? 'The listing could not be created.');
         }
-
-        $listing = Listing::create([
-            'stock_id' => $stock->id,
-            'quantity_kg' => $quantityKg,
-            'asking_price_per_kg' => $askingPrice,
-            'is_transportation_avail' => $isTransportation,
-            'status' => 'available',
-        ]);
-
-        $cName = $stock->cycle->crop->crop_name ?? 'Mango';
-        $grade = $stock->quality_grade ?? 'Standard';
-        set_flash('success', "Marketplace listing #{$listing->id} for " . number_format($quantityKg, 2) . " kg of {$cName} ({$grade}) at PHP " . number_format($askingPrice, 2) . "/kg published successfully!");
-        header("Location: my_listings.php");
-        exit;
     }
 }
 
@@ -58,36 +72,26 @@ $availableStocksQuery = Stock::whereHas('cycle', function ($q) use ($user) {
     ->with(['cycle.crop', 'cycle.expenses', 'cycle.stocks'])
     ->orderBy('id', 'desc');
 
-if ($cycleId > 0) {
-    $availableStocksQuery->where('cycle_id', $cycleId);
-}
-
 $availableStocks = $availableStocksQuery->get();
 
-// If cycle was specified but no specific stockId, select the first available stock of that cycle
-if ($stockId === 0 && $cycleId > 0 && $availableStocks->isNotEmpty()) {
-    $selectedStock = $availableStocks->first();
-} else {
-    $selectedStock = $stockId > 0 ? Stock::with(['cycle.crop', 'cycle.expenses', 'cycle.stocks'])->find($stockId) : null;
-}
+$selectedStock = $stockId > 0
+    ? $availableStocks->firstWhere('id', $stockId)
+    : ($cycleId > 0 ? $availableStocks->firstWhere('cycle_id', $cycleId) : $availableStocks->first());
 
-// Financials of the selected stock's cycle
-$cycleExpensesTotal = 0;
-$cycleHarvestedTotal = 0;
-$breakevenCostPerKg = 0;
-$existingCycleTargetProfit = 0;
+$puhunanPerKg = static function (Stock $stock): float {
+    $cycle = $stock->cycle;
+    if (!$cycle) {
+        return 0.0;
+    }
 
-if ($selectedStock && $selectedStock->cycle) {
-    $cycleExpensesTotal = (float)$selectedStock->cycle->expenses->sum('amount');
-    if ($cycleExpensesTotal <= 0) {
-        $cycleExpensesTotal = (float)$selectedStock->cycle->total_puhunan;
+    $cost = (float)$cycle->expenses->sum('amount');
+    if ($cost <= 0) {
+        $cost = (float)$cycle->total_puhunan;
     }
-    $cycleHarvestedTotal = (float)$selectedStock->cycle->stocks->sum('quantity_harvested_kg');
-    if ($cycleHarvestedTotal > 0 && $cycleExpensesTotal > 0) {
-        $breakevenCostPerKg = round($cycleExpensesTotal / $cycleHarvestedTotal, 2);
-    }
-    $existingCycleTargetProfit = (float)$selectedStock->cycle->target_profit;
-}
+    $yield = (float)$cycle->stocks->sum('quantity_harvested_kg');
+
+    return $yield > 0 ? round($cost / $yield, 2) : 0.0;
+};
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -272,59 +276,83 @@ if ($selectedStock && $selectedStock->cycle) {
         <form method="POST" action="post_listing.php" id="listingForm">
             <input type="hidden" name="action" value="create_listing">
 
-            <!-- Section 1: Stock Selection -->
+            <!-- Section 1: Stock Composition -->
             <div class="card">
-                <h3>1. Select Harvested Stock Lot (Cycle &amp; Grade)</h3>
-
-                <div class="form-group">
-                    <label for="stock_id">Harvested Stock Lot:*</label>
-                    <select id="stock_id" name="stock_id" class="form-control" required onchange="onStockChange(this.value)">
-                        <option value="">-- Choose Stock Lot --</option>
-                        <?php foreach ($availableStocks as $stk): ?>
-                            <?php
-                                $cName = $stk->cycle->crop->crop_name ?? 'Mango Tree';
-                                $trees = $stk->cycle->tree_count ? $stk->cycle->tree_count . ' trees' : '';
-                            ?>
-                            <option value="<?= $stk->id; ?>"
-                                data-rem="<?= (float)$stk->quantity_remaining_kg; ?>"
-                                data-cycle="<?= $stk->cycle_id; ?>"
-                                data-grade="<?= htmlspecialchars($stk->quality_grade ?? 'Standard', ENT_QUOTES, 'UTF-8'); ?>"
-                                <?= ($selectedStock && $selectedStock->id === $stk->id) ? 'selected' : ''; ?>>
-                                Lot #<?= $stk->id; ?> (Cycle #<?= $stk->cycle_id; ?>): <?= htmlspecialchars($cName, ENT_QUOTES, 'UTF-8'); ?> - <?= htmlspecialchars($stk->quality_grade ?? 'Standard', ENT_QUOTES, 'UTF-8'); ?> (<?= number_format((float)$stk->quantity_remaining_kg, 2); ?> kg available)
-                            </option>
-                        <?php endforeach; ?>
-                    </select>
+                <h3>1. Choose source stock lots</h3>
+                <p class="help-text">Use one lot for an individual grade listing, or select quantities from multiple lots of the same crop for a mixed listing. Puhunan per kg is prefilled from cycle costs and can be edited.</p>
+                <p id="compositionError" class="help-text" role="alert" hidden></p>
+                <div class="table-responsive">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Stock / Batch</th>
+                                <th>Grade</th>
+                                <th>Available (kg)</th>
+                                <th>Quantity in listing (kg)</th>
+                                <th>Manual puhunan (PHP/kg)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ($availableStocks as $stk): ?>
+                                <?php
+                                    $cName = $stk->cycle->crop->crop_name ?? 'Crop';
+                                    $initialQuantity = $selectedStock && $selectedStock->id === $stk->id
+                                        ? (float)$stk->quantity_remaining_kg
+                                        : 0;
+                                ?>
+                                <tr class="component-row" data-crop-id="<?= (int)$stk->cycle->crop_id; ?>">
+                                    <td>
+                                        <input type="hidden" name="components[<?= $stk->id; ?>][stock_id]" value="<?= $stk->id; ?>">
+                                        <strong>Lot #<?= $stk->id; ?></strong><br>
+                                        <small>Cycle #<?= $stk->cycle_id; ?> · <?= htmlspecialchars($cName, ENT_QUOTES, 'UTF-8'); ?></small>
+                                    </td>
+                                    <td><?= htmlspecialchars($stk->quality_grade ?? 'Standard', ENT_QUOTES, 'UTF-8'); ?></td>
+                                    <td><?= number_format((float)$stk->quantity_remaining_kg, 2); ?></td>
+                                    <td>
+                                        <input
+                                            type="number"
+                                            name="components[<?= $stk->id; ?>][quantity_kg]"
+                                            data-quantity
+                                            min="0"
+                                            max="<?= (float)$stk->quantity_remaining_kg; ?>"
+                                            step="0.01"
+                                            value="<?= number_format($initialQuantity, 2, '.', ''); ?>"
+                                            class="form-control"
+                                            aria-label="Quantity from lot <?= $stk->id; ?>"
+                                        >
+                                    </td>
+                                    <td>
+                                        <input
+                                            type="number"
+                                            name="components[<?= $stk->id; ?>][puhunan_per_kg]"
+                                            data-puhunan
+                                            min="0"
+                                            step="0.01"
+                                            value="<?= number_format($puhunanPerKg($stk), 2, '.', ''); ?>"
+                                            class="form-control"
+                                            aria-label="Puhunan per kg for lot <?= $stk->id; ?>"
+                                        >
+                                    </td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
                 </div>
-
-                <?php if ($selectedStock): ?>
-                    <div class="info-box" id="cycle_info_box">
-                        <h4>Selected Cycle #<?= $selectedStock->cycle_id; ?> Economics:</h4>
-                        <ul>
-                            <li>Crop: <strong><?= htmlspecialchars($selectedStock->cycle->crop->crop_name ?? 'Mango Tree', ENT_QUOTES, 'UTF-8'); ?></strong> (<?= $selectedStock->cycle->tree_count ? number_format($selectedStock->cycle->tree_count) . ' trees' : 'Tree count not set'; ?>)</li>
-                            <li>Grade: <span class="badge" style="background-color:#0B3C49;"><?= htmlspecialchars($selectedStock->quality_grade ?? 'Standard', ENT_QUOTES, 'UTF-8'); ?></span></li>
-                            <li>Total Logged Expenses for Cycle: <strong>PHP <?= number_format($cycleExpensesTotal, 2); ?></strong></li>
-                            <li>Total Harvested Volume across grades: <strong><?= number_format($cycleHarvestedTotal, 2); ?> kg</strong></li>
-                            <li>Breakeven Cost of Production: <strong style="color: #FF7A3D;">PHP <?= number_format($breakevenCostPerKg, 2); ?> / kg</strong></li>
-                        </ul>
-                    </div>
-                <?php endif; ?>
             </div>
 
-            <!-- Section 2: Volume & Desired Profit Pricing Calculator -->
+            <!-- Section 2: Desired Profit Pricing Calculator -->
             <div class="card">
                 <h3>2. Desired Profit &amp; Price Derivation</h3>
 
                 <div class="form-grid">
                     <div class="form-group">
-                        <label for="quantity_kg">Quantity to List for Sale (Kilograms):*</label>
-                        <input type="number" id="quantity_kg" name="quantity_kg" class="form-control" step="0.01" min="1" placeholder="e.g. 500.00" value="<?= $selectedStock ? (float)$selectedStock->quantity_remaining_kg : ''; ?>" required>
-                        <small class="help-text">Maximum available in this lot: <span id="max_kg_display" style="font-weight:700; color:#0B3C49;"><?= $selectedStock ? number_format((float)$selectedStock->quantity_remaining_kg, 2) : '0'; ?></span> kg</small>
-                    </div>
-
-                    <div class="form-group">
                         <label for="desired_profit">Desired Net Profit for this Listing (PHP):</label>
-                        <input type="number" id="desired_profit" name="desired_profit" class="form-control" step="0.01" min="0" placeholder="e.g. 25000.00" value="<?= $existingCycleTargetProfit > 0 ? $existingCycleTargetProfit : ''; ?>">
+                        <input type="number" id="desired_profit" name="desired_profit" class="form-control" step="0.01" min="0" placeholder="e.g. 25000.00" value="<?= $selectedStock && (float)$selectedStock->cycle->target_profit > 0 ? (float)$selectedStock->cycle->target_profit : ''; ?>">
                         <small class="help-text">Enter desired profit. Pricing calculator will derive recommended price per kg.</small>
+                    </div>
+                    <div class="form-group">
+                        <label>Combined Listing Quantity</label>
+                        <strong id="disp_total_quantity">0.00 kg</strong>
                     </div>
                 </div>
 
@@ -389,13 +417,18 @@ if ($selectedStock && $selectedStock->cycle) {
     </footer>
 
     <script>
-        const breakevenPerKg = <?= json_encode($breakevenCostPerKg); ?>;
-
         function calculateListingPrice() {
-            const qty = parseFloat(document.getElementById('quantity_kg')?.value) || 0;
+            const rows = Array.from(document.querySelectorAll('.component-row'));
+            let qty = 0;
+            let costAllocated = 0;
+            rows.forEach((row) => {
+                const quantity = parseFloat(row.querySelector('[data-quantity]')?.value) || 0;
+                const puhunanPerKg = parseFloat(row.querySelector('[data-puhunan]')?.value) || 0;
+                qty += quantity;
+                costAllocated += quantity * puhunanPerKg;
+            });
             const profit = parseFloat(document.getElementById('desired_profit')?.value) || 0;
 
-            const costAllocated = qty * breakevenPerKg;
             const targetReturn = costAllocated + profit;
             let recPrice = 0;
             if (qty > 0) {
@@ -405,10 +438,12 @@ if ($selectedStock && $selectedStock->cycle) {
             const dispCost = document.getElementById('disp_allocated_cost');
             const dispReturn = document.getElementById('disp_target_return');
             const dispPrice = document.getElementById('disp_rec_price');
+            const dispQuantity = document.getElementById('disp_total_quantity');
 
             if (dispCost) dispCost.textContent = 'PHP ' + costAllocated.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
             if (dispReturn) dispReturn.textContent = 'PHP ' + targetReturn.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
             if (dispPrice) dispPrice.textContent = 'PHP ' + recPrice.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' / kg';
+            if (dispQuantity) dispQuantity.textContent = qty.toFixed(2) + ' kg';
 
             return recPrice;
         }
@@ -420,14 +455,29 @@ if ($selectedStock && $selectedStock->cycle) {
             }
         }
 
-        function onStockChange(stockId) {
-            if (stockId) {
-                window.location.href = 'post_listing.php?stock_id=' + stockId;
-            }
-        }
-
-        document.getElementById('quantity_kg')?.addEventListener('input', calculateListingPrice);
+        document.querySelectorAll('[data-quantity], [data-puhunan]').forEach((input) => {
+            input.addEventListener('input', calculateListingPrice);
+        });
         document.getElementById('desired_profit')?.addEventListener('input', calculateListingPrice);
+
+        document.getElementById('listingForm')?.addEventListener('submit', (event) => {
+            const selectedRows = Array.from(document.querySelectorAll('.component-row'))
+                .filter((row) => (parseFloat(row.querySelector('[data-quantity]')?.value) || 0) > 0);
+            const cropIds = new Set(selectedRows.map((row) => row.dataset.cropId));
+            const error = document.getElementById('compositionError');
+
+            if (selectedRows.length === 0 || cropIds.size > 1) {
+                event.preventDefault();
+                error.hidden = false;
+                error.textContent = selectedRows.length === 0
+                    ? 'Choose at least one source lot and enter a positive quantity.'
+                    : 'A mixed listing can only combine lots from the same crop.';
+                error.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            } else {
+                error.hidden = true;
+                error.textContent = '';
+            }
+        });
 
         // Run once on load
         calculateListingPrice();

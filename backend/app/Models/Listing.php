@@ -41,4 +41,23 @@ class Listing extends Model
     {
         return $this->hasMany(Offer::class, 'listing_id');
     }
+
+    public function components(): HasMany
+    {
+        return $this->hasMany(ListingStockComponent::class, 'listing_id');
+    }
+
+    public function exposePuhunanTo(?User $viewer): self
+    {
+        if (! $viewer || ! $this->relationLoaded('components')) {
+            return $this;
+        }
+
+        $this->loadMissing('stock.cycle');
+        if ($viewer->role === 'admin' || (int) $this->stock?->cycle?->farmer_id === (int) $viewer->id) {
+            $this->components->each->makeVisible('puhunan_per_kg');
+        }
+
+        return $this;
+    }
 }

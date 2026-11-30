@@ -12,8 +12,10 @@ use App\Support\BusinessProfile;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Laravel\Sanctum\PersonalAccessToken;
 
 class AuthController extends Controller
 {
@@ -41,17 +43,15 @@ class AuthController extends Controller
         ], BusinessProfile::rules($presence)));
 
         $validated['phone'] = app(SmsService::class)->normalize($validated['phone']);
-        // Buyers and business owners start pending until an admin approves their documents.
-        $validated['verification'] ??= in_array($validated['role'], ['buyer', 'business_owner'], true)
-            ? 'pending'
-            : 'verified';
+        $validated['role'] = $validated['role'] === 'manager' ? 'buyer' : $validated['role'];
+        $validated['verification'] = 'pending';
         $user = User::create($validated);
 
         // Codes are sent immediately; the token is issued only after both are verified.
         $result = $this->verification->createChallenge($user, ['email', 'phone'], 'register');
 
         return response()->json(array_merge(
-            ['message' => 'Account created. Verify your email and mobile number to continue.', 'user' => $user],
+            ['message' => 'Account created. Verify your email and mobile number to continue.', 'user' => $user->accountDetails()],
             $this->verification->payload($result['token'], $result['challenge'], $user, $result['codes']),
         ), 201);
     }
@@ -113,10 +113,8 @@ class AuthController extends Controller
                     // Social accounts sign in with their provider or an email
                     // code; this random password is never shown to anyone.
                     'password' => Str::random(40),
-                    'role' => $data['role'] ?? 'buyer',
-                    'verification' => in_array($data['role'] ?? 'buyer', ['buyer', 'business_owner'], true)
-                        ? 'pending'
-                        : 'verified',
+                    'role' => ($data['role'] ?? null) === 'business_owner' ? 'business_owner' : 'buyer',
+                    'verification' => 'pending',
                     'email_verified_at' => now(),
                 ],
             ));
@@ -166,9 +164,11 @@ class AuthController extends Controller
 
     public function logout(Request $request): JsonResponse
     {
-        $token = $request->user()?->currentAccessToken();
-
-        if ($token) {
+        $token = $request->user()->currentAccessToken();
+        if (!$token instanceof PersonalAccessToken && $request->bearerToken()) {
+            $token = PersonalAccessToken::findToken($request->bearerToken());
+        }
+        if ($token instanceof PersonalAccessToken && $token->tokenable?->is($request->user())) {
             $token->delete();
         }
 
@@ -187,6 +187,28 @@ class AuthController extends Controller
 
     public function me(Request $request): JsonResponse
     {
-        return response()->json($request->user()->load('documents'));
+        return response()->json([
+            ...$request->user()->accountDetails(),
+            'documents' => $request->user()->documents()->get(),
+        ]);
+    }
+
+    public function switchRole(Request $request): JsonResponse
+    {
+        $role = $request->validate(['role' => 'required|in:buyer,manager'])['role'];
+        $user = DB::transaction(function () use ($request, $role) {
+            $user = User::lockForUpdate()->findOrFail($request->user()->id);
+            abort_unless(
+                in_array($user->role, ['buyer', 'manager'], true) && $user->sellerApproved()
+                && empty(array_diff(['buyer', 'manager'], $user->assignedRoles())),
+                403,
+                'An approved dual-role account is required.',
+            );
+            $user->forceFill(['active_role' => $role])->save();
+
+            return $user;
+        });
+
+        return response()->json($user->accountDetails());
     }
 }

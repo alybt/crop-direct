@@ -15,6 +15,7 @@ class PaymentController extends Controller
     public function index(Request $request): JsonResponse
     {
         $query = Payment::query();
+        $query->whereHas('deal.offer', fn ($offer) => $offer->forParticipant($request->user()));
 
         if ($request->filled('deal_id_local_id')) {
             $query->where('deal_id_local_id', $request->deal_id_local_id);

@@ -54,7 +54,7 @@ export function CancelListingModal({
       open={Boolean(listing && stock)}
       onClose={onClose}
       title="Cancel this listing?"
-      description="The lot leaves the marketplace and its kilos return to this grade's stock."
+      description="The lot leaves the marketplace and each source lot's kilos return to its stock."
       size="sm"
       dismissible={!saving}
       footer={

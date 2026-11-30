@@ -4,6 +4,9 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/shared/providers/auth-provider";
+import { useToast } from "@/shared/providers/toast-provider";
+import { switchRoleRequest } from "@/shared/api/auth";
+import { getErrorMessage } from "@/shared/api/client";
 import { activeNavItem, navForRole } from "@/shared/layout/nav-config";
 import { Logo } from "@/shared/ui/logo";
 import { Avatar } from "@/shared/ui/avatar";
@@ -16,12 +19,34 @@ import { cn } from "@/shared/lib/cn";
 import { LogOut, Menu, X } from "@/shared/ui/icons";
 
 function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
-  const { user, logout } = useAuth();
+  const { user, logout, setUser, refresh } = useAuth();
+  const { toast } = useToast();
   const pathname = usePathname();
   const router = useRouter();
   const [signingOut, setSigningOut] = useState(false);
-  const sections = navForRole(user?.role);
-  const verification = user?.verification ?? "unverified";
+  const [switching, setSwitching] = useState(false);
+  const sections = navForRole(user?.role, user?.seller_status);
+  const verification = user?.role === "manager"
+    ? user.seller_status === "approved" ? "verified" : user.seller_status === "revoked" ? "rejected" : user.seller_status ?? "unverified"
+    : user?.verification ?? "unverified";
+  const canSwitch = user?.role !== "admin" && user?.seller_status === "approved"
+    && user.assigned_roles?.includes("buyer") && user.assigned_roles.includes("manager");
+  const nextRole = user?.role === "buyer" ? "manager" : "buyer";
+
+  async function handleSwitch() {
+    setSwitching(true);
+    try {
+      setUser(await switchRoleRequest(nextRole));
+      onNavigate?.();
+      router.replace("/dashboard");
+      toast({ title: nextRole === "manager" ? "Switched to Seller" : "Switched to Buyer", variant: "success" });
+    } catch (error) {
+      toast({ title: "Could not switch roles", description: getErrorMessage(error), variant: "error" });
+      void refresh();
+    } finally {
+      setSwitching(false);
+    }
+  }
 
   async function handleLogout() {
     setSigningOut(true);
@@ -96,6 +121,24 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
               </p>
             </div>
           </div>
+          {canSwitch ? (
+            <Button
+              className="mt-2 w-full justify-between"
+              variant="outline"
+              size="sm"
+              role="switch"
+              aria-label="Seller mode"
+              aria-checked={user.role === "manager"}
+              onClick={handleSwitch}
+              loading={switching}
+              disabled={signingOut}
+            >
+              <span>Switch to {nextRole === "manager" ? "Seller" : "Buyer"}</span>
+              <span aria-hidden="true" className={cn("relative h-4 w-7 rounded-full", user.role === "manager" ? "bg-brand-700" : "bg-stone-300")}>
+                <span className={cn("absolute left-0.5 top-0.5 h-3 w-3 rounded-full bg-white transition-transform", user.role === "manager" && "translate-x-3")} />
+              </span>
+            </Button>
+          ) : null}
           <div className="mt-2.5 flex items-center justify-between gap-2">
             <Badge tone={VERIFICATION_TONES[verification] ?? "stone"} dot>
               {VERIFICATION_LABELS[verification] ?? "Not submitted"}
@@ -105,6 +148,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
               size="sm"
               onClick={handleLogout}
               loading={signingOut}
+              disabled={switching}
               className="text-stone-500 hover:text-red-700"
             >
               <LogOut size={14} />
@@ -122,6 +166,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const current = user ? activeNavItem(pathname, user.role, user.seller_status) : undefined;
 
   useEffect(() => {
     setMobileOpen(false);
@@ -131,10 +176,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (!loading && !user) {
       const next = encodeURIComponent(pathname || "/dashboard");
       router.replace(`/login?next=${next}`);
+    } else if (!loading && user && !current) {
+      router.replace("/dashboard");
     }
-  }, [loading, user, pathname, router]);
+  }, [loading, user, current, pathname, router]);
 
-  if (loading || !user) {
+  if (loading || !user || !current) {
     return (
       <>
         <div className="flex min-h-screen items-center justify-center">
@@ -144,8 +191,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </>
     );
   }
-
-  const current = activeNavItem(pathname, user.role);
 
   return (
     <div className="min-h-screen bg-stone-50">
@@ -226,7 +271,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+        <main key={`${user.id}-${user.role}`} className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
           {children}
         </main>
 
