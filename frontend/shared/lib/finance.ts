@@ -4,6 +4,7 @@ import type {
   Deal,
   DealDelivery,
   DealInstallment,
+  DeliveryDetails,
   Listing,
   Numeric,
   Offer,
@@ -272,12 +273,28 @@ export function dealDownpayment(deal: Deal): number {
   );
 }
 
+/** Interest rows are charges, not money received, so they never count as paid. */
+function countedReceipts(deal: Deal) {
+  return countedPayments(deal).filter(
+    (payment) => (payment.payment_type ?? "").toLowerCase() !== "interest",
+  );
+}
+
+/** Monthly interest entries added to the buyer's payable balance. */
+export function dealInterest(deal: Deal): number {
+  return round(
+    (deal.payments ?? [])
+      .filter((payment) => (payment.payment_type ?? "").toLowerCase() === "interest")
+      .reduce((total, payment) => total + num(payment.amount), 0),
+  );
+}
+
 export function dealTotalPaid(deal: Deal): number {
-  return round(countedPayments(deal).reduce((total, payment) => total + num(payment.amount), 0));
+  return round(countedReceipts(deal).reduce((total, payment) => total + num(payment.amount), 0));
 }
 
 export function dealOutstanding(deal: Deal): number {
-  return round(Math.max(0, dealGrossValue(deal) - dealTotalPaid(deal)));
+  return round(Math.max(0, dealGrossValue(deal) + dealInterest(deal) - dealTotalPaid(deal)));
 }
 
 export function dealInstallments(deal: Deal): DealInstallment[] {
@@ -399,6 +416,35 @@ export function haversineKm(from: Coordinate, to: Coordinate): number {
       Math.cos(toRadians(to.lat)) *
       Math.sin(deltaLng / 2) ** 2;
   return round(earthRadiusKm * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)), 2);
+}
+
+export interface DeliveryCostBreakdown {
+  deliveryKg: number;
+  deliveryFee: number;
+  gasFee: number;
+  total: number;
+  /** Effective cost per delivered kg, including gas. */
+  perKg: number;
+}
+
+export function deliveryCostBreakdown(
+  details: Pick<DeliveryDetails, "deliveryKg" | "feeType" | "perKgFee" | "flatFee" | "gasFee">,
+): DeliveryCostBreakdown {
+  const deliveryKg = round(Math.max(0, num(details.deliveryKg)));
+  const gasFee = round(Math.max(0, num(details.gasFee)));
+  const deliveryFee =
+    details.feeType === "flat"
+      ? round(Math.max(0, num(details.flatFee)))
+      : round(Math.max(0, num(details.perKgFee)) * deliveryKg);
+  const total = round(deliveryFee + gasFee);
+
+  return {
+    deliveryKg,
+    deliveryFee,
+    gasFee,
+    total,
+    perKg: deliveryKg > 0 ? round(total / deliveryKg) : 0,
+  };
 }
 
 export function sumBy<T>(items: T[], selector: (item: T) => number): number {

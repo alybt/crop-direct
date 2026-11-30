@@ -231,7 +231,7 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
                     <p className="text-xs font-semibold text-stone-800">Transportation</p>
                     <p className="mt-0.5 text-[11px] text-stone-500">
                       {listing.is_transportation_avail
-                        ? "Seller can arrange delivery. A delivery voucher can record GPS distance and transport cost."
+                        ? "Seller can arrange delivery. Deliver trips can record GPS distance and delivery cost."
                         : "Buyer arranges pickup from the farm."}
                     </p>
                   </div>
@@ -386,7 +386,7 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
             <CardContent className="space-y-2 text-xs text-stone-600">
               <p className="flex items-center gap-2">
                 <Truck size={14} className="text-brand-700" />
-                Optional delivery voucher after deal lock-in
+                Deliver trips with route details after deal lock-in
               </p>
               <p className="flex items-center gap-2">
                 <MapPin size={14} className="text-brand-700" />

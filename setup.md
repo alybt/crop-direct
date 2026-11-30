@@ -217,12 +217,12 @@ NEXT_PUBLIC_API_URL=http://localhost:8000
 NEXT_PUBLIC_SUPABASE_URL=
 NEXT_PUBLIC_SUPABASE_ANON_KEY=
 
-# Optional — server-only Geoapify key for delivery road distance.
-# Leave blank to keep the offline straight-line estimate.
+# Optional — server-only Geoapify key for Deliver trips location search, road
+# distance, and route map. Leave blank to keep the offline straight-line estimate.
 GEOAPIFY_API_KEY=
 ```
 
-To enable Geoapify distance, create a free key at <https://myprojects.geoapify.com/>, put it in `GEOAPIFY_API_KEY`, and restart `next dev`. The delivery voucher then calls `/api/geoapify/distance`, which keeps the key on the server. Without a key, the voucher still shows the Haversine straight-line estimate.
+To enable Geoapify, create a free key at <https://myprojects.geoapify.com/>, put it in `GEOAPIFY_API_KEY`, and restart `next dev`. The guided Deliver trips flow runs Add location → Details → Calculate, with kg, fees, vehicle, driver, date, and notes together in the Details step, and calls `/api/geoapify/autocomplete` for location search, `/api/geoapify/reverse` for map/GPS point labels, `/api/geoapify/distance` for road distance, and `/api/geoapify/tile/...` for interactive map tiles; the key stays on the server. Without a key, the flow still shows the Haversine straight-line estimate. The Details step records the delivery kg, a per-kg or flat fee, and gas fee; adding the trip saves the computed total as the deal's transport adjustment and uses the fee/gas for the cycle expense.
 
 Start the dev server:
 

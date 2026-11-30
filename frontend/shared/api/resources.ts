@@ -490,6 +490,11 @@ export function updateDeal(id: number, payload: Partial<Deal>): Promise<Deal> {
   return patchOne<Deal>(`/api/deals/${id}`, payload);
 }
 
+/** Reconcile due Interest rows without creating future-dated entries. */
+export function syncDealInterest(id: number): Promise<Deal> {
+  return postOne<Deal>(`/api/deals/${id}/sync-interest`, {});
+}
+
 export function resolveDeal(
   id: number,
   payload: {

@@ -24,6 +24,7 @@ import {
   dealDownpayment,
   dealGrossValue,
   dealHasSplitDeliveries,
+  dealInterest,
   dealInstallments,
   dealIsOverdue,
   dealNetProfit,
@@ -31,11 +32,9 @@ import {
   dealPuhunan,
   dealQuantity,
   dealRemainingDeliveryKg,
-  dealScheduledBalance,
   dealScheduledDeliveryKg,
   dealTotalPaid,
   dealTransport,
-  dealUnscheduledBalance,
   deliveryDeductedKg,
   discountImpact,
   installmentIsOverdue,
@@ -122,7 +121,6 @@ import {
   RefundModal,
   ResolutionModal,
 } from "@/features/deals/components/deal-actions";
-import { DeliveryVoucher } from "@/features/deals/components/delivery-voucher";
 
 export function DealDetailView({ dealId }: { dealId: number }) {
   const { user } = useAuth();
@@ -234,10 +232,9 @@ export function DealDetailView({ dealId }: { dealId: number }) {
 
   const gross = dealGrossValue(deal);
   const paid = dealTotalPaid(deal);
+  const interest = dealInterest(deal);
   const outstanding = dealOutstanding(deal);
   const installments = dealInstallments(deal);
-  const scheduledBalance = dealScheduledBalance(deal);
-  const unscheduledBalance = dealUnscheduledBalance(deal);
   const canManageBalance =
     (isSeller || isAdmin) && !["completed", "cancelled", "returned"].includes(status);
   const overdue = dealIsOverdue(deal);
@@ -588,7 +585,7 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                     />
                   ) : null}
                   <Row label="Allocated puhunan" value={`− ${peso(dealPuhunan(deal))}`} hint="Share of cycle expenses" />
-                  <Row label="Transport cost" value={`− ${peso(dealTransport(deal))}`} hint="From the delivery voucher" />
+                  <Row label="Transport cost" value={`− ${peso(dealTransport(deal))}`} hint="From Deliver trips" />
                   <div className="border-t border-stone-200 pt-3">
                     <Row
                       label="True net profit"
@@ -651,14 +648,14 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                 </CardContent>
               </Card>
 
-              {canManageDeliveries || hasSplitDeliveries ? (
+              {isParticipant || hasSplitDeliveries ? (
                 <Card>
                   <CardHeader>
                     <div>
-                      <CardTitle>Delivery trips</CardTitle>
+                      <CardTitle>Deliver trips</CardTitle>
                       <p className="mt-1 text-sm text-stone-500">
-                        Split the {kg(quantity)} order across vehicles or trips. Each trip is tracked
-                        and inspected separately.
+                        Split the {kg(quantity)} order across vehicles, set each route and delivery
+                        cost, then track every trip to inspection.
                       </p>
                     </div>
                     {canAddDelivery ? (
@@ -932,26 +929,26 @@ export function DealDetailView({ dealId }: { dealId: number }) {
               <Card>
                 <CardHeader>
                   <div>
-                    <CardTitle>Payment ledger</CardTitle>
+                    <CardTitle>Ledger</CardTitle>
                     <p className="mt-1 text-sm text-stone-500">
-                      Deal #{deal.id}. PayRex payments are processed securely; other channels are
-                      logged for reference only.
+                      Interest, recorded payments, unpaid balance, and installments for Deal #
+                      {deal.id}.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     {canSetDueDate ? (
-                      <Button size="sm" variant="outline" onClick={() => setDueDateOpen(true)}>
+                      <Button size="sm" variant="primary" onClick={() => setDueDateOpen(true)}>
                         <Calendar size={14} /> {deal.due_date ? "Edit due date" : "Set due date"}
                       </Button>
                     ) : null}
-                    {canPay ? (
-                      <Button size="sm" onClick={() => setPaymentOpen(true)}>
-                        <Wallet size={14} /> Record payment
+                    {canManageBalance ? (
+                      <Button size="sm" variant="primary" onClick={() => setTermsOpen(true)}>
+                        <Percent size={14} /> Payment terms
                       </Button>
                     ) : null}
                   </div>
                 </CardHeader>
-                <CardContent className="px-0 pb-0 pt-3">
+                <CardContent className="px-0 pb-5 pt-3">
                   {hasPendingPayrexPayment ? (
                     <p className="mx-5 mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs leading-5 text-amber-800 sm:mx-6">
                       A PayRex checkout is still pending. The ledger will update automatically when
@@ -965,130 +962,97 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                       appear in this ledger.
                     </p>
                   ) : null}
-                  {(deal.payments ?? []).length === 0 ? (
-                    <p className="px-5 pb-5 text-sm text-stone-500 sm:px-6">
-                      No payments recorded yet.{" "}
-                      {status === "pending_downpayment"
-                        ? `A ${peso(suggestedDownpayment(deal))} downpayment is suggested.`
-                        : ""}
+                  {interest > 0 ? (
+                    <p className="mx-5 mb-3 rounded-xl border border-violet-200 bg-violet-50 px-3.5 py-2.5 text-xs leading-5 text-violet-800 sm:mx-6">
+                      {peso(interest)} of interest has been added to this deal. Interest rows increase
+                      the balance; they are charges, not payments received.
                     </p>
-                  ) : (
-                    <TableWrap>
-                      <THead>
-                        <TR>
-                          <TH>Date</TH>
-                          <TH>Type</TH>
-                          <TH>Channel</TH>
-                          <TH>Status</TH>
-                          <TH>Proof</TH>
-                          <TH className="text-right">Amount</TH>
-                        </TR>
-                      </THead>
-                      <TBody>
-                        {(deal.payments ?? []).map((payment) => (
-                          <TR key={payment.id}>
-                            <TD>{dateTimeLabel(payment.paid_at)}</TD>
-                            <TD>
-                              <Badge tone="blue">{payment.payment_type ?? "Payment"}</Badge>
-                            </TD>
-                            <TD>{payment.paid_in ?? "—"}</TD>
-                            <TD>
-                              <Badge
-                                tone={
-                                  PAYMENT_STATUS_TONES[payment.payment_status ?? "recorded"] ?? "stone"
-                                }
-                                dot
-                              >
-                                {PAYMENT_STATUS_LABELS[payment.payment_status ?? "recorded"] ??
-                                  titleCase(payment.payment_status ?? "")}
-                              </Badge>
-                            </TD>
-                            <TD>
-                              {payment.proof_url ? (
-                                <a
-                                  href={payment.proof_url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 font-medium text-brand-700 hover:underline"
-                                >
-                                  <FileText size={12} /> View
-                                </a>
-                              ) : isBuyer || isAdmin ? (
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  className="px-2 py-1 text-xs"
-                                  onClick={() => setProofPayment(payment)}
-                                >
-                                  Add proof
-                                </Button>
-                              ) : (
-                                <span className="text-stone-400">—</span>
-                              )}
-                            </TD>
-                            <TD className="text-right font-semibold">{peso(payment.amount)}</TD>
-                          </TR>
-                        ))}
-                      </TBody>
-                    </TableWrap>
-                  )}
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader>
-                  <div>
-                    <CardTitle>Balance & installments</CardTitle>
-                    <p className="mt-1 text-sm text-stone-500">
-                      Record unpaid money as balance, then split or settle it in installments.
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {canManageBalance ? (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setTermsOpen(true)}
-                      >
-                        <Percent size={14} /> Payment terms
-                      </Button>
-                    ) : null}
-                    {canManageBalance ? (
-                      <Button
-                        size="sm"
-                        onClick={() => {
-                          setEditingInstallment(null);
-                          setBalanceOpen(true);
-                        }}
-                      >
-                        <Plus size={14} /> {installments.length ? "Add installment" : "Record balance"}
-                      </Button>
-                    ) : null}
-                  </div>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  {deal.payment_terms || deal.collect_on_delivery ? (
-                    <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
-                          Agreed terms
-                        </p>
-                        {deal.collect_on_delivery ? (
-                          <Badge tone="violet">Collect on delivery</Badge>
-                        ) : null}
-                      </div>
-                      <p className="mt-1 text-sm leading-6 text-stone-700">
-                        {deal.payment_terms ?? "The balance is collected when delivery is accepted."}
-                      </p>
-                    </div>
                   ) : null}
-
-                  <div className="grid gap-2 sm:grid-cols-3">
-                    <Stat label="Outstanding" value={peso(outstanding)} />
-                    <Stat label="Scheduled balance" value={peso(scheduledBalance)} />
-                    <Stat label="Not yet scheduled" value={peso(unscheduledBalance)} />
-                  </div>
-
+                  <TableWrap>
+                    <THead>
+                      <TR>
+                        <TH>Date</TH>
+                        <TH>Type</TH>
+                        <TH>Channel</TH>
+                        <TH>Status</TH>
+                        <TH>Proof</TH>
+                        <TH className="text-right">Amount</TH>
+                      </TR>
+                    </THead>
+                    <TBody>
+                      {(deal.payments ?? []).map((payment) => (
+                        <TR key={payment.id}>
+                          <TD>{dateTimeLabel(payment.paid_at)}</TD>
+                          <TD>
+                            <Badge
+                              tone={
+                                (payment.payment_type ?? "").toLowerCase() === "interest"
+                                  ? "violet"
+                                  : "blue"
+                              }
+                            >
+                              {payment.payment_type ?? "Payment"}
+                            </Badge>
+                          </TD>
+                          <TD>{payment.paid_in ?? "—"}</TD>
+                          <TD>
+                            <Badge
+                              tone={
+                                PAYMENT_STATUS_TONES[payment.payment_status ?? "recorded"] ?? "stone"
+                              }
+                              dot
+                            >
+                              {PAYMENT_STATUS_LABELS[payment.payment_status ?? "recorded"] ??
+                                titleCase(payment.payment_status ?? "")}
+                            </Badge>
+                          </TD>
+                          <TD>
+                            {payment.proof_url ? (
+                              <a
+                                href={payment.proof_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 font-medium text-brand-700 hover:underline"
+                              >
+                                <FileText size={12} /> View
+                              </a>
+                            ) : isBuyer || isAdmin ? (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="px-2 py-1 text-xs"
+                                onClick={() => setProofPayment(payment)}
+                              >
+                                Add proof
+                              </Button>
+                            ) : (
+                              <span className="text-stone-400">—</span>
+                            )}
+                          </TD>
+                          <TD
+                            className={`text-right font-semibold ${
+                              (payment.payment_type ?? "").toLowerCase() === "interest"
+                                ? "text-amber-700"
+                                : ""
+                            }`}
+                          >
+                            {(payment.payment_type ?? "").toLowerCase() === "interest"
+                              ? `+${peso(payment.amount)}`
+                              : peso(payment.amount)}
+                          </TD>
+                        </TR>
+                      ))}
+                      <TR className="bg-stone-50 font-semibold">
+                        <TD colSpan={5} className="font-semibold text-stone-900">
+                          Balance
+                        </TD>
+                        <TD className="text-right font-semibold text-brand-700">
+                          {peso(outstanding)}
+                        </TD>
+                      </TR>
+                    </TBody>
+                  </TableWrap>
+                  <div className="mt-5 space-y-3 border-t border-stone-200 px-5 pt-5 sm:px-6">
                   {installments.length === 0 ? (
                     <p className="text-sm text-stone-500">
                       No balance has been scheduled yet. Record the unpaid amount, or split it into
@@ -1187,6 +1151,7 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                       Settle the outstanding balance or agree on a new due date with the seller.
                     </Alert>
                   ) : null}
+                  </div>
                 </CardContent>
               </Card>
 
@@ -1608,8 +1573,6 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                   />
                 </CardContent>
               </Card>
-
-              <DeliveryVoucher deal={deal} onSaved={refetch} />
             </div>
           </div>
 
@@ -1680,7 +1643,10 @@ export function DealDetailView({ dealId }: { dealId: number }) {
               setEditingInstallment(null);
             }}
             onSaved={() => {
-              toast({ title: "Balance schedule saved", variant: "success" });
+              toast({
+                title: editingInstallment ? "Balance installment updated" : "Installment added",
+                variant: "success",
+              });
               refetch();
             }}
           />
@@ -1688,6 +1654,11 @@ export function DealDetailView({ dealId }: { dealId: number }) {
             deal={deal}
             open={termsOpen}
             onClose={() => setTermsOpen(false)}
+            onAddInstallment={() => {
+              setTermsOpen(false);
+              setEditingInstallment(null);
+              setBalanceOpen(true);
+            }}
             onSaved={() => {
               toast({ title: "Payment terms saved", variant: "success" });
               refetch();

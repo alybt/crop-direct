@@ -1,10 +1,11 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import "leaflet/dist/leaflet.css";
 import { AppProviders } from "@/shared/providers/app-providers";
 
 export const metadata: Metadata = {
   title: {
-    default: "CropDirect — Mango selling, made clear",
+    default: "CropDirect — Crop selling, made clear",
     template: "%s · CropDirect",
   },
   description:

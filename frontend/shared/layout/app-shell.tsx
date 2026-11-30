@@ -207,7 +207,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   {current?.label ?? "CropDirect"}
                 </p>
                 <p className="truncate text-xs text-stone-500">
-                  {current?.hint ?? "Mango selling, made clear"}
+                  {current?.hint ?? "Crop selling, made clear"}
                 </p>
               </div>
             </div>

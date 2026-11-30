@@ -9,6 +9,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
+use App\Services\InstallmentInterestService;
 
 class DealController extends Controller
 {
@@ -39,7 +40,10 @@ class DealController extends Controller
             'agree_price_per_kg' => 'nullable|numeric|min:0',
             'delivery_date' => 'nullable|date',
             'due_date' => 'nullable|date',
-            'payment_terms' => 'nullable|string|max:200',
+            'payment_terms' => 'nullable|string|max:2000',
+            'installment_start_date' => 'nullable|date',
+            'installment_months' => 'nullable|integer|min:1|max:120',
+            'interest_rate' => 'nullable|numeric|min:0|max:100',
             'collect_on_delivery' => 'nullable|boolean',
             'status' => 'nullable|string|max:50',
             'cancellation_reason' => 'nullable|string|max:2000',
@@ -79,7 +83,10 @@ class DealController extends Controller
             'agree_price_per_kg' => 'nullable|numeric|min:0',
             'delivery_date' => 'nullable|date',
             'due_date' => 'nullable|date',
-            'payment_terms' => 'nullable|string|max:200',
+            'payment_terms' => 'nullable|string|max:2000',
+            'installment_start_date' => 'nullable|date',
+            'installment_months' => 'nullable|integer|min:1|max:120',
+            'interest_rate' => 'nullable|numeric|min:0|max:100',
             'collect_on_delivery' => 'nullable|boolean',
             'status' => 'nullable|string|max:50',
             'cancellation_reason' => 'nullable|string|max:2000',
@@ -94,6 +101,25 @@ class DealController extends Controller
         }
 
         return response()->json($deal->load('offer'));
+    }
+
+    /** Reconcile Interest rows after the installment plan changes. */
+    public function syncInterest(Deal $deal, InstallmentInterestService $interest): JsonResponse
+    {
+        $interest->syncDeal($deal);
+
+        return response()->json(
+            $deal->load([
+                'offer.buyer',
+                'offer.listing.stock.cycle.crop',
+                'adjustments',
+                'dealInspections',
+                'deliveries',
+                'payments',
+                'installments.payment',
+                'refund'
+            ])
+        );
     }
 
     /**

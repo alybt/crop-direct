@@ -391,8 +391,13 @@ export interface Deal {
   deducted_kg?: Numeric;
   /** Agreed price × billable kg; the bill always follows inspection deductions. */
   bill_total?: Numeric;
-  /** Agreed terms for the outstanding balance (e.g. 30% down, 70% on delivery). */
+  /** One or more agreed payment scenarios, stored one per line. */
   payment_terms?: string | null;
+  /** Day used to generate monthly interest entries for installment terms. */
+  installment_start_date?: string | null;
+  /** Persisted installment plan inputs. */
+  installment_months?: number | null;
+  interest_rate?: Numeric | null;
   /** Collect the balance when delivery is accepted; deadlines start at that point. */
   collect_on_delivery?: boolean | null;
   status?: string | null;
@@ -427,6 +432,23 @@ export interface ChatMessage {
 
 export type DeliveryRouteMode = "drive" | "light_truck" | "truck";
 
+/** How the driver's delivery fee is quoted in the voucher. */
+export type DeliveryFeeType = "per_kg" | "flat";
+
+export interface DeliveryPoint {
+  lat: number;
+  lng: number;
+}
+
+/** A Geoapify autocomplete result selected in the delivery voucher. */
+export interface GeoapifyPlace {
+  id: string;
+  label: string;
+  detail?: string;
+  lat: number;
+  lng: number;
+}
+
 /** Road distance returned by Geoapify for a delivery voucher. */
 export interface DeliveryRouteResult {
   provider: "geoapify";
@@ -436,6 +458,8 @@ export interface DeliveryRouteResult {
   durationMinutes: number;
   mode: DeliveryRouteMode;
   calculatedAt: string;
+  /** Simplified road geometry used to draw the voucher map. */
+  geometry?: DeliveryPoint[];
 }
 
 export interface DeliveryDetails {
@@ -446,6 +470,16 @@ export interface DeliveryDetails {
   pickupLng: string;
   dropoffLat: string;
   dropoffLng: string;
+  /** Kilograms assigned to this delivery voucher. */
+  deliveryKg: string;
+  feeType: DeliveryFeeType;
+  /** Used when `feeType` is `per_kg`. */
+  perKgFee: string;
+  /** Used when `feeType` is `flat`. */
+  flatFee: string;
+  /** Fuel/gas cost added on top of the delivery fee. */
+  gasFee: string;
+  /** Derived total saved on the deal as the transport adjustment. */
   transportCost: string;
   notes: string;
   updatedAt: string;

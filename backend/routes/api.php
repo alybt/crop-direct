@@ -95,6 +95,7 @@ Route::post('cycle-profit-shares/initialize/{cycle}', [CycleProfitShareControlle
 |--------------------------------------------------------------------------
 */
 Route::post('deals/{deal}/resolve', [DealController::class, 'resolve']);
+Route::post('deals/{deal}/sync-interest', [DealController::class, 'syncInterest']);
 Route::post('deals/{deal}/request-refund', [RefundController::class, 'requestRefund']);
 Route::post('deals/{deal}/refund', [RefundController::class, 'refund']);
 

@@ -32,7 +32,7 @@ export function Logo({
               light ? "text-brand-200" : "text-brand-700",
             )}
           >
-            Mango selling, made clear
+            Crop selling, made clear
           </span>
         </span>
       ) : null}

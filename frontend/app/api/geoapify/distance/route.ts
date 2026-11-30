@@ -1,4 +1,4 @@
-import type { DeliveryRouteMode, DeliveryRouteResult } from "@/shared/types";
+import type { DeliveryPoint, DeliveryRouteMode, DeliveryRouteResult } from "@/shared/types";
 
 const ROUTE_MODES: readonly DeliveryRouteMode[] = ["drive", "light_truck", "truck"];
 
@@ -33,6 +33,33 @@ function geoapifyMessage(payload: unknown): string | null {
 
 function round(value: number): number {
   return Number(value.toFixed(2));
+}
+
+function routeGeometry(value: unknown): DeliveryPoint[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+
+  const points: DeliveryPoint[] = [];
+  for (const line of value) {
+    if (!Array.isArray(line)) continue;
+    for (const point of line) {
+      if (typeof point !== "object" || point === null) continue;
+      const record = point as Record<string, unknown>;
+      const lat = Number(record.lat);
+      const lng = Number(record.lon ?? record.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+      if (Math.abs(lat) > 90 || Math.abs(lng) > 180) continue;
+      points.push({ lat, lng });
+    }
+  }
+
+  if (points.length < 2) return undefined;
+
+  const maxPoints = 120;
+  const stride = Math.max(1, Math.ceil(points.length / maxPoints));
+  const simplified = points.filter((_, index) => index % stride === 0);
+  const last = points[points.length - 1];
+  if (simplified[simplified.length - 1] !== last) simplified.push(last);
+  return simplified;
 }
 
 export async function POST(request: Request) {
@@ -108,6 +135,7 @@ export async function POST(request: Request) {
       durationMinutes: round(durationSeconds / 60),
       mode: routeMode,
       calculatedAt: new Date().toISOString(),
+      geometry: routeGeometry(routeRecord?.geometry),
     };
 
     return Response.json(result);

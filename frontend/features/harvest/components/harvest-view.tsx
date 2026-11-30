@@ -839,7 +839,7 @@ function ListingModal({
         </Alert>
         <Checkbox
           label="Transportation available"
-          description="Show buyers that you can arrange delivery. Optional delivery vouchers can add GPS distance and transport cost."
+          description="Show buyers that you can arrange delivery. Deliver trips can add GPS distance and delivery cost."
           checked={transport}
           onChange={(event) => setTransport(event.target.checked)}
         />
