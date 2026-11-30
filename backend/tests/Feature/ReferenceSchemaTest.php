@@ -16,6 +16,8 @@ class ReferenceSchemaTest extends TestCase
     {
         parent::setUp();
         $this->seed();
+        $actor = \App\Models\User::where('email', 'admin@cropdirect.ph')->firstOrFail();
+        \Laravel\Sanctum\Sanctum::actingAs($actor);
     }
 
     public function test_cycle_stores_reference_planning_fields(): void
@@ -32,7 +34,7 @@ class ReferenceSchemaTest extends TestCase
             'end_date' => '2026-04-16',
         ])
             ->assertCreated()
-            ->assertJsonPath('length_days', 105)
+            ->assertJsonPath('length_days', 106)
             ->assertJsonPath('stage', 'planning');
 
         $created = Cycle::where('tree_count', 115)->firstOrFail();

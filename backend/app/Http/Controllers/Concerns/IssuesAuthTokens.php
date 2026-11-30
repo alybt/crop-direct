@@ -24,7 +24,7 @@ trait IssuesAuthTokens
 
         $response = response()->json([
             'message' => $message,
-            'user' => $user->load('documents'),
+            'user' => [...$user->accountDetails(), 'documents' => $user->documents()->get()],
             'token' => $user->createToken('auth_token')->plainTextToken,
             'device_token' => $trusted['plain'],
         ]);

@@ -225,10 +225,12 @@ export function DealDetailView({ dealId }: { dealId: number }) {
   const buyer = deal.offer?.buyer;
   const cycle = deal.offer?.listing?.stock?.cycle;
   const seller = cycle?.farmer;
-  const isBuyer = user?.id === buyer?.id;
-  const isSeller = user?.id === seller?.id;
+  const ownsBuyerSide = Boolean(user && user.id === buyer?.id);
+  const ownsSellerSide = Boolean(user && user.id === seller?.id);
+  const isBuyer = ownsBuyerSide && user?.role === "buyer";
+  const isSeller = ownsSellerSide && user?.role === "manager" && user.seller_status === "approved";
   const isAdmin = user?.role === "admin";
-  const isParticipant = isBuyer || isSeller || isAdmin;
+  const isParticipant = ownsBuyerSide || ownsSellerSide || isAdmin;
 
   const gross = dealGrossValue(deal);
   const paid = dealTotalPaid(deal);
@@ -303,7 +305,7 @@ export function DealDetailView({ dealId }: { dealId: number }) {
   const adjustmentApplied = adjustment
     ? Math.abs(dealAgreedPrice(deal) - num(adjustment.revised_price)) < 0.005
     : false;
-  const counterpart = isBuyer ? seller : buyer;
+  const counterpart = ownsBuyerSide ? seller : buyer;
   const canPay = (isBuyer || isAdmin) && !["completed", "cancelled", "returned"].includes(status);
   const canConfirmArrival = !hasSplitDeliveries && (isBuyer || isAdmin) && status === "in_transit";
   const canStartChecking = !hasSplitDeliveries && (isBuyer || isAdmin) && status === "at_center";

@@ -1,7 +1,8 @@
 import type { Offer } from "@/shared/types";
+import { OFFER_STATUS_LABELS } from "@/shared/constants";
 
 /** Offer statuses that close a bid but let the buyer bid again on the lot. */
-const REOPENED_OFFER_STATUSES = new Set(["rejected", "withdrawn", "expired", "cancelled"]);
+const REOPENED_OFFER_STATUSES = new Set(["rejected", "withdrawn", "expired", "cancelled", "lost"]);
 
 function normalized(value?: string | null): string {
   return (value ?? "").trim().toLowerCase();
@@ -62,5 +63,5 @@ export function offerClosedMessage(offer: Offer): string {
     return "The deal from this offer was closed or its lot was returned. You can submit a new offer below.";
   }
 
-  return `Your previous offer was ${normalized(offer.status) || "closed"}. You can submit a new offer below.`;
+  return `Previous offer: ${OFFER_STATUS_LABELS[normalized(offer.status)] ?? "Closed"}. You can submit a new offer below.`;
 }

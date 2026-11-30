@@ -70,6 +70,17 @@ erDiagram
         date date_to
         timestamp deleted_at
     }
+    PRODUCTION_STAGES {
+        bigint id PK
+        bigint cycle_id FK
+        varchar stage
+        date start_date
+        int estimated_duration_days
+        date actual_end_date
+        json revisions
+        timestamp created_at
+        timestamp updated_at
+    }
     CYCLE_CROP {
         bigint id PK
         bigint cycle_id FK
@@ -368,6 +379,7 @@ erDiagram
     USERS ||--o{ CHATS : "receives"
     CROP_CATEGORIES ||--o{ CROPS : "groups"
     CYCLES ||--o{ CYCLE_CROP : "has"
+    CYCLES ||--o{ PRODUCTION_STAGES : "tracks"
     CROPS ||--o{ CYCLE_CROP : "used_in"
     CYCLES ||--o{ CYCLE_CALCULATORS : "has"
     CYCLES ||--o{ CYCLE_METRICS : "has"

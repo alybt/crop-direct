@@ -21,6 +21,7 @@ class RefundController extends Controller
      */
     public function requestRefund(Request $request, Deal $deal): JsonResponse
     {
+        abort_unless(in_array($request->user()->activeRole(), ['admin', 'buyer'], true), 403);
         if ($guard = $this->cancelledGuard($deal)) {
             return $guard;
         }
@@ -59,6 +60,7 @@ class RefundController extends Controller
      */
     public function refund(Request $request, Deal $deal): JsonResponse
     {
+        abort_unless($request->user()->activeRole() === 'admin' || $request->user()->actingAsSeller(), 403);
         if ($guard = $this->cancelledGuard($deal)) {
             return $guard;
         }

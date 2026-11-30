@@ -4,9 +4,11 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\HasApiTokens;
 
 class User extends Authenticatable
@@ -43,6 +45,7 @@ class User extends Authenticatable
     protected $hidden = [
         'password',
         'remember_token',
+        'active_role',
     ];
 
     protected function casts(): array
@@ -64,6 +67,64 @@ class User extends Authenticatable
     public function documents(): HasMany
     {
         return $this->hasMany(Document::class, 'user_id');
+    }
+
+    public function sellerApplication(): HasOne
+    {
+        return $this->hasOne(SellerApplication::class);
+    }
+
+    public function assignedRoles(): array
+    {
+        return array_values(array_filter(array_unique([
+            $this->role,
+            ...DB::table('user_role_grants')->where('user_id', $this->id)->pluck('role')->all(),
+        ])));
+    }
+
+    public function activeRole(): ?string
+    {
+        if ($this->role === 'admin') {
+            return 'admin';
+        }
+
+        $selected = $this->active_role;
+        if ($selected === 'buyer' && ($this->role === 'buyer' || in_array('buyer', $this->assignedRoles(), true))) {
+            return 'buyer';
+        }
+        if ($selected === 'manager' && $this->sellerApproved() && in_array('manager', $this->assignedRoles(), true)) {
+            return $selected;
+        }
+        if ($this->role === 'manager' && !$this->sellerApproved() && in_array('buyer', $this->assignedRoles(), true)) {
+            return 'buyer';
+        }
+
+        return $this->role;
+    }
+
+    public function sellerApproved(): bool
+    {
+        return $this->sellerApplication?->status === 'approved';
+    }
+
+    public function actingAsSeller(): bool
+    {
+        return $this->activeRole() === 'manager' && $this->sellerApproved();
+    }
+
+    public function accountDetails(): array
+    {
+        $this->loadMissing('sellerApplication');
+
+        return [
+            ...$this->attributesToArray(),
+            'role' => $this->activeRole(),
+            'active_role' => $this->activeRole(),
+            'primary_role' => $this->role,
+            'assigned_roles' => $this->assignedRoles(),
+            'seller_status' => $this->sellerApplication?->status ?? 'not_applied',
+            'seller_rejection_reason' => $this->sellerApplication?->reason,
+        ];
     }
 
     public function cycles(): HasMany

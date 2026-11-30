@@ -60,12 +60,12 @@ interface OffersData {
   cycles: Cycle[];
 }
 
-type OfferTab = "all" | "pending" | "accepted" | "rejected";
+type OfferTab = "all" | "pending" | "accepted" | "lost" | "rejected";
 
 export function OffersView() {
+  const router = useRouter();
   const { user } = useAuth();
   const { toast } = useToast();
-  const router = useRouter();
 
   const { data, loading, error, refetch } = useAsync<OffersData>(async () => {
     if (!user) return { listings: [], offers: [], cycles: [] };
@@ -116,6 +116,7 @@ export function OffersView() {
   const [withdrawingId, setWithdrawingId] = useState<number | null>(null);
 
   const isBuyer = user?.role === "buyer";
+  const isManager = user?.role === "manager";
   const offers = useMemo(() => data?.offers ?? [], [data]);
 
   const groups = useMemo(() => {
@@ -234,7 +235,7 @@ export function OffersView() {
               tone="mango"
             />
             <StatCard
-              label="Accepted"
+              label="Awarded"
               value={String(offers.filter((offer) => offer.status === "accepted").length)}
               hint="Converted to deals"
               icon={<CheckCircle size={17} />}
@@ -251,7 +252,7 @@ export function OffersView() {
                     0,
                   ),
               )}
-              hint="Accepted offer value"
+              hint="Awarded offer value"
               icon={<TrendingUp size={17} />}
               tone="violet"
             />
@@ -266,9 +267,10 @@ export function OffersView() {
                 { value: "pending", label: "Pending", count: pendingCount },
                 {
                   value: "accepted",
-                  label: "Accepted",
+                  label: "Awarded",
                   count: offers.filter((offer) => offer.status === "accepted").length,
                 },
+                { value: "lost", label: "Lost the Bid", count: offers.filter((offer) => offer.status === "lost").length },
                 {
                   value: "rejected",
                   label: "Rejected",
@@ -401,9 +403,10 @@ export function OffersView() {
               { value: "pending", label: "Pending", count: pendingCount },
               {
                 value: "accepted",
-                label: "Accepted",
+                label: "Awarded",
                 count: offers.filter((offer) => offer.status === "accepted").length,
               },
+              { value: "lost", label: "Lost the Bid", count: offers.filter((offer) => offer.status === "lost").length },
               {
                 value: "rejected",
                 label: "Rejected",
@@ -570,7 +573,7 @@ export function OffersView() {
                                 >
                                   <Eye size={14} /> Details
                                 </Button>
-                                {entry.offer.status === "pending" ? (
+                                {isManager && entry.offer.status === "pending" ? (
                                   <div className="ml-auto flex items-center gap-1.5">
                                     <Button
                                       variant="ghost"
@@ -586,7 +589,7 @@ export function OffersView() {
                                       size="sm"
                                       onClick={() => setAcceptTarget(entry.offer)}
                                     >
-                                      <CheckCircle size={13} /> Accept
+                                      <CheckCircle size={13} /> Award
                                     </Button>
                                   </div>
                                 ) : null}
@@ -705,13 +708,13 @@ export function OffersView() {
                                     >
                                       <Eye size={14} />
                                     </Button>
-                                    {entry.offer.status === "pending" ? (
+                                    {isManager && entry.offer.status === "pending" ? (
                                       <>
                                         <Button
                                           size="sm"
                                           onClick={() => setAcceptTarget(entry.offer)}
                                         >
-                                          <CheckCircle size={13} /> Accept
+                                          <CheckCircle size={13} /> Award
                                         </Button>
                                         <Button
                                           variant="ghost"
@@ -751,20 +754,21 @@ export function OffersView() {
         </>
       )}
 
-      <AcceptOfferModal
+      <AwardOfferModal
         offer={acceptTarget}
         onClose={() => setAcceptTarget(null)}
         onAccepted={(deal) => {
           setAcceptTarget(null);
           toast({
-            title: "Deal created",
-            description: "The buyer can now record the downpayment.",
+            title: "Offer awarded",
+            description: "The deal is ready for the buyer’s downpayment.",
             variant: "success",
           });
+          refetch();
           router.push(`/deals/${deal.id}`);
         }}
         onError={(message) =>
-          toast({ title: "Could not create deal", description: message, variant: "error" })
+          toast({ title: "Could not award offer", description: message, variant: "error" })
         }
       />
 
@@ -774,7 +778,7 @@ export function OffersView() {
         rank={detailTarget?.rank}
         totalOffers={detailTarget?.total}
         footer={
-          detailTarget?.offer.status === "pending" ? (
+          isManager && detailTarget?.offer.status === "pending" ? (
             <>
               <Button variant="outline" onClick={() => setDetailTarget(null)}>
                 Close
@@ -797,7 +801,7 @@ export function OffersView() {
                   setAcceptTarget(target);
                 }}
               >
-                <CheckCircle size={15} /> Accept offer
+                <CheckCircle size={15} /> Award offer
               </Button>
             </>
           ) : undefined
@@ -807,7 +811,7 @@ export function OffersView() {
   );
 }
 
-function AcceptOfferModal({
+function AwardOfferModal({
   offer,
   onClose,
   onAccepted,
@@ -825,25 +829,15 @@ function AcceptOfferModal({
   const quantity = offer ? num(offer.listing?.quantity_kg) : 0;
   const price = offer ? num(offer.offered_price_per_kg) : 0;
 
-  async function handleAccept() {
-    if (!offer) return;
+  async function handleAward() {
+    if (!offer || saving) return;
     setSaving(true);
     setError(null);
     try {
       const deal = await createDeal({
         offer_id: offer.id,
-        agreed_price_per_kg: price,
-        agree_price_per_kg: price,
         delivery_date: deliveryDate || null,
-        status: "pending_downpayment",
       });
-      await updateOffer(offer.id, { status: "accepted" });
-      const others = await listOffers({ listing_id: offer.listing_id });
-      await Promise.all(
-        others
-          .filter((item) => item.id !== offer.id && item.status === "pending")
-          .map((item) => updateOffer(item.id, { status: "rejected" })),
-      );
       onAccepted(deal);
     } catch (reason: unknown) {
       const message = getErrorMessage(reason);
@@ -857,17 +851,18 @@ function AcceptOfferModal({
   return (
     <Modal
       open={Boolean(offer)}
-      onClose={onClose}
-      title="Accept this offer?"
-      description="This creates a deal awaiting the buyer's downpayment. Other pending offers on the listing will be rejected."
+      onClose={() => { if (!saving) onClose(); }}
+      dismissible={!saving}
+      title="Award this offer?"
+      description="This creates a deal awaiting the buyer's downpayment. Other eligible offers in this round will show Lost the Bid."
       size="md"
       footer={
         <>
           <Button variant="outline" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
-          <Button onClick={handleAccept} loading={saving}>
-            <CheckCircle size={15} /> Accept & create deal
+          <Button onClick={handleAward} loading={saving}>
+            <CheckCircle size={15} /> Award & create deal
           </Button>
         </>
       }

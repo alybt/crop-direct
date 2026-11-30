@@ -160,7 +160,6 @@ export function RegisterForm() {
         phone: phone.trim(),
         password,
         role,
-        verification: needsDocuments ? "pending" : "verified",
         ...businessProfilePayload(business),
       });
 
@@ -174,6 +173,7 @@ export function RegisterForm() {
         try {
           await createDocument({
             user_id: created.id,
+            challenge_token: isVerificationChallenge(response) ? response.challenge_token : undefined,
             document_type: documentReference.trim()
               ? `${documentType} — ${documentReference.trim()}`
               : documentType,
@@ -204,12 +204,12 @@ export function RegisterForm() {
       }
 
       if (isVerificationChallenge(response)) {
-        saveVerificationChallenge(response, "/dashboard");
+        saveVerificationChallenge(response, role === "manager" ? "/profile" : "/dashboard");
         router.push("/verify");
         return;
       }
 
-      router.replace("/dashboard");
+      router.replace(role === "manager" ? "/profile" : "/dashboard");
     } catch (reason: unknown) {
       setError(getErrorMessage(reason));
     } finally {
@@ -219,6 +219,12 @@ export function RegisterForm() {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
+      <SocialSignIn
+        mode="register"
+        role={role ?? undefined}
+        nextPath={role === "manager" ? "/profile" : "/dashboard"}
+      />
+
       <ol className="grid grid-cols-4 gap-1.5" aria-label="Registration steps">
         {STEPS.map((label, index) => {
           const value = (index + 1) as Step;
@@ -304,7 +310,6 @@ export function RegisterForm() {
             <h2 className="text-base font-semibold text-stone-900">Set up your account</h2>
             <p className="mt-1 text-xs text-stone-500">Use an email you can access for verification.</p>
           </div>
-          <SocialSignIn mode="register" role={role ?? undefined} nextPath="/dashboard" />
           <Field label="Email address" required>
             <Input
               type="email"

@@ -171,6 +171,14 @@ export const PAYMENT_TYPES = [
   "Interest",
 ] as const;
 
+export const SELLER_STATUS_LABELS = {
+  not_applied: "Not Applied",
+  pending: "Pending Verification",
+  approved: "Approved",
+  rejected: "Rejected",
+  revoked: "Revoked",
+} as const;
+
 export const PAYMENT_CHANNELS = ["Cash", "Bank Transfer", "GCash", "Maya", "Other E-Wallet"] as const;
 
 export const INSTALLMENT_STATUS_LABELS: Record<string, string> = {
@@ -322,7 +330,8 @@ export const REFUND_STATUS_TONES: Record<
 
 export const OFFER_STATUS_LABELS: Record<string, string> = {
   pending: "Pending",
-  accepted: "Accepted",
+  accepted: "Awarded",
+  lost: "Lost the Bid",
   rejected: "Rejected",
   withdrawn: "Withdrawn",
   expired: "Expired",
@@ -419,6 +428,7 @@ export const OFFER_STATUS_TONES: Record<
 > = {
   pending: "amber",
   accepted: "emerald",
+  lost: "red",
   rejected: "red",
   withdrawn: "stone",
   expired: "stone",
@@ -470,3 +480,23 @@ export const DEMO_ACCOUNTS = [
 
 export const APP_NAME = "CropDirect";
 export const APP_TAGLINE = "Crop selling, made clear.";
+
+/**
+ * Starter yield-per-plant ranges (kg per mature plant, per cycle). They are only
+ * used when the manager has no completed harvest on record for that crop, and the
+ * UI labels them as a reference rather than a prediction. Matching is a
+ * case-insensitive "crop name contains keyword" check. Replace or extend these
+ * with agronomist-verified figures as more crops are onboarded.
+ */
+export const YIELD_PER_PLANT_REFERENCE: readonly {
+  keyword: string;
+  label: string;
+  lowKg: number;
+  highKg: number;
+}[] = [
+  // Same ~100-150 kg per mature tree guidance the manager cycle form already shows.
+  { keyword: "mango", label: "Mango tree", lowKg: 100, highKg: 150 },
+];
+
+/** Cycle statuses whose harvest is complete enough to learn a yield-per-plant from. */
+export const YIELD_HISTORY_STATUSES: readonly string[] = ["ended", "harvested", "archived"];

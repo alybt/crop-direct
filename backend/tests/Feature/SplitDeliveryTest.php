@@ -15,6 +15,8 @@ class SplitDeliveryTest extends TestCase
     {
         parent::setUp();
         $this->seed();
+        $actor = \App\Models\User::where('email', 'admin@cropdirect.ph')->firstOrFail();
+        \Laravel\Sanctum\Sanctum::actingAs($actor);
     }
 
     public function test_trips_can_be_scheduled_without_exceeding_the_deal_quantity(): void

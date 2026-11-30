@@ -24,6 +24,7 @@ class PayrexController extends Controller
      */
     public function checkout(Request $request, Deal $deal): JsonResponse
     {
+        abort_unless(in_array($request->user()->activeRole(), ['admin', 'buyer'], true), 403);
         if (! config('services.payrex.secret')) {
             return response()->json(['message' => 'PayRex is not configured on the server.'], 503);
         }

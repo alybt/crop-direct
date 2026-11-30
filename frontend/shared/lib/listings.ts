@@ -1,22 +1,39 @@
-import { updateListing, updateStock } from "@/shared/api/resources";
-import { num, round } from "@/shared/lib/format";
+import { updateListing } from "@/shared/api/resources";
+import { gradeLabel, num, round } from "@/shared/lib/format";
 import type { Listing, Stock } from "@/shared/types";
 
 /** Only open listings hold kilos away from the harvest stock. */
 export function canCancelListing(listing: Listing): boolean {
-  return (listing.status ?? "available").trim().toLowerCase() === "available";
+  return ["available", "active", "paused"].includes(
+    (listing.status ?? "available").trim().toLowerCase(),
+  );
 }
 
 /** Listing + current stock = remaining stock. */
 export function listingRestock(listing: Listing, stock: Stock) {
-  const listingKg = num(listing.quantity_kg);
+  const component = listing.components?.find((item) => item.stock_id === stock.id);
+  const listingKg = num(component?.quantity_kg);
   const currentKg = num(stock.quantity_remaining_kg);
   return { listingKg, currentKg, restoredKg: round(currentKg + listingKg) };
 }
 
+export function listingGradeLabel(listing: Listing): string {
+  const components = listing.components ?? [];
+  if (components.length < 2) {
+    return gradeLabel(components[0]?.stock?.quality_grade ?? listing.stock?.quality_grade);
+  }
+
+  const grades = [...new Set(components.map((component) => gradeLabel(component.stock?.quality_grade)))];
+  return grades.length > 1 ? "Mixed grades" : `${grades[0]} · ${components.length} batches`;
+}
+
+export function listingStockQuantity(listing: Listing, stockId: number): number {
+  const component = listing.components?.find((item) => item.stock_id === stockId);
+  return num(component?.quantity_kg ?? listing.quantity_kg);
+}
+
 /**
- * Take a lot off the marketplace and give its kilos back to the grade stock.
- * Returns the new remaining stock so callers can show the adjustment.
+ * Cancel a listing. The backend restores each source component atomically.
  */
 export async function cancelListingAndRestoreStock(
   listing: Listing,
@@ -24,6 +41,5 @@ export async function cancelListingAndRestoreStock(
 ): Promise<number> {
   const { restoredKg } = listingRestock(listing, stock);
   await updateListing(listing.id, { status: "cancelled" });
-  await updateStock(stock.id, { quantity_remaining_kg: restoredKg });
   return restoredKg;
 }

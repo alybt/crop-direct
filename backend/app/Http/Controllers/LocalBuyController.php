@@ -11,6 +11,9 @@ class LocalBuyController extends Controller
     public function index(Request $request): JsonResponse
     {
         $query = LocalBuy::with(['stock.cycle.crop']);
+        if ($sellerId = $request->attributes->get('seller_id')) {
+            $query->whereHas('stock.cycle', fn ($cycle) => $cycle->where('farmer_id', $sellerId));
+        }
 
         if ($request->filled('stock_id')) {
             $query->where('stock_id', $request->stock_id);
