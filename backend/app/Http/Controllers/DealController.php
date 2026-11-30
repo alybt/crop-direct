@@ -5,16 +5,26 @@ namespace App\Http\Controllers;
 use App\Models\Adjustment;
 use App\Models\Deal;
 use App\Models\DealInspection;
+use App\Models\Listing;
+use App\Models\Offer;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use App\Services\InstallmentInterestService;
 
 class DealController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $query = Deal::with(['offer.buyer', 'offer.listing.stock.cycle.crop']);
+        $query = Deal::with([
+            'offer.buyer',
+            'offer.listing.stock.cycle.crop',
+            'offer.listing.stock.cycle.farmer',
+            'offer.listing.components.stock.cycle.crop',
+        ]);
 
         if ($request->filled('offer_id')) {
             $query->where('offer_id', $request->offer_id);
@@ -25,38 +35,137 @@ class DealController extends Controller
         }
 
         if ($request->has('per_page')) {
-            return response()->json($query->paginate((int) $request->per_page));
+            $deals = $query->paginate((int) $request->per_page);
+            $this->exposeListingPuhunan($deals, $request);
+
+            return response()->json($deals);
         }
 
-        return response()->json($query->get());
+        $deals = $query->get();
+        $this->exposeListingPuhunan($deals, $request);
+
+        return response()->json($deals);
     }
 
     public function store(Request $request): JsonResponse
     {
+        $seller = $request->user();
+        abort_unless($seller->actingAsSeller(), 403);
+
         $validated = $request->validate([
             'offer_id' => 'required|exists:offers,id',
+            'delivery_date' => 'nullable|date',
+            'due_date' => 'nullable|date',
+            'payment_terms' => 'nullable|string|max:2000',
+            'installment_start_date' => 'nullable|date',
+            'installment_months' => 'nullable|integer|min:1|max:120',
+            'interest_rate' => 'nullable|numeric|min:0|max:100',
+            'collect_on_delivery' => 'nullable|boolean',
+        ]);
+
+        $candidate = Offer::visibleTo($seller)->findOrFail($validated['offer_id']);
+        $deal = DB::transaction(function () use ($seller, $candidate, $validated) {
+            // Serialize each award and bid change on the listing row.
+            $listing = Listing::lockForUpdate()->findOrFail($candidate->listing_id);
+            $offer = $listing->offers()->visibleTo($seller)->findOrFail($candidate->id);
+            abort_if($offer->buyer_id === $seller->id, 403, 'You cannot award your own offer.');
+            $now = now();
+            abort_if(
+                ($listing->status ?? 'available') !== 'available' || $listing->hasAwardedOffer(),
+                409,
+                'Bidding is closed for this listing.',
+            );
+            abort_unless(
+                $listing->offers()->pendingAt($now)->whereKey($offer->id)->exists(),
+                409,
+                'This offer is no longer eligible to be awarded.',
+            );
+
+            $deal = $offer->deals()->create([
+                'agreed_price_per_kg' => $offer->offered_price_per_kg,
+                'agree_price_per_kg' => $offer->offered_price_per_kg,
+                'delivery_date' => $validated['delivery_date'] ?? null,
+                'due_date' => $validated['due_date'] ?? null,
+                'payment_terms' => $validated['payment_terms'] ?? null,
+                'collect_on_delivery' => $validated['collect_on_delivery'] ?? false,
+                'status' => 'pending_downpayment',
+            ]);
+            $offer->update(['status' => Offer::AWARDED]);
+            $listing->offers()->pendingAt($now)->update(['status' => Offer::LOST]);
+
+            return $deal->setRelation('offer', $offer);
+        }, 3);
+
+        $deal->load([
+            'offer.buyer',
+            'offer.listing.stock.cycle.farmer',
+            'offer.listing.components.stock.cycle.crop',
+        ]);
+        $deal->offer?->listing?->exposePuhunanTo($request->user('sanctum'));
+
+        return response()->json($deal, 201);
+    }
+
+    public function show(Request $request, Deal $deal): JsonResponse
+    {
+        $deal->load([
+                'offer.buyer',
+                'offer.listing.stock.cycle.crop',
+                'offer.listing.stock.cycle.farmer',
+                'offer.listing.components.stock.cycle.crop',
+                'adjustments',
+                'dealInspections',
+                'deliveries',
+                'payments',
+                'installments.payment',
+                'refund'
+            ]);
+        $deal->offer?->listing?->exposePuhunanTo($request->user('sanctum'));
+
+        return response()->json($deal);
+    }
+
+    public function update(Request $request, Deal $deal): JsonResponse
+    {
+        $this->requireDealAccess($request, $deal);
+        $validated = $request->validate([
+            'offer_id' => 'prohibited',
             'agreed_price_per_kg' => 'nullable|numeric|min:0',
             'agree_price_per_kg' => 'nullable|numeric|min:0',
             'delivery_date' => 'nullable|date',
             'due_date' => 'nullable|date',
-            'payment_terms' => 'nullable|string|max:200',
+            'payment_terms' => 'nullable|string|max:2000',
+            'installment_start_date' => 'nullable|date',
+            'installment_months' => 'nullable|integer|min:1|max:120',
+            'interest_rate' => 'nullable|numeric|min:0|max:100',
             'collect_on_delivery' => 'nullable|boolean',
             'status' => 'nullable|string|max:50',
             'cancellation_reason' => 'nullable|string|max:2000',
             'return_reason' => 'nullable|string|max:2000',
         ]);
 
-        if (isset($validated['agreed_price_per_kg']) && !isset($validated['agree_price_per_kg'])) {
-            $validated['agree_price_per_kg'] = $validated['agreed_price_per_kg'];
+        $previousStatus = $deal->status;
+        $deal->update($validated);
+
+        if ($previousStatus !== 'inspected' && $deal->status === 'inspected') {
+            $deal->activateDeliveryBalance();
         }
 
-        $deal = Deal::create($validated);
+        $deal->load([
+            'offer.buyer',
+            'offer.listing.stock.cycle.farmer',
+            'offer.listing.components.stock.cycle.crop',
+        ]);
+        $deal->offer?->listing?->exposePuhunanTo($request->user('sanctum'));
 
-        return response()->json($deal->load('offer'), 201);
+        return response()->json($deal);
     }
 
-    public function show(Deal $deal): JsonResponse
+    /** Reconcile Interest rows after the installment plan changes. */
+    public function syncInterest(Deal $deal, InstallmentInterestService $interest): JsonResponse
     {
+        $interest->syncDeal($deal);
+
         return response()->json(
             $deal->load([
                 'offer.buyer',
@@ -71,31 +180,6 @@ class DealController extends Controller
         );
     }
 
-    public function update(Request $request, Deal $deal): JsonResponse
-    {
-        $validated = $request->validate([
-            'offer_id' => 'sometimes|required|exists:offers,id',
-            'agreed_price_per_kg' => 'nullable|numeric|min:0',
-            'agree_price_per_kg' => 'nullable|numeric|min:0',
-            'delivery_date' => 'nullable|date',
-            'due_date' => 'nullable|date',
-            'payment_terms' => 'nullable|string|max:200',
-            'collect_on_delivery' => 'nullable|boolean',
-            'status' => 'nullable|string|max:50',
-            'cancellation_reason' => 'nullable|string|max:2000',
-            'return_reason' => 'nullable|string|max:2000',
-        ]);
-
-        $previousStatus = $deal->status;
-        $deal->update($validated);
-
-        if ($previousStatus !== 'inspected' && $deal->status === 'inspected') {
-            $deal->activateDeliveryBalance();
-        }
-
-        return response()->json($deal->load('offer'));
-    }
-
     /**
      * Resolve a deal that is being cancelled, whose goods were not accepted,
      * or whose whole lot was refused and returned by the buyer. The seller can
@@ -104,6 +188,7 @@ class DealController extends Controller
      */
     public function resolve(Request $request, Deal $deal): JsonResponse
     {
+        $this->requireDealAccess($request, $deal);
         $currentPrice = (float) ($deal->agreed_price_per_kg ?: $deal->agree_price_per_kg ?: 0);
 
         $validator = Validator::make($request->all(), [
@@ -183,18 +268,25 @@ class DealController extends Controller
             ]);
         }
 
-        return response()->json($deal->load([
+        $deal->load([
             'offer.buyer',
             'offer.listing.stock.cycle.crop',
+            'offer.listing.stock.cycle.farmer',
+            'offer.listing.components.stock.cycle.crop',
             'adjustments',
             'dealInspections',
             'payments',
             'refund',
-        ]));
+        ]);
+        $deal->offer?->listing?->exposePuhunanTo($request->user('sanctum'));
+
+        return response()->json($deal);
     }
 
-    public function destroy(Deal $deal): JsonResponse
+    public function destroy(Request $request, Deal $deal): JsonResponse
     {
+        $this->requireDealAccess($request, $deal);
+        abort_unless($request->user()->actingAsSeller() || $request->user()->activeRole() === 'admin', 403);
         try {
             $deal->delete();
             return response()->json(null, 204);
@@ -204,5 +296,11 @@ class DealController extends Controller
                 'error' => $e->getMessage()
             ], 409);
         }
+    }
+
+    private function exposeListingPuhunan($deals, Request $request): void
+    {
+        $items = $deals instanceof LengthAwarePaginator ? $deals->getCollection() : $deals;
+        $items->each(fn (Deal $deal) => $deal->offer?->listing?->exposePuhunanTo($request->user('sanctum')));
     }
 }

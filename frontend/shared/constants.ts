@@ -34,6 +34,7 @@ export const EXPENSE_CATEGORIES = [
   "Harvester Meals & Snacks",
   "Crates, Sacks & Hauling",
   "Fuel & Transport",
+  "Drivers",
   "Tools & Equipment",
   "Water & Utilities",
   "Other Production Cost",
@@ -163,7 +164,20 @@ export const PH_REGIONS = [
   "NIR — Negros Island Region",
 ] as const;
 
-export const PAYMENT_TYPES = ["Downpayment", "Partial Payment", "Final Payment"] as const;
+export const PAYMENT_TYPES = [
+  "Downpayment",
+  "Partial Payment",
+  "Final Payment",
+  "Interest",
+] as const;
+
+export const SELLER_STATUS_LABELS = {
+  not_applied: "Not Applied",
+  pending: "Pending Verification",
+  approved: "Approved",
+  rejected: "Rejected",
+  revoked: "Revoked",
+} as const;
 
 export const PAYMENT_CHANNELS = ["Cash", "Bank Transfer", "GCash", "Maya", "Other E-Wallet"] as const;
 
@@ -182,12 +196,104 @@ export const INSTALLMENT_STATUS_TONES: Record<
   cancelled: "stone",
 };
 
-export const PAYMENT_TERMS_PRESETS = [
-  "Full payment on delivery",
-  "50% downpayment · 50% on delivery",
-  "30% downpayment · 70% in 30 days",
-  "Balance payable after inspection",
+/**
+ * Common ways a buyer can settle a deal. A deal may agree to several of these
+ * at once, so the labels are stored one per line in `deal.payment_terms`.
+ */
+export const PAYMENT_TERM_SCENARIOS = [
+  {
+    group: "Full payment",
+    value: "full_before_delivery",
+    label: "Full payment before delivery",
+    description: "The buyer pays the full bill before any trip is delivered.",
+  },
+  {
+    group: "Full payment",
+    value: "full_on_delivery",
+    label: "Full payment on delivery",
+    description: "The buyer pays the full bill when delivery is accepted.",
+  },
+  {
+    group: "Full payment",
+    value: "full_after_inspection",
+    label: "Full payment after inspection",
+    description: "The buyer pays after sira/kulang deductions are confirmed.",
+  },
+  {
+    group: "Downpayment + balance",
+    value: "down_on_delivery",
+    label: "Downpayment + balance on delivery",
+    description: "A downpayment is made first; the rest is collected on delivery.",
+  },
+  {
+    group: "Downpayment + balance",
+    value: "down_after_inspection",
+    label: "Downpayment + balance after inspection",
+    description: "A downpayment is made first; the rest follows the inspected bill.",
+  },
+  {
+    group: "Downpayment + balance",
+    value: "half_down_half_delivery",
+    label: "50% downpayment · 50% on delivery",
+    description: "Half is paid up front and half when delivery is accepted.",
+  },
+  {
+    group: "Downpayment + balance",
+    value: "half_down_half_inspection",
+    label: "50% downpayment · 50% after inspection",
+    description: "Half is paid up front and half after deductions are confirmed.",
+  },
+  {
+    group: "Downpayment + balance",
+    value: "thirty_down_seventy_delivery",
+    label: "30% downpayment · 70% on delivery",
+    description: "A smaller downpayment with the balance due on delivery.",
+  },
+  {
+    group: "Downpayment + balance",
+    value: "thirty_down_seventy_days",
+    label: "30% downpayment · 70% in 30 days",
+    description: "A smaller downpayment with the balance due after 30 days.",
+  },
+  {
+    group: "Downpayment + balance",
+    value: "twenty_down_eighty_days",
+    label: "20% downpayment · 80% in 30 days",
+    description: "Most of the bill is paid within 30 days of the deal.",
+  },
+  {
+    group: "Installments",
+    value: "down_plus_installments",
+    label: "Downpayment + balance in installments",
+    description: "A downpayment is followed by dated installment payments.",
+  },
+  {
+    group: "Installments",
+    value: "installments_only",
+    label: "Installments only (no downpayment)",
+    description: "The whole bill is split into dated installments.",
+  },
+  {
+    group: "Installments",
+    value: "monthly_installments",
+    label: "Equal monthly installments",
+    description: "The balance is split into the same amount each month.",
+  },
+  {
+    group: "Per delivery",
+    value: "per_trip",
+    label: "Pay per delivered trip",
+    description: "Each accepted delivery trip is paid separately.",
+  },
+  {
+    group: "Per delivery",
+    value: "balance_on_credit",
+    label: "Balance on credit after delivery",
+    description: "Delivery is accepted first; the buyer settles the bill later.",
+  },
 ] as const;
+
+export const PAYMENT_TERMS_PRESETS = PAYMENT_TERM_SCENARIOS.map((scenario) => scenario.label);
 
 /** Null/recorded payments are manual. PayRex uses the remaining statuses. */
 export const PAYMENT_STATUS_LABELS: Record<string, string> = {
@@ -224,7 +330,8 @@ export const REFUND_STATUS_TONES: Record<
 
 export const OFFER_STATUS_LABELS: Record<string, string> = {
   pending: "Pending",
-  accepted: "Accepted",
+  accepted: "Awarded",
+  lost: "Lost the Bid",
   rejected: "Rejected",
   withdrawn: "Withdrawn",
   expired: "Expired",
@@ -321,6 +428,7 @@ export const OFFER_STATUS_TONES: Record<
 > = {
   pending: "amber",
   accepted: "emerald",
+  lost: "red",
   rejected: "red",
   withdrawn: "stone",
   expired: "stone",
@@ -371,4 +479,28 @@ export const DEMO_ACCOUNTS = [
 ] as const;
 
 export const APP_NAME = "CropDirect";
+<<<<<<< HEAD
+export const APP_TAGLINE = "Crop selling, made clear.";
+=======
 export const APP_TAGLINE = "Mango selling, made clear.";
+
+/**
+ * Starter yield-per-plant ranges (kg per mature plant, per cycle). They are only
+ * used when the manager has no completed harvest on record for that crop, and the
+ * UI labels them as a reference rather than a prediction. Matching is a
+ * case-insensitive "crop name contains keyword" check. Replace or extend these
+ * with agronomist-verified figures as more crops are onboarded.
+ */
+export const YIELD_PER_PLANT_REFERENCE: readonly {
+  keyword: string;
+  label: string;
+  lowKg: number;
+  highKg: number;
+}[] = [
+  // Same ~100-150 kg per mature tree guidance the manager cycle form already shows.
+  { keyword: "mango", label: "Mango tree", lowKg: 100, highKg: 150 },
+];
+
+/** Cycle statuses whose harvest is complete enough to learn a yield-per-plant from. */
+export const YIELD_HISTORY_STATUSES: readonly string[] = ["ended", "harvested", "archived"];
+>>>>>>> 47222046f6b204933f271ce9e9b024734aaef1b0

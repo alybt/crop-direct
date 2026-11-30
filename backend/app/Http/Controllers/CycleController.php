@@ -3,25 +3,32 @@
 namespace App\Http\Controllers;
 
 use App\Models\Cycle;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class CycleController extends Controller
 {
-    private const RELATIONS = ['crop', 'farmer', 'calculator'];
+    private const SCHEDULE_FIELDS = ['starting_date', 'end_date', 'date_from', 'date_to'];
+
+    private const RELATIONS = ['crop', 'crops', 'farmer', 'calculator'];
 
     private const DETAIL_RELATIONS = [
         'crop',
+        'crops',
         'farmer',
         'calculator',
         'expenses.worker',
         'expenses.items.worker',
         'results',
-        'stocks.listings',
+        'stocks.listings.components.stock.cycle.crop',
         'stocks.localBuys',
         'metrics',
         'profitShares',
+        'productionStages',
     ];
 
     private function rules(bool $creating): array
@@ -30,15 +37,19 @@ class CycleController extends Controller
             'crop_id' => $creating ? 'required|exists:crops,id' : 'sometimes|required|exists:crops,id',
             'farmer_id' => $creating ? 'required|exists:users,id' : 'sometimes|required|exists:users,id',
             'tree_count' => 'nullable|integer|min:1',
+            'crops' => 'nullable|array',
+            'crops.*' => 'array',
+            'crops.*.crop_id' => 'required|integer|exists:crops,id',
+            'crops.*.quantity' => 'nullable|integer|min:0',
             'total_puhunan' => 'nullable|numeric|min:0',
             'status' => 'nullable|string|max:50',
             'target_profit' => 'nullable|numeric|min:0',
             'length_days' => 'nullable|integer|min:0',
-            'starting_date' => 'nullable|date',
-            'end_date' => 'nullable|date|after_or_equal:starting_date',
+            'starting_date' => 'sometimes|required|date_format:Y-m-d|after_or_equal:1000-01-01',
+            'end_date' => 'sometimes|required|date_format:Y-m-d|after_or_equal:1000-01-01',
             'stage' => 'nullable|string|max:50',
-            'date_from' => 'nullable|date',
-            'date_to' => 'nullable|date|after_or_equal:date_from',
+            'date_from' => 'sometimes|required|date_format:Y-m-d|after_or_equal:1000-01-01',
+            'date_to' => 'sometimes|required|date_format:Y-m-d|after_or_equal:1000-01-01',
         ];
     }
 
@@ -46,37 +57,86 @@ class CycleController extends Controller
      * Keep the new planning fields and the older date_from/date_to pair
      * consistent so either shape can be used by API clients.
      */
-    private function normalize(array $data): array
+    private function normalizeSchedule(array $data, ?Cycle $cycle = null): array
     {
-        $start = $data['starting_date'] ?? ($data['date_from'] ?? null);
-        $end = $data['end_date'] ?? ($data['date_to'] ?? null);
-
-        if ($start && empty($data['starting_date'])) {
-            $data['starting_date'] = $start;
-        }
-        if ($end && empty($data['end_date'])) {
-            $data['end_date'] = $end;
-        }
-        if ($start && empty($data['date_from'])) {
-            $data['date_from'] = $start;
-        }
-        if ($end && empty($data['date_to'])) {
-            $data['date_to'] = $end;
-        }
-        if (! empty($data['starting_date']) && ! empty($data['end_date']) && empty($data['length_days'])) {
-            $data['length_days'] = (int) now()->parse($data['starting_date'])
-                ->diffInDays(now()->parse($data['end_date']));
-        }
-        if (empty($data['stage'])) {
-            $data['stage'] = 'planning';
+        unset($data['length_days']);
+        if ($cycle && !array_intersect(self::SCHEDULE_FIELDS, array_keys($data))) {
+            return $data;
         }
 
-        return $data;
+        foreach (['starting_date' => 'date_from', 'end_date' => 'date_to'] as $field => $alias) {
+            if (isset($data[$field], $data[$alias]) && $data[$field] !== $data[$alias]) {
+                throw ValidationException::withMessages([$alias => 'The planned date fields must agree.']);
+            }
+        }
+
+        $start = $data['starting_date'] ?? $data['date_from']
+            ?? ($cycle?->starting_date ?? $cycle?->date_from)?->toDateString();
+        $end = $data['end_date'] ?? $data['date_to']
+            ?? ($cycle?->end_date ?? $cycle?->date_to)?->toDateString();
+        $errors = [];
+        if (!$start) {
+            $errors['starting_date'] = 'Enter the planned cycle start date.';
+        }
+        if (!$end) {
+            $errors['end_date'] = 'Enter the planned cycle end date.';
+        } elseif ($start && $end < $start) {
+            $errors[isset($data['date_to']) && !isset($data['end_date']) ? 'date_to' : 'end_date'] =
+                'Planned cycle end date must be on or after the planned cycle start date.';
+        }
+        if ($errors) {
+            throw ValidationException::withMessages($errors);
+        }
+
+        return [
+            ...$data,
+            'starting_date' => $start,
+            'date_from' => $start,
+            'end_date' => $end,
+            'date_to' => $end,
+            'length_days' => (int) CarbonImmutable::parse($start, 'UTC')
+                ->diffInDays(CarbonImmutable::parse($end, 'UTC')) + 1,
+        ];
+    }
+
+    /**
+     * Store the per-crop quantities when the client sends them. Legacy clients
+     * only send crop_id/tree_count, so keep their single pivot row in sync
+     * without dropping crops that were added through the pivot API.
+     */
+    private function syncCrops(Cycle $cycle, array $validated, bool $creating): void
+    {
+        if (array_key_exists('crops', $validated)) {
+            $crops = [];
+            foreach ($validated['crops'] as $row) {
+                $crops[$row['crop_id']] = ['quantity' => $row['quantity'] ?? null];
+            }
+            $cycle->crops()->sync($crops);
+
+            return;
+        }
+
+        if (
+            $cycle->crop_id
+            && ($creating
+                || array_key_exists('crop_id', $validated)
+                || array_key_exists('tree_count', $validated))
+        ) {
+            $cycle->crops()->syncWithoutDetaching([
+                $cycle->crop_id => ['quantity' => $cycle->tree_count],
+            ]);
+        }
     }
 
     public function index(Request $request): JsonResponse
     {
         $query = Cycle::with(self::RELATIONS);
+        if ($sellerId = $request->attributes->get('seller_id')) {
+            $query->where('farmer_id', $sellerId);
+        }
+        if ($request->attributes->has('branch_manager_ids')) {
+            $query->whereIn('farmer_id', $request->attributes->get('branch_manager_ids'));
+        }
 
         if ($request->filled('farmer_id')) {
             $query->where('farmer_id', $request->farmer_id);
@@ -103,8 +163,14 @@ class CycleController extends Controller
 
     public function store(Request $request): JsonResponse
     {
-        $validated = $this->normalize($request->validate($this->rules(true)));
-        $cycle = Cycle::create($validated);
+        $validated = $this->normalizeSchedule($request->validate($this->rules(true)));
+        $validated['stage'] ??= 'planning';
+        $cycle = DB::transaction(function () use ($validated) {
+            $cycle = Cycle::create($validated);
+            $this->syncCrops($cycle, $validated, true);
+
+            return $cycle;
+        });
 
         return response()->json($cycle->load(self::RELATIONS), 201);
     }
@@ -116,15 +182,39 @@ class CycleController extends Controller
 
     public function update(Request $request, Cycle $cycle): JsonResponse
     {
-        $validated = $this->normalize($request->validate($this->rules(false)));
+        if ($request->has('farmer_id') && (string) $request->input('farmer_id') !== (string) $cycle->farmer_id) {
+            abort_unless($request->user('sanctum')?->role === 'admin', 403);
+        }
+
+        $validated = $request->validate($this->rules(false));
 
         // Do not overwrite an existing stage with the default when the client
         // only updates unrelated fields.
-        if (! $request->filled('stage') && ! $request->filled('starting_date') && ! $request->filled('end_date')) {
+        if (! $request->filled('stage')) {
             unset($validated['stage']);
         }
 
-        $cycle->update($validated);
+        $cycle = DB::transaction(function () use ($cycle, $request, $validated) {
+            $cycle = Cycle::query()->lockForUpdate()->findOrFail($cycle->id);
+            $sellerId = $request->attributes->get('seller_id');
+            abort_if($sellerId !== null && $cycle->farmer_id !== $sellerId, 404);
+            $validated = $this->normalizeSchedule($validated, $cycle);
+
+            if ($cycle->productionStages()->exists()) {
+                if (isset($validated['stage']) && $validated['stage'] !== $cycle->stage) {
+                    throw ValidationException::withMessages(['stage' => 'Change the production stage through the production timeline.']);
+                }
+                if (array_key_exists('status', $validated) && $validated['status'] !== $cycle->status
+                    && $validated['status'] !== 'archived') {
+                    throw ValidationException::withMessages(['status' => 'Update cycle progress through the production timeline.']);
+                }
+            }
+
+            $cycle->update($validated);
+            $this->syncCrops($cycle, $validated, false);
+
+            return $cycle;
+        }, 3);
 
         return response()->json($cycle->load(self::RELATIONS));
     }

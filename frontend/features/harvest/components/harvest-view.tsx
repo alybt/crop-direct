@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { useToast } from "@/shared/providers/toast-provider";
 import { useAsync } from "@/shared/hooks/use-async";
-import { loadFullCycles } from "@/shared/api/aggregate";
+import { loadFullCycles, loadManagerListings } from "@/shared/api/aggregate";
 import {
   createListing,
   createLocalBuy,
@@ -34,9 +34,11 @@ import {
   breakEvenPrice,
   cyclePuhunan,
   cycleYield,
+  puhunanPerKg,
   totalHarvested,
   totalRemaining,
 } from "@/shared/lib/finance";
+import { listingGradeLabel, listingStockQuantity } from "@/shared/lib/listings";
 import {
   dateLabel,
   gradeLabel,
@@ -72,6 +74,11 @@ import {
 } from "@/shared/ui/icons";
 import { CancelListingModal } from "@/shared/ui/cancel-listing-modal";
 
+interface ListingSource {
+  stock: Stock;
+  cycle: Cycle;
+}
+
 export function HarvestView() {
   const router = useRouter();
   const { user } = useAuth();
@@ -82,6 +89,10 @@ export function HarvestView() {
     [user?.id],
   );
   const { data: crops } = useAsync<Crop[]>(() => listCrops(), []);
+  const { data: managerListings } = useAsync<Listing[]>(
+    () => (user ? loadManagerListings(user.id) : Promise.resolve([])),
+    [user?.id],
+  );
 
   const [cropId, setCropId] = useState<CropSelection>(ALL_CROPS);
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -114,22 +125,36 @@ export function HarvestView() {
     [cropCycles, selectedId],
   );
   const stocks = useMemo(() => cycle?.stocks ?? [], [cycle]);
-  const listableStock = useMemo(
-    () => stocks.find((stock) => num(stock.quantity_remaining_kg) > 0) ?? null,
-    [stocks],
+  const listingSources = useMemo(
+    () =>
+      cropCycles.flatMap((sourceCycle) =>
+        (sourceCycle.stocks ?? [])
+          .filter((stock) => num(stock.quantity_remaining_kg) > 0)
+          .map((stock) => ({ stock, cycle: sourceCycle })),
+      ),
+    [cropCycles],
+  );
+  const listableStock = listingSources[0]?.stock ?? null;
+  const cycleStockIds = useMemo(() => new Set(stocks.map((stock) => stock.id)), [stocks]);
+  const cycleListings = useMemo(
+    () =>
+      (managerListings ?? []).filter((listing) =>
+        listing.components?.some((component) => cycleStockIds.has(component.stock_id))
+        || cycleStockIds.has(listing.stock_id),
+      ),
+    [managerListings, cycleStockIds],
   );
 
   const harvested = totalHarvested(stocks);
   const remaining = totalRemaining(stocks);
-  const listed = stocks.reduce(
-    (total, stock) =>
-      total +
-      (stock.listings ?? []).reduce(
-        (sum, listing) => sum + (listing.status === "available" ? num(listing.quantity_kg) : 0),
-        0,
-      ),
-    0,
-  );
+  const listed = cycleListings.reduce((total, listing) => {
+    if (!["available", "active", "paused"].includes((listing.status ?? "available").toLowerCase())) return total;
+    return total + (listing.components?.length
+      ? listing.components
+        .filter((component) => cycleStockIds.has(component.stock_id))
+        .reduce((sum, component) => sum + num(component.quantity_kg), 0)
+      : num(listing.quantity_kg));
+  }, 0);
   const localSold = stocks.reduce(
     (total, stock) =>
       total + (stock.local_buys ?? []).reduce((sum, buy) => sum + num(buy.quantity), 0),
@@ -255,9 +280,9 @@ export function HarvestView() {
               tone="mango"
             />
             <StatCard
-              label="Active listings"
+              label="Reserved in listings"
               value={kg(listed)}
-              hint="Committed to marketplace lots"
+              hint="Held by live or paused marketplace lots"
               icon={<Store size={17} />}
               tone="blue"
             />
@@ -285,10 +310,14 @@ export function HarvestView() {
             <div className="grid gap-6 xl:grid-cols-[1.6fr_1fr]">
               <div className="space-y-4">
                 {stocks.map((stock) => {
-                  const stockListings = stock.listings ?? [];
+                  const stockListings = (managerListings ?? []).filter(
+                    (listing) =>
+                      listing.components?.some((component) => component.stock_id === stock.id)
+                      || listing.stock_id === stock.id,
+                  );
                   const stockLocal = stock.local_buys ?? [];
                   const stockListed = stockListings.reduce(
-                    (total, listing) => total + num(listing.quantity_kg),
+                    (total, listing) =>                     total + listingStockQuantity(listing, stock.id),
                     0,
                   );
                   const stockLocalSold = stockLocal.reduce(
@@ -380,7 +409,7 @@ export function HarvestView() {
                                   >
                                     <div className="min-w-0">
                                       <p className="text-xs font-semibold text-stone-800 group-hover:text-brand-800">
-                                        {kg(listing.quantity_kg)} at{" "}
+                                        {kg(listingStockQuantity(listing, stock.id))} at{" "}
                                         {peso(listing.asking_price_per_kg)}/kg
                                       </p>
                                       <p className="flex items-center gap-1 text-[11px] text-stone-400">
@@ -496,8 +525,14 @@ export function HarvestView() {
                   </TR>
                 </THead>
                 <TBody>
-                  {stocks.flatMap((stock) =>
-                    (stock.listings ?? []).map((listing) => (
+                  {cycleListings.map((listing) => {
+                        const stock =
+                          stocks.find((item) => item.id === listing.stock_id)
+                          ?? stocks.find((item) =>
+                            listing.components?.some((component) => component.stock_id === item.id),
+                          );
+                        if (!stock) return null;
+                        return (
                       <TR
                         key={listing.id}
                         role="link"
@@ -513,11 +548,17 @@ export function HarvestView() {
                         }}
                       >
                         <TD>
-                          <Badge tone={gradeTone(stock.quality_grade)}>
-                            {gradeLabel(stock.quality_grade)}
+                          <Badge tone={gradeTone(listingGradeLabel(listing))}>
+                            {listingGradeLabel(listing)}
                           </Badge>
                         </TD>
-                        <TD>{kg(listing.quantity_kg)}</TD>
+                        <TD>{kg(
+                          listing.components?.length
+                            ? listing.components
+                              .filter((component) => cycleStockIds.has(component.stock_id))
+                              .reduce((sum, component) => sum + num(component.quantity_kg), 0)
+                            : num(listing.quantity_kg),
+                        )}</TD>
                         <TD className="font-semibold text-stone-900">
                           {peso(listing.asking_price_per_kg)}/kg
                         </TD>
@@ -550,8 +591,8 @@ export function HarvestView() {
                           </div>
                         </TD>
                       </TR>
-                    )),
-                  )}
+                    );
+                  })}
                 </TBody>
               </TableWrap>
               {stocks.every((stock) => (stock.listings ?? []).length === 0) ? (
@@ -577,7 +618,7 @@ export function HarvestView() {
 
       <ListingModal
         stock={listingStock}
-        cycle={cycle}
+        sources={listingSources}
         onClose={() => setListingStock(null)}
         onSaved={() => {
           setListingStock(null);
@@ -734,17 +775,18 @@ function HarvestModal({
 
 function ListingModal({
   stock,
-  cycle,
+  sources,
   onClose,
   onSaved,
 }: {
   stock: Stock | null;
-  cycle: Cycle | null;
+  sources: ListingSource[];
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const breakEven = cycle ? breakEvenPrice(cyclePuhunan(cycle), cycleYield(cycle)) : 0;
-  const [quantity, setQuantity] = useState("");
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [quantities, setQuantities] = useState<Record<number, string>>({});
+  const [puhunanRates, setPuhunanRates] = useState<Record<number, string>>({});
   const [price, setPrice] = useState("");
   const [transport, setTransport] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -752,15 +794,63 @@ function ListingModal({
 
   useEffect(() => {
     if (stock) {
-      setQuantity(String(num(stock.quantity_remaining_kg)));
-      setPrice(String(round(Math.max(breakEven, 1), 2)));
+      const initial = sources.find((source) => source.stock.id === stock.id);
+      setSelectedIds(initial ? [stock.id] : []);
+      setQuantities(
+        initial ? { [stock.id]: String(num(stock.quantity_remaining_kg)) } : {},
+      );
+      setPuhunanRates(
+        Object.fromEntries(
+          sources.map(({ stock: sourceStock, cycle: sourceCycle }) => [
+            sourceStock.id,
+            String(puhunanPerKg(sourceCycle)),
+          ]),
+        ),
+      );
+      setPrice("");
       setTransport(true);
       setError(null);
     }
-  }, [stock, breakEven]);
+  }, [stock, sources]);
 
-  const available = stock ? num(stock.quantity_remaining_kg) : 0;
-  const maxAvailable = available;
+  const selectedSources = sources.filter(({ stock: sourceStock }) =>
+    selectedIds.includes(sourceStock.id),
+  );
+  const selectedCropId = selectedSources[0]?.cycle.crop_id;
+  const totalQuantity = selectedSources.reduce(
+    (total, { stock: sourceStock }) => total + (Number(quantities[sourceStock.id]) || 0),
+    0,
+  );
+  const totalPuhunan = selectedSources.reduce(
+    (total, { stock: sourceStock }) =>
+      total
+      + (Number(quantities[sourceStock.id]) || 0)
+        * (Number(puhunanRates[sourceStock.id]) || 0),
+    0,
+  );
+  const breakEven = totalQuantity > 0 ? totalPuhunan / totalQuantity : 0;
+
+  function toggleSource(source: ListingSource, checked: boolean) {
+    const sourceId = source.stock.id;
+    if (checked) {
+      setSelectedIds((current) => [...current, sourceId]);
+      setQuantities((current) => ({
+        ...current,
+        [sourceId]: String(num(source.stock.quantity_remaining_kg)),
+      }));
+      setPuhunanRates((current) => ({
+        ...current,
+        [sourceId]: current[sourceId] ?? String(puhunanPerKg(source.cycle)),
+      }));
+    } else {
+      setSelectedIds((current) => current.filter((id) => id !== sourceId));
+      setQuantities((current) => {
+        const next = { ...current };
+        delete next[sourceId];
+        return next;
+      });
+    }
+  }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -768,16 +858,32 @@ function ListingModal({
     setSaving(true);
     setError(null);
     try {
-      const quantityValue = Number(quantity);
+      const components = selectedSources.map(({ stock: sourceStock }) => ({
+        stock_id: sourceStock.id,
+        quantity_kg: Number(quantities[sourceStock.id]),
+        puhunan_per_kg: Number(puhunanRates[sourceStock.id]),
+      }));
+      if (components.length === 0 || components.some((component) => component.quantity_kg <= 0)) {
+        throw new Error("Select at least one source lot and enter a positive quantity.");
+      }
+      if (
+        selectedSources.some(
+          ({ stock: sourceStock, cycle: sourceCycle }) =>
+            sourceCycle.crop_id !== selectedCropId
+            || Number(quantities[sourceStock.id]) > num(sourceStock.quantity_remaining_kg),
+        )
+      ) {
+        throw new Error("Use available quantities from lots of the same crop.");
+      }
+      if (components.some((component) => !Number.isFinite(component.puhunan_per_kg) || component.puhunan_per_kg < 0)) {
+        throw new Error("Enter a valid non-negative puhunan per kg for every source lot.");
+      }
+
       await createListing({
-        stock_id: stock.id,
-        quantity_kg: quantityValue,
+        components,
         asking_price_per_kg: Number(price),
         is_transportation_avail: transport,
         status: "available",
-      });
-      await updateStock(stock.id, {
-        quantity_remaining_kg: Math.max(0, maxAvailable - quantityValue),
       });
       onSaved();
     } catch (reason: unknown) {
@@ -791,10 +897,10 @@ function ListingModal({
     <Modal
       open={Boolean(stock)}
       onClose={onClose}
-      title="Publish a marketplace listing"
+      title="Publish a single or mixed listing"
       description={
         stock
-          ? `${gradeLabel(stock.quality_grade)} · ${kg(maxAvailable)} available to list.`
+          ? "Choose one or more stock lots from the same crop. Each source lot keeps its own grade, batch, and puhunan allocation."
           : undefined
       }
       footer={
@@ -802,7 +908,7 @@ function ListingModal({
           <Button variant="outline" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
-          <Button type="submit" form="listing-form" loading={saving} disabled={maxAvailable <= 0}>
+          <Button type="submit" form="listing-form" loading={saving} disabled={selectedSources.length === 0}>
             Publish listing
           </Button>
         </>
@@ -810,18 +916,68 @@ function ListingModal({
     >
       <form id="listing-form" onSubmit={handleSubmit} className="space-y-4">
         {error ? <Alert tone="error">{error}</Alert> : null}
+        <div className="max-h-72 space-y-3 overflow-y-auto rounded-xl border border-stone-200 p-3">
+          {sources.map((source) => {
+            const sourceStock = source.stock;
+            const selected = selectedIds.includes(sourceStock.id);
+            const cropMismatch = selectedCropId !== undefined && source.cycle.crop_id !== selectedCropId;
+
+            return (
+              <div key={sourceStock.id} className="rounded-lg bg-stone-50 p-3">
+                <label className="flex items-start gap-2 text-xs font-semibold text-stone-800">
+                  <input
+                    type="checkbox"
+                    checked={selected}
+                    disabled={cropMismatch && !selected}
+                    onChange={(event) => toggleSource(source, event.target.checked)}
+                  />
+                  <span>
+                    Lot #{sourceStock.id} · {gradeLabel(sourceStock.quality_grade)} · Cycle #{source.cycle.id}
+                    <span className="mt-1 block font-normal text-stone-500">
+                      {kg(sourceStock.quantity_remaining_kg)} available
+                    </span>
+                  </span>
+                </label>
+                {selected ? (
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    <Field label="Quantity from this lot (kg)" required>
+                      <Input
+                        type="number"
+                        min="0.01"
+                        max={num(sourceStock.quantity_remaining_kg)}
+                        step="0.01"
+                        required
+                        value={quantities[sourceStock.id] ?? ""}
+                        onChange={(event) =>
+                          setQuantities((current) => ({
+                            ...current,
+                            [sourceStock.id]: event.target.value,
+                          }))
+                        }
+                      />
+                    </Field>
+                    <Field label="Puhunan per kg (₱)" required>
+                      <Input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        required
+                        value={puhunanRates[sourceStock.id] ?? ""}
+                        onChange={(event) =>
+                          setPuhunanRates((current) => ({
+                            ...current,
+                            [sourceStock.id]: event.target.value,
+                          }))
+                        }
+                      />
+                    </Field>
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Quantity to list (kg)" required>
-            <Input
-              type="number"
-              min="0.01"
-              max={maxAvailable}
-              step="0.01"
-              required
-              value={quantity}
-              onChange={(event) => setQuantity(event.target.value)}
-            />
-          </Field>
           <Field label="Asking price (₱/kg)" required>
             <Input
               type="number"
@@ -830,23 +986,34 @@ function ListingModal({
               required
               value={price}
               onChange={(event) => setPrice(event.target.value)}
+              placeholder={breakEven > 0 ? round(breakEven, 2).toFixed(2) : "0.00"}
             />
           </Field>
+          <div className="rounded-xl bg-stone-50 p-3 text-xs">
+            <p className="flex justify-between gap-2">
+              <span className="text-stone-500">Combined quantity</span>
+              <strong>{kg(totalQuantity)}</strong>
+            </p>
+            <p className="mt-2 flex justify-between gap-2">
+              <span className="text-stone-500">Allocated puhunan</span>
+              <strong>{peso(totalPuhunan)}</strong>
+            </p>
+            <p className="mt-2 flex justify-between gap-2">
+              <span className="text-stone-500">Weighted break-even</span>
+              <strong>{peso(breakEven)}/kg</strong>
+            </p>
+          </div>
         </div>
-        <Alert tone="info" title={`Break-even reference: ${peso(breakEven)}/kg`}>
-          The asking price is your public starting point. Buyers submit private offers, and you can
-          compare them by true net profit.
+        <Alert tone="info" title="Mixed listing allocation">
+          Quantity is reserved from each source lot when published. Puhunan is calculated as the
+          quantity from each lot multiplied by its entered puhunan per kg.
         </Alert>
         <Checkbox
           label="Transportation available"
-          description="Show buyers that you can arrange delivery. Optional delivery vouchers can add GPS distance and transport cost."
+          description="Show buyers that you can arrange delivery. Deliver trips can add GPS distance and delivery cost."
           checked={transport}
           onChange={(event) => setTransport(event.target.checked)}
         />
-        <p className="text-[11px] text-stone-400">
-          Listing will reduce remaining stock by {kg(quantity || 0)}.
-        </p>
-        <p className="sr-only">Available: {available}</p>
       </form>
     </Modal>
   );
@@ -1035,4 +1202,3 @@ function AdjustStockModal({
     </Modal>
   );
 }
-

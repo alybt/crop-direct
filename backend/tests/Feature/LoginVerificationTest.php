@@ -22,10 +22,20 @@ class LoginVerificationTest extends TestCase
         $registered = $this->postJson('/api/register', [
             'first_name' => 'Ana',
             'last_name' => 'Reyes',
+            'birthdate' => '1990-01-01',
             'email' => 'ana@example.com',
             'phone' => '09181234567',
             'password' => 'secret123',
             'role' => 'manager',
+            'company_name' => 'Farm Group',
+            'business_type' => 'Farm',
+            'tin_dti_number' => '123456789',
+            'street' => 'Farm Road',
+            'barangay' => 'Central',
+            'city_municipality' => 'Ipil',
+            'province' => 'Zamboanga Sibugay',
+            'region' => 'Region IX',
+            'postal_code' => '7001',
         ]);
 
         $registered->assertCreated()
@@ -70,6 +80,7 @@ class LoginVerificationTest extends TestCase
         $registered = $this->postJson('/api/register', [
             'first_name' => 'Lito',
             'last_name' => 'Cruz',
+            'birthdate' => '1990-01-01',
             'email' => 'lito@example.com',
             'phone' => '09191112222',
             'password' => 'secret123',

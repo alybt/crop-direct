@@ -24,15 +24,14 @@ import {
 import { canCancelListing } from "@/shared/lib/listings";
 import { OFFER_STATUS_LABELS, OFFER_STATUS_TONES, VERIFICATION_LABELS, VERIFICATION_TONES } from "@/shared/constants";
 import {
-  allocatedPuhunan,
-  breakEvenPrice,
-  cyclePuhunan,
-  cycleYield,
   grossPayout,
+  listingBreakEvenPrice,
   listingAvailable,
+  listingPuhunan,
   profitMargin,
   trueNetProfit,
 } from "@/shared/lib/finance";
+import { listingGradeLabel } from "@/shared/lib/listings";
 import {
   addDaysInput,
   dateLabel,
@@ -44,6 +43,7 @@ import {
   peso,
   titleCase,
 } from "@/shared/lib/format";
+import { cycleCropSummary } from "@/shared/lib/cycles";
 import { PageHeader } from "@/shared/ui/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
 import { Badge } from "@/shared/ui/badge";
@@ -86,13 +86,16 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
 
   const { data, loading, error, refetch } = useAsync<ListingDetailData>(async () => {
     const listing = await getListing(listingId);
-    const cycleId = listing.stock?.cycle_id;
+    const ownsListing = listing.stock?.cycle?.farmer_id === user?.id;
+    const cycleId = user?.role === "admin" || (ownsListing && user?.role === "manager" && user.seller_status === "approved")
+      ? listing.stock?.cycle_id
+      : undefined;
     const [offers, cycle] = await Promise.all([
-      listOffers({ listing_id: listingId }),
+      user ? listOffers({ listing_id: listingId }) : Promise.resolve([]),
       cycleId ? getCycle(cycleId) : Promise.resolve(null),
     ]);
     return { listing, offers, cycle };
-  }, [listingId]);
+  }, [listingId, user?.id, user?.role, user?.seller_status]);
 
   if (loading && !data) {
     return <PageLoading label="Loading listing details…" />;
@@ -115,14 +118,15 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
   }
 
   const { listing, offers, cycle } = data;
-  const isOwner = user?.role === "manager" && listing.stock?.cycle?.farmer_id === user.id;
+  const ownsListing = listing.stock?.cycle?.farmer_id === user?.id;
+  const isOwner = ownsListing && user?.role === "manager" && user.seller_status === "approved";
   const isAdmin = user?.role === "admin";
   const isBuyer = user?.role === "buyer";
   const available = listingAvailable(listing);
   const askingPrice = num(listing.asking_price_per_kg);
   const lotValue = available * askingPrice;
   const manager = listing.stock?.cycle?.farmer;
-  const breakEven = cycle ? breakEvenPrice(cyclePuhunan(cycle), cycleYield(cycle)) : 0;
+  const breakEven = listingBreakEvenPrice(listing, cycle ?? undefined);
   const myOffers = offers.filter((offer) => offer.buyer_id === user?.id);
   const activeOffer = myOffers.find(isActiveOffer);
   const myOffer = activeOffer ?? latestBuyerOffer(offers, user?.id);
@@ -141,7 +145,7 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
 
       <PageHeader
         eyebrow={`Listing #${listing.id}`}
-        title={`${listing.stock?.cycle?.crop?.crop_name ?? "Mango lot"} · ${gradeLabel(listing.stock?.quality_grade)}`}
+        title={`${listing.stock?.cycle?.crop?.crop_name ?? "Mango lot"} · ${listingGradeLabel(listing)}`}
         description={`${kg(available)} available at ${peso(askingPrice)} per kilo. ${
           listing.is_transportation_avail
             ? "Seller can arrange transport."
@@ -191,7 +195,7 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
                 <div className="rounded-xl bg-stone-50 p-3.5">
                   <p className="text-[10px] uppercase tracking-wide text-stone-400">Grade</p>
                   <p className="mt-1 text-sm font-semibold text-stone-900">
-                    {gradeLabel(listing.stock?.quality_grade)}
+                    {listingGradeLabel(listing)}
                   </p>
                 </div>
                 <div className="rounded-xl bg-stone-50 p-3.5">
@@ -210,11 +214,47 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
                 </div>
               </div>
 
+              {listing.components && listing.components.length > 0 ? (
+                <div className="rounded-xl border border-stone-200 p-4">
+                  <p className="mb-3 text-xs font-semibold text-stone-800">Lot composition</p>
+                  <div className="space-y-2">
+                    {listing.components.map((component) => (
+                      <div
+                        key={component.id}
+                        className="flex flex-wrap items-center justify-between gap-2 text-xs"
+                      >
+                        <span className="text-stone-600">
+                          Lot #{component.stock_id} · {gradeLabel(component.stock?.quality_grade)} · Cycle #{component.stock?.cycle_id}
+                        </span>
+                        <span className="font-medium text-stone-800">
+                          {kg(component.quantity_kg)}
+                          {isOwner && component.puhunan_per_kg !== undefined
+                            ? ` · ${peso(component.puhunan_per_kg)}/kg puhunan`
+                            : ""}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  {isOwner ? (
+                    <p className="mt-3 border-t border-stone-100 pt-3 text-xs font-semibold text-stone-800">
+                      Total allocated puhunan: {peso(listingPuhunan(listing, cycle ?? undefined))}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+
               <div>
                 <Progress
                   value={
-                    num(listing.stock?.quantity_harvested_kg) > 0
-                      ? (available / num(listing.stock?.quantity_harvested_kg)) * 100
+                    listing.components?.length
+                      ? (available
+                        / listing.components.reduce(
+                          (total, component) =>
+                            total + num(component.stock?.quantity_harvested_kg),
+                          0,
+                        )) * 100
+                      : num(listing.stock?.quantity_harvested_kg) > 0
+                        ? (available / num(listing.stock?.quantity_harvested_kg)) * 100
                       : 0
                   }
                   tone="brand"
@@ -230,7 +270,7 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
                     <p className="text-xs font-semibold text-stone-800">Transportation</p>
                     <p className="mt-0.5 text-[11px] text-stone-500">
                       {listing.is_transportation_avail
-                        ? "Seller can arrange delivery. A delivery voucher can record GPS distance and transport cost."
+                        ? "Seller can arrange delivery. Deliver trips can record GPS distance and delivery cost."
                         : "Buyer arranges pickup from the farm."}
                     </p>
                   </div>
@@ -248,7 +288,9 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
             </CardContent>
           </Card>
 
-          {isBuyer ? (
+          {isBuyer && ownsListing ? (
+            <Alert tone="info" title="Your listing">You cannot bid on your own listing.</Alert>
+          ) : isBuyer ? (
             <BuyerOfferCard
               listing={listing}
               available={available}
@@ -256,7 +298,6 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
               myOffer={myOffer}
               canSubmitNewOffer={canSubmitNewOffer}
               verification={user?.verification ?? "unverified"}
-              buyerId={user?.id ?? 0}
               onSaved={(message) => {
                 toast({ title: message, variant: "success" });
                 refetch();
@@ -297,7 +338,7 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
                 <Badge tone={VERIFICATION_TONES[verification] ?? "stone"} dot>
                   {VERIFICATION_LABELS[verification] ?? "Not submitted"}
                 </Badge>
-                {cycle ? <Badge tone="stone">{cycle.tree_count ?? "—"} trees</Badge> : null}
+                {cycle ? <Badge tone="stone">{cycleCropSummary(cycle)}</Badge> : null}
               </div>
               <div className="mt-4 space-y-2 border-t border-stone-100 pt-3 text-xs">
                 <div className="flex justify-between gap-2">
@@ -334,6 +375,12 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
                 <div className="flex items-center justify-between gap-2 text-sm">
                   <span className="text-stone-500">Break-even price</span>
                   <span className="font-semibold text-stone-900">{peso(breakEven)}/kg</span>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-sm">
+                  <span className="text-stone-500">Allocated puhunan</span>
+                  <span className="font-semibold text-stone-900">
+                    {peso(listingPuhunan(listing, cycle ?? undefined))}
+                  </span>
                 </div>
                 <div className="flex items-center justify-between gap-2 text-sm">
                   <span className="text-stone-500">Asking price</span>
@@ -385,7 +432,7 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
             <CardContent className="space-y-2 text-xs text-stone-600">
               <p className="flex items-center gap-2">
                 <Truck size={14} className="text-brand-700" />
-                Optional delivery voucher after deal lock-in
+                Deliver trips with route details after deal lock-in
               </p>
               <p className="flex items-center gap-2">
                 <MapPin size={14} className="text-brand-700" />
@@ -427,7 +474,6 @@ function BuyerOfferCard({
   myOffer,
   canSubmitNewOffer,
   verification,
-  buyerId,
   onSaved,
 }: {
   listing: Listing;
@@ -436,13 +482,13 @@ function BuyerOfferCard({
   myOffer: Offer | undefined;
   canSubmitNewOffer: boolean;
   verification: string;
-  buyerId: number;
   onSaved: (message: string) => void;
 }) {
   const pending = myOffer?.status === "pending";
   const verified = verification === "verified";
-  const canEdit = pending;
-  const canCreateNew = canSubmitNewOffer && !pending;
+  const biddingOpen = (listing.status ?? "available") === "available" && !listing.bidding_closed;
+  const canEdit = biddingOpen && pending;
+  const canCreateNew = biddingOpen && canSubmitNewOffer && !pending;
   const showForm = verified && (canEdit || canCreateNew);
   const [price, setPrice] = useState(
     String(num(myOffer?.offered_price_per_kg ?? listing.asking_price_per_kg)),
@@ -477,12 +523,9 @@ function BuyerOfferCard({
         onSaved("Private offer updated");
       } else {
         await createOffer({
-          buyer_id: buyerId,
           listing_id: listing.id,
           offered_price_per_kg: priceValue,
           valid_until: validUntil || null,
-          status: "pending",
-          verification,
         });
         onSaved("Private offer submitted");
       }
@@ -537,14 +580,15 @@ function BuyerOfferCard({
               {offerClosedMessage(myOffer)}
             </Alert>
           ) : (
-            <Alert tone="info" title="This offer is still active">
-              The seller accepted your offer and a deal is in progress. Check your deals page for the
-              next steps.
-              <div className="mt-2">
+            <Alert tone="info" title={OFFER_STATUS_LABELS[myOffer.status ?? ""] ?? "Offer closed"}>
+              {myOffer.status === "accepted"
+                ? "The seller awarded your offer. Open Deals for the next steps."
+                : myOffer.status === "lost" ? "The seller selected another offer." : "This offer is closed."}
+              {myOffer.status === "accepted" ? <div className="mt-2">
                 <LinkButton href="/deals" size="sm">
                   Open deals
                 </LinkButton>
-              </div>
+              </div> : null}
             </Alert>
           )
         ) : null}
@@ -636,7 +680,7 @@ function OwnerOffersCard({
     .map((offer) => {
       const quantity = num(offer.listing?.quantity_kg) || available;
       const gross = grossPayout(offer.offered_price_per_kg, quantity);
-      const allocated = allocatedPuhunan(cycle ?? undefined, quantity);
+      const allocated = listingPuhunan(listing, cycle ?? undefined);
       const net = trueNetProfit(gross, allocated, 0);
       return {
         offer,

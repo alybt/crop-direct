@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { useToast } from "@/shared/providers/toast-provider";
 import { useAsync } from "@/shared/hooks/use-async";
@@ -23,7 +23,10 @@ import {
   targetSellingPrice,
   trueNetProfit,
 } from "@/shared/lib/finance";
+import { cycleCropNamesLabel, cycleCropSummary } from "@/shared/lib/cycles";
+import { buildYieldBasis, estimateYield } from "@/shared/lib/yield-estimate";
 import { dateLabel, kg, num, percent, peso } from "@/shared/lib/format";
+import { YieldBasisPanel } from "@/features/break-even/components/yield-basis-panel";
 import { PageHeader } from "@/shared/ui/page-header";
 import { StatCard } from "@/shared/ui/stat-card";
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
@@ -72,13 +75,21 @@ export function BreakEvenView() {
 
   const cycle = cycles?.find((item) => item.id === selectedId) ?? null;
 
+  // Plants x yield-per-plant basis, learned from the manager's own finished cycles.
+  const yieldBasis = useMemo(() => buildYieldBasis(cycle, cycles ?? []), [cycle, cycles]);
+  const yieldEstimate = useMemo(() => estimateYield(yieldBasis), [yieldBasis]);
+
   useEffect(() => {
     if (!cycle) return;
-    setYieldInput(String(num(cycle.calculator?.expected_yield_kg ?? cycleYield(cycle))));
+    // Saved target first, then the guided estimate, then whatever was harvested.
+    const saved = num(cycle.calculator?.expected_yield_kg);
+    setYieldInput(
+      String(saved > 0 ? saved : (yieldEstimate.expectedKg ?? num(cycleYield(cycle)))),
+    );
     setProfitInput(String(num(cycle.calculator?.desired_profit ?? cycle.target_profit ?? 0)));
     setTransportInput("0");
     setSaveError(null);
-  }, [cycle]);
+  }, [cycle, yieldEstimate]);
 
   const cycleId = cycle?.id ?? null;
 
@@ -241,7 +252,7 @@ export function BreakEvenView() {
                   >
                     {(cycles ?? []).map((item) => (
                       <option key={item.id} value={item.id}>
-                        {item.crop?.crop_name ?? "Mango cycle"} · {dateLabel(item.date_from)}
+                        {cycleCropNamesLabel(item)} · {dateLabel(item.date_from)}
                       </option>
                     ))}
                   </Select>
@@ -250,7 +261,7 @@ export function BreakEvenView() {
               <div className="flex flex-wrap gap-2">
                 <Badge tone="stone">Puhunan {peso(puhunan)}</Badge>
                 <Badge tone="stone">
-                  <Leaf size={12} /> {cycle.tree_count ?? "—"} trees
+                  <Leaf size={12} /> {cycleCropSummary(cycle)}
                 </Badge>
                 <Badge tone={cycle.calculator ? "emerald" : "amber"} dot>
                   {cycle.calculator ? "Target saved" : "Not saved yet"}
@@ -369,17 +380,15 @@ export function BreakEvenView() {
                   </p>
                 </div>
 
+                <YieldBasisPanel
+                  key={cycle.id}
+                  basis={yieldBasis}
+                  savedYieldKg={num(cycle.calculator?.expected_yield_kg)}
+                  value={yieldInput}
+                  onChange={setYieldInput}
+                />
+
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <Field label="Expected yield (kg)" required>
-                    <Input
-                      type="number"
-                      min="1"
-                      step="0.01"
-                      value={yieldInput}
-                      onChange={(event) => setYieldInput(event.target.value)}
-                      placeholder="9600"
-                    />
-                  </Field>
                   <Field label="Desired profit (₱)" required>
                     <Input
                       type="number"
@@ -390,18 +399,20 @@ export function BreakEvenView() {
                       placeholder="60000"
                     />
                   </Field>
+                  <Field
+                    label="Transport / delivery cost (₱)"
+                    hint="Optional total delivery cost."
+                  >
+                    <Input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={transportInput}
+                      onChange={(event) => setTransportInput(event.target.value)}
+                      placeholder="0.00"
+                    />
+                  </Field>
                 </div>
-
-                <Field label="Transport / delivery cost (₱)" hint="Optional total delivery cost.">
-                  <Input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={transportInput}
-                    onChange={(event) => setTransportInput(event.target.value)}
-                    placeholder="0.00"
-                  />
-                </Field>
 
                 <div>
                   <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-stone-400">

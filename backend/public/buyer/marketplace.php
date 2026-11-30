@@ -9,7 +9,11 @@ $user = require_role(['buyer'], '../');
 $cropFilter = isset($_GET['crop_id']) ? (int)$_GET['crop_id'] : 0;
 $search = trim($_GET['search'] ?? '');
 
-$query = Listing::with(['stock.cycle.crop', 'stock.cycle.farmer'])
+$query = Listing::with([
+    'stock.cycle.crop',
+    'stock.cycle.farmer',
+    'components.stock.cycle.crop',
+])
     ->where(function ($q) {
         $q->where('status', 'available')->orWhere('status', 'active');
     })
@@ -90,7 +94,15 @@ $allCrops = Crop::orderBy('crop_name', 'asc')->get();
                     <?php
                         $crop = $item->stock->cycle->crop->crop_name ?? 'Agricultural Crop';
                         $farmer = $item->stock->cycle->farmer->full_name ?? 'Farmer';
-                        $grade = $item->stock->quality_grade ?? 'Standard';
+                        $components = $item->components;
+                        $grades = $components->isNotEmpty()
+                            ? $components->map(fn($component) => $component->stock->quality_grade ?? 'Standard')->unique()->values()
+                            : collect([$item->stock->quality_grade ?? 'Standard']);
+                        $grade = $grades->count() > 1
+                            ? 'Mixed grades'
+                            : ($components->count() > 1
+                                ? $grades->first() . ' · ' . $components->count() . ' batches'
+                                : $grades->first());
                         $qty = (float)$item->quantity_kg;
                         $price = (float)$item->asking_price_per_kg;
                         $totalEst = $qty * $price;
@@ -98,7 +110,18 @@ $allCrops = Crop::orderBy('crop_name', 'asc')->get();
                     <tr>
                         <td>#<?= $item->id; ?></td>
                         <td><strong><?= htmlspecialchars($crop, ENT_QUOTES, 'UTF-8'); ?></strong></td>
-                        <td><?= htmlspecialchars($grade, ENT_QUOTES, 'UTF-8'); ?></td>
+                        <td>
+                            <?= htmlspecialchars($grade, ENT_QUOTES, 'UTF-8'); ?>
+                            <?php if ($components->count() > 1): ?>
+                                <br><small>
+                                    <?php foreach ($components as $component): ?>
+                                        <?= htmlspecialchars($component->stock->quality_grade ?? 'Standard', ENT_QUOTES, 'UTF-8'); ?>
+                                        · <?= number_format((float)$component->quantity_kg, 2); ?> kg
+                                        <?= $component === $components->last() ? '' : '+ '; ?>
+                                    <?php endforeach; ?>
+                                </small>
+                            <?php endif; ?>
+                        </td>
                         <td><?= htmlspecialchars($farmer, ENT_QUOTES, 'UTF-8'); ?></td>
                         <td><?= number_format($qty, 2); ?> kg</td>
                         <td>PHP <?= number_format($price, 2); ?></td>

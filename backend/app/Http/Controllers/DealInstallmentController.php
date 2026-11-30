@@ -16,6 +16,7 @@ class DealInstallmentController extends Controller
     public function index(Request $request): JsonResponse
     {
         $query = DealInstallment::query()->with(['deal', 'payment']);
+        $query->whereHas('deal.offer', fn ($offer) => $offer->forParticipant($request->user()));
 
         if ($request->filled('deal_id')) {
             $query->where('deal_id', $request->deal_id);

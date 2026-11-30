@@ -14,6 +14,8 @@ class DealResolutionTest extends TestCase
     {
         parent::setUp();
         $this->seed();
+        $actor = \App\Models\User::where('email', 'admin@cropdirect.ph')->firstOrFail();
+        \Laravel\Sanctum\Sanctum::actingAs($actor);
     }
 
     public function test_a_deal_can_be_cancelled_with_a_recorded_reason(): void

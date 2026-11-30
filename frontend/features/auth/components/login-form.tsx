@@ -31,6 +31,8 @@ export function LoginForm() {
   useEffect(() => {
     const requested = new URLSearchParams(window.location.search).get("next");
     if (requested && requested.startsWith("/")) setNextPath(requested);
+    const savedEmail = window.localStorage.getItem("cropdirect_last_email");
+    if (savedEmail) setEmail(savedEmail);
   }, []);
 
   const destination = nextPath ?? "/dashboard";
@@ -51,7 +53,9 @@ export function LoginForm() {
     setLoading(true);
     setError(null);
     try {
-      const response = await login({ email: email.trim(), password });
+      const normalizedEmail = email.trim();
+      window.localStorage.setItem("cropdirect_last_email", normalizedEmail);
+      const response = await login({ email: normalizedEmail, password });
       if (isVerificationChallenge(response)) {
         saveVerificationChallenge(response, destination);
         router.push("/verify");
@@ -158,6 +162,11 @@ export function LoginForm() {
                 onChange={(event) => setPassword(event.target.value)}
                 className="pl-10"
               />
+            </div>
+            <div className="mt-2 flex justify-end">
+              <Link href="/forgot-password" className="text-xs font-semibold text-brand-700 hover:text-brand-800">
+                Forgot your password?
+              </Link>
             </div>
           </Field>
 

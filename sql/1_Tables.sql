@@ -1,6 +1,8 @@
 -- ============================================================
 -- CropDirect — Updated Raw Reference Schema (MySQL / MariaDB)
 -- Synchronized with updated ER Diagram, metrics, profit shares, and payments.
+-- Table/column list matches the current Laravel migrations (including refund options).
+-- ER diagram: 1_Tables.mmd
 -- ============================================================
 
 CREATE TABLE users (
@@ -19,6 +21,9 @@ CREATE TABLE users (
     region VARCHAR(100) NULL,
     postal_code VARCHAR(20) NULL,
     email VARCHAR(255) NOT NULL UNIQUE,
+    phone VARCHAR(20) NULL UNIQUE,
+    email_verified_at TIMESTAMP NULL DEFAULT NULL,
+    phone_verified_at TIMESTAMP NULL DEFAULT NULL,
     password VARCHAR(255) NOT NULL,
     role VARCHAR(50) NULL,
     verification VARCHAR(50) NULL,
@@ -67,6 +72,59 @@ CREATE TABLE personal_access_tokens (
     updated_at TIMESTAMP NULL DEFAULT NULL,
     KEY personal_access_tokens_tokenable_type_tokenable_id_index (tokenable_type, tokenable_id),
     KEY personal_access_tokens_expires_at_index (expires_at)
+);
+
+-- ------------------------------------------------------------
+-- Framework cache and queue tables (Laravel defaults)
+-- ------------------------------------------------------------
+
+CREATE TABLE cache (
+    `key` VARCHAR(255) PRIMARY KEY,
+    value MEDIUMTEXT NOT NULL,
+    expiration BIGINT NOT NULL,
+    KEY idx_cache_expiration (expiration)
+);
+
+CREATE TABLE cache_locks (
+    `key` VARCHAR(255) PRIMARY KEY,
+    owner VARCHAR(255) NOT NULL,
+    expiration BIGINT NOT NULL,
+    KEY idx_cache_locks_expiration (expiration)
+);
+
+CREATE TABLE jobs (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    queue VARCHAR(255) NOT NULL,
+    payload LONGTEXT NOT NULL,
+    attempts TINYINT UNSIGNED NOT NULL,
+    reserved_at INT UNSIGNED NULL DEFAULT NULL,
+    available_at INT UNSIGNED NOT NULL,
+    created_at INT UNSIGNED NOT NULL,
+    KEY idx_jobs_queue (queue)
+);
+
+CREATE TABLE job_batches (
+    id VARCHAR(255) PRIMARY KEY,
+    name VARCHAR(255) NOT NULL,
+    total_jobs INT NOT NULL,
+    pending_jobs INT NOT NULL,
+    failed_jobs INT NOT NULL,
+    failed_job_ids LONGTEXT NOT NULL,
+    options MEDIUMTEXT NULL DEFAULT NULL,
+    cancelled_at INT NULL DEFAULT NULL,
+    created_at INT NOT NULL,
+    finished_at INT NULL DEFAULT NULL
+);
+
+CREATE TABLE failed_jobs (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    uuid VARCHAR(255) NOT NULL UNIQUE,
+    connection VARCHAR(255) NOT NULL,
+    queue VARCHAR(255) NOT NULL,
+    payload LONGTEXT NOT NULL,
+    exception LONGTEXT NOT NULL,
+    failed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_failed_jobs_connection_queue_failed_at (connection, queue, failed_at)
 );
 
 CREATE TABLE documents (
@@ -128,6 +186,36 @@ CREATE TABLE cycles (
     CONSTRAINT fk_cycles_farmer_id FOREIGN KEY (farmer_id) REFERENCES users(id) ON DELETE RESTRICT
 );
 
+CREATE TABLE production_stages (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    cycle_id BIGINT UNSIGNED NOT NULL,
+    stage VARCHAR(50) NOT NULL,
+    start_date DATE NOT NULL,
+    estimated_duration_days INT UNSIGNED NOT NULL,
+    actual_end_date DATE NULL,
+    revisions JSON NULL,
+    created_at TIMESTAMP NULL DEFAULT NULL,
+    updated_at TIMESTAMP NULL DEFAULT NULL,
+    UNIQUE KEY uq_production_stages_cycle_stage (cycle_id, stage),
+    CONSTRAINT fk_production_stages_cycle_id FOREIGN KEY (cycle_id) REFERENCES cycles(id) ON DELETE CASCADE
+);
+
+/*
+ * One production cycle can carry several crops. Each row holds the tree/plant
+ * quantity for that crop; the legacy cycles.crop_id/tree_count stay in place.
+ */
+CREATE TABLE cycle_crop (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    cycle_id BIGINT UNSIGNED NOT NULL,
+    crop_id BIGINT UNSIGNED NOT NULL,
+    quantity INT NULL DEFAULT NULL,
+    created_at TIMESTAMP NULL DEFAULT NULL,
+    updated_at TIMESTAMP NULL DEFAULT NULL,
+    UNIQUE KEY uq_cycle_crop_cycle_crop (cycle_id, crop_id),
+    CONSTRAINT fk_cycle_crop_cycle_id FOREIGN KEY (cycle_id) REFERENCES cycles(id) ON DELETE CASCADE,
+    CONSTRAINT fk_cycle_crop_crop_id FOREIGN KEY (crop_id) REFERENCES crops(id) ON DELETE RESTRICT
+);
+
 CREATE TABLE cycle_calculators (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     cycle_id BIGINT UNSIGNED NOT NULL,
@@ -146,11 +234,17 @@ CREATE TABLE cycle_calculators (
 CREATE TABLE expenses (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     cycle_id BIGINT UNSIGNED NOT NULL,
+    category VARCHAR(100) NULL,
+    worker_id BIGINT UNSIGNED NULL,
+    amount DECIMAL(10, 2) NOT NULL,
+    expense_date DATE NULL,
+    input_date TIMESTAMP NULL DEFAULT NULL,
     supplier_name VARCHAR(150) NULL,
     date DATE NULL,
     notes TEXT NULL,
     stage VARCHAR(50) NULL,
-    CONSTRAINT fk_expenses_cycle_id FOREIGN KEY (cycle_id) REFERENCES cycles(id) ON DELETE RESTRICT
+    CONSTRAINT fk_expenses_cycle_id FOREIGN KEY (cycle_id) REFERENCES cycles(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_expenses_worker_id FOREIGN KEY (worker_id) REFERENCES workers(id) ON DELETE SET NULL
 );
 
 CREATE TABLE expense_items (
@@ -284,6 +378,9 @@ CREATE TABLE deal_inspections (
     accepted BOOLEAN NULL,
     status VARCHAR(50) NULL,
     reason TEXT NULL,
+    damaged_kg DECIMAL(10, 2) NOT NULL DEFAULT 0,
+    missing_kg DECIMAL(10, 2) NOT NULL DEFAULT 0,
+    deduction_reason TEXT NULL,
     CONSTRAINT fk_deal_inspections_deal_id FOREIGN KEY (deal_id) REFERENCES deals(id) ON DELETE RESTRICT
 );
 
@@ -305,9 +402,14 @@ CREATE TABLE deal_deliveries (
     accepted BOOLEAN NULL DEFAULT NULL,
     reason TEXT NULL,
     notes TEXT NULL,
+    damaged_kg DECIMAL(10, 2) NOT NULL DEFAULT 0,
+    missing_kg DECIMAL(10, 2) NOT NULL DEFAULT 0,
+    deduction_reason TEXT NULL,
+    replaces_delivery_id BIGINT UNSIGNED NULL DEFAULT NULL,
     created_at TIMESTAMP NULL DEFAULT NULL,
     updated_at TIMESTAMP NULL DEFAULT NULL,
     UNIQUE KEY uq_deal_deliveries_deal_trip (deal_id, trip_number),
+    KEY idx_deal_deliveries_replaces (replaces_delivery_id),
     CONSTRAINT fk_deal_deliveries_deal_id FOREIGN KEY (deal_id) REFERENCES deals(id) ON DELETE RESTRICT
 );
 

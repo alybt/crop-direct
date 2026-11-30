@@ -108,7 +108,7 @@ export function AuthShell({
         </div>
 
         <div className="hidden px-8 pb-6 text-center text-[11px] text-stone-400 lg:block">
-          CropDirect · Mango selling, made clear
+          CropDirect · Crop selling, made clear
         </div>
       </div>
     </div>

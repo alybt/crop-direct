@@ -9,6 +9,7 @@ $listingId = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 $listing = Listing::with([
     'stock.cycle.crop',
     'stock.cycle.farmer',
+    'components.stock.cycle.crop',
     'offers'
 ])->find($listingId);
 
@@ -21,6 +22,15 @@ if (!$listing) {
 $cropName = $listing->stock->cycle->crop->crop_name ?? 'Agricultural Crop';
 $farmer = $listing->stock->cycle->farmer;
 $stock = $listing->stock;
+$components = $listing->components;
+$grades = $components->isNotEmpty()
+    ? $components->map(fn($component) => $component->stock->quality_grade ?? 'Standard')->unique()->values()
+    : collect([$stock->quality_grade ?? 'Standard']);
+$gradeLabel = $grades->count() > 1
+    ? 'Mixed grades'
+    : ($components->count() > 1
+        ? $grades->first() . ' · ' . $components->count() . ' batches'
+        : $grades->first());
 $qtyKg = (float)$listing->quantity_kg;
 $askingPrice = (float)$listing->asking_price_per_kg;
 $totalValue = $qtyKg * $askingPrice;
@@ -47,7 +57,7 @@ $totalValue = $qtyKg * $askingPrice;
         </tr>
         <tr>
             <td><strong>Quality Classification:</strong></td>
-            <td><?= htmlspecialchars($stock->quality_grade ?? 'Standard', ENT_QUOTES, 'UTF-8'); ?></td>
+            <td><?= htmlspecialchars($gradeLabel, ENT_QUOTES, 'UTF-8'); ?></td>
         </tr>
         <tr>
             <td><strong>Offered Quantity:</strong></td>
@@ -78,6 +88,30 @@ $totalValue = $qtyKg * $askingPrice;
             <td><?= strtoupper(htmlspecialchars($listing->status ?? 'AVAILABLE', ENT_QUOTES, 'UTF-8')); ?></td>
         </tr>
     </table>
+
+    <?php if ($components->count() > 1): ?>
+        <h3>Lot Composition</h3>
+        <table border="1" cellpadding="6" cellspacing="0">
+            <thead>
+                <tr>
+                    <th>Source Lot</th>
+                    <th>Cycle</th>
+                    <th>Grade</th>
+                    <th>Quantity</th>
+                </tr>
+            </thead>
+            <tbody>
+                <?php foreach ($components as $component): ?>
+                    <tr>
+                        <td>#<?= (int)$component->stock_id; ?></td>
+                        <td>#<?= (int)$component->stock->cycle_id; ?></td>
+                        <td><?= htmlspecialchars($component->stock->quality_grade ?? 'Standard', ENT_QUOTES, 'UTF-8'); ?></td>
+                        <td><?= number_format((float)$component->quantity_kg, 2); ?> kg</td>
+                    </tr>
+                <?php endforeach; ?>
+            </tbody>
+        </table>
+    <?php endif; ?>
 
     <br>
     <p>

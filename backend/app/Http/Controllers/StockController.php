@@ -12,6 +12,9 @@ class StockController extends Controller
     public function index(Request $request): JsonResponse
     {
         $query = Stock::with(['cycle.crop', 'cycle.farmer']);
+        if ($sellerId = $request->attributes->get('seller_id')) {
+            $query->whereHas('cycle', fn ($cycle) => $cycle->where('farmer_id', $sellerId));
+        }
 
         if ($request->filled('cycle_id')) {
             $query->where('cycle_id', $request->cycle_id);
@@ -57,6 +60,10 @@ class StockController extends Controller
 
     public function update(Request $request, Stock $stock): JsonResponse
     {
+        if ($request->has('cycle_id') && (string) $request->input('cycle_id') !== (string) $stock->cycle_id) {
+            abort_unless($request->user('sanctum')?->role === 'admin', 403);
+        }
+
         $validated = $request->validate([
             'cycle_id' => 'sometimes|required|exists:cycles,id',
             'quantity_harvested_kg' => 'sometimes|required|numeric|min:0',

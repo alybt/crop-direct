@@ -1,0 +1,406 @@
+%% CropDirect — entity relationship diagram
+%% Generated from sql/1_Tables.sql; keep in sync with backend migrations.
+erDiagram
+    ADJUSTMENTS {
+        bigint id PK
+        bigint deal_id FK
+        decimal original_price
+        decimal revised_price
+        text reason
+    }
+    BRANCHES {
+        bigint id PK
+        bigint owner_id FK
+        bigint manager_id FK
+        varchar name
+        varchar address
+        timestamp created_at
+        timestamp updated_at
+    }
+    CACHE {
+        varchar key PK
+        mediumtext value
+        bigint expiration
+    }
+    CACHE_LOCKS {
+        varchar key PK
+        varchar owner
+        bigint expiration
+    }
+    CHATS {
+        bigint id PK
+        bigint from_id FK
+        bigint to_id FK
+        text messages
+        timestamp time_stamp
+        boolean seen
+        varchar status
+    }
+    CROPS {
+        bigint id PK
+        varchar crop_name
+        bigint crop_category_id FK
+        varchar scientific_name
+        varchar crop_type
+        varchar harvest_model
+        timestamp created_at
+        timestamp updated_at
+    }
+    CROP_CATEGORIES {
+        bigint id PK
+        varchar name UK
+        varchar slug UK
+        varchar description
+        timestamp created_at
+        timestamp updated_at
+    }
+    CYCLES {
+        bigint id PK
+        bigint crop_id FK
+        bigint farmer_id FK
+        int tree_count
+        decimal total_puhunan
+        varchar status
+        decimal target_profit
+        int length_days
+        date starting_date
+        date end_date
+        varchar stage
+        date date_from
+        date date_to
+        timestamp deleted_at
+    }
+    PRODUCTION_STAGES {
+        bigint id PK
+        bigint cycle_id FK
+        varchar stage
+        date start_date
+        int estimated_duration_days
+        date actual_end_date
+        json revisions
+        timestamp created_at
+        timestamp updated_at
+    }
+    CYCLE_CROP {
+        bigint id PK
+        bigint cycle_id FK
+        bigint crop_id FK
+        int quantity
+        timestamp created_at
+        timestamp updated_at
+    }
+    CYCLE_CALCULATORS {
+        bigint id PK
+        bigint cycle_id FK
+        decimal desired_profit
+        decimal expected_yield_kg
+        decimal target_selling_price_per_kg
+        decimal projected_roi_percentage
+        timestamp created_at
+    }
+    CYCLE_METRICS {
+        bigint id PK
+        bigint cycle_id FK
+        decimal cost_per_tree
+        decimal yield_per_tree_kg
+        decimal cost_per_kg
+        decimal break_even_price_per_kg
+        decimal average_selling_price_per_kg
+        decimal net_income
+        decimal net_income_per_tree
+        decimal profit_margin_percentage
+        timestamp created_at
+    }
+    CYCLE_PROFIT_SHARES {
+        bigint id PK
+        bigint cycle_id FK
+        varchar stakeholder_role
+        int share_count
+        decimal percentage
+        text description
+        timestamp created_at
+    }
+    DEALS {
+        bigint id PK
+        bigint offer_id FK
+        decimal agreed_price_per_kg
+        decimal agree_price_per_kg
+        date delivery_date
+        varchar status
+        text cancellation_reason
+        text return_reason
+        date due_date
+        varchar payment_terms
+        boolean collect_on_delivery
+    }
+    DEAL_DELIVERIES {
+        bigint id PK
+        bigint deal_id FK
+        int trip_number
+        decimal quantity_kg
+        varchar vehicle
+        varchar driver
+        date departure_date
+        date arrival_date
+        varchar status
+        varchar inspection_status
+        boolean accepted
+        text reason
+        text notes
+        timestamp created_at
+        timestamp updated_at
+    }
+    DEAL_INSPECTIONS {
+        bigint id PK
+        bigint deal_id FK
+        date arrival_date
+        varchar inspection_status
+        boolean accepted
+        varchar status
+        text reason
+    }
+    DEAL_INSTALLMENTS {
+        bigint id PK
+        bigint deal_id FK
+        int installment_number
+        varchar label
+        decimal amount
+        decimal paid_amount
+        date due_date
+        varchar status
+        timestamp paid_at
+        bigint payment_id FK
+        text notes
+        timestamp created_at
+        timestamp updated_at
+    }
+    DOCUMENTS {
+        bigint id PK
+        bigint user_id FK
+        varchar document_type
+        varchar status
+        timestamp verified_at
+    }
+    EXPENSES {
+        bigint id PK
+        bigint cycle_id FK
+        varchar category
+        bigint worker_id FK
+        decimal amount
+        date expense_date
+        timestamp input_date
+        varchar supplier_name
+        date date
+        text notes
+        varchar stage
+    }
+    EXPENSE_ITEMS {
+        bigint id PK
+        bigint expense_id FK
+        bigint worker_id FK
+        date expense_date
+        varchar category
+        text description
+        decimal qty
+        decimal unit_price
+        decimal total_amount
+    }
+    FAILED_JOBS {
+        bigint id PK
+        varchar uuid UK
+        varchar connection
+        varchar queue
+        longtext payload
+        longtext exception
+        timestamp failed_at
+    }
+    JOBS {
+        bigint id PK
+        varchar queue
+        longtext payload
+        tinyint attempts
+        int reserved_at
+        int available_at
+        int created_at
+    }
+    JOB_BATCHES {
+        varchar id PK
+        varchar name
+        int total_jobs
+        int pending_jobs
+        int failed_jobs
+        longtext failed_job_ids
+        mediumtext options
+        int cancelled_at
+        int created_at
+        int finished_at
+    }
+    LISTINGS {
+        bigint id PK
+        bigint stock_id FK
+        decimal quantity_kg
+        decimal asking_price_per_kg
+        boolean is_transportation_avail
+        varchar status
+    }
+    LOCAL_BUYS {
+        bigint id PK
+        bigint stock_id FK
+        decimal quantity
+        decimal price_per_kg
+    }
+    OFFERS {
+        bigint id PK
+        bigint buyer_id FK
+        bigint listing_id FK
+        decimal offered_price_per_kg
+        timestamp valid_until
+        varchar password
+        varchar role
+        varchar status
+        varchar verification
+    }
+    PASSWORD_RESET_TOKENS {
+        varchar email PK
+        varchar token
+        timestamp created_at
+    }
+    PAYMENTS {
+        bigint id PK
+        bigint deal_id_local_id FK
+        varchar payment_type
+        decimal amount
+        varchar paid_in
+        timestamp paid_at
+        varchar payment_status
+        varchar currency
+        varchar payrex_checkout_id UK
+        varchar payrex_payment_intent_id
+        varchar payrex_payment_id
+        varchar payrex_status
+        text failure_reason
+        varchar proof_path
+        varchar proof_name
+        varchar proof_mime
+        timestamp proof_uploaded_at
+    }
+    PAYREX_EVENTS {
+        varchar id PK
+        varchar type
+        longtext payload
+        timestamp processed_at
+        timestamp created_at
+        timestamp updated_at
+    }
+    PERSONAL_ACCESS_TOKENS {
+        bigint id PK
+        varchar tokenable_type
+        bigint tokenable_id
+        text name
+        varchar token UK
+        text abilities
+        timestamp last_used_at
+        timestamp expires_at
+        timestamp created_at
+        timestamp updated_at
+    }
+    REFUNDS {
+        bigint id PK
+        bigint deal_id UK, FK
+        decimal amount
+        varchar refund_type
+        decimal refund_percentage
+        varchar status
+        text reason
+        timestamp requested_at
+        timestamp refunded_at
+        text refund_note
+        varchar payrex_refund_id UK
+        varchar payrex_status
+        timestamp created_at
+        timestamp updated_at
+    }
+    RESULTS {
+        bigint id PK
+        bigint cycle_id FK
+        decimal total_revenue
+        decimal total_transport_cost
+        decimal final_net_profit
+    }
+    SESSIONS {
+        varchar id PK
+        bigint user_id
+        varchar ip_address
+        text user_agent
+        longtext payload
+        int last_activity
+    }
+    STOCKS {
+        bigint id PK
+        bigint cycle_id FK
+        decimal quantity_harvested_kg
+        decimal quantity_remaining_kg
+        varchar quality_grade
+    }
+    USERS {
+        bigint id PK
+        varchar first_name
+        varchar middle_name
+        varchar last_name
+        date birthdate
+        varchar company_name
+        varchar business_type
+        varchar tin_dti_number
+        varchar street
+        varchar barangay
+        varchar city_municipality
+        varchar province
+        varchar region
+        varchar postal_code
+        varchar email UK
+        varchar phone UK
+        timestamp email_verified_at
+        timestamp phone_verified_at
+        varchar password
+        varchar role
+        varchar verification
+        timestamp deleted_at
+    }
+    WORKERS {
+        bigint id PK
+        varchar name
+        decimal salary
+    }
+
+    DEALS ||--o{ ADJUSTMENTS : "has"
+    USERS ||--o{ BRANCHES : "manages"
+    USERS ||--o{ BRANCHES : "owns"
+    USERS ||--o{ CHATS : "sends"
+    USERS ||--o{ CHATS : "receives"
+    CROP_CATEGORIES ||--o{ CROPS : "groups"
+    CYCLES ||--o{ CYCLE_CROP : "has"
+    CYCLES ||--o{ PRODUCTION_STAGES : "tracks"
+    CROPS ||--o{ CYCLE_CROP : "used_in"
+    CYCLES ||--o{ CYCLE_CALCULATORS : "has"
+    CYCLES ||--o{ CYCLE_METRICS : "has"
+    CYCLES ||--o{ CYCLE_PROFIT_SHARES : "has"
+    CROPS ||--o{ CYCLES : "produces"
+    USERS ||--o{ CYCLES : "farms"
+    DEALS ||--o{ DEAL_DELIVERIES : "has"
+    DEALS ||--o{ DEAL_INSPECTIONS : "has"
+    DEALS ||--o{ DEAL_INSTALLMENTS : "has"
+    PAYMENTS ||--o{ DEAL_INSTALLMENTS : "settles"
+    OFFERS ||--o{ DEALS : "creates"
+    USERS ||--o{ DOCUMENTS : "submits"
+    EXPENSES ||--o{ EXPENSE_ITEMS : "has"
+    WORKERS ||--o{ EXPENSE_ITEMS : "works_on"
+    CYCLES ||--o{ EXPENSES : "has"
+    WORKERS ||--o{ EXPENSES : "has"
+    STOCKS ||--o{ LISTINGS : "has"
+    STOCKS ||--o{ LOCAL_BUYS : "has"
+    USERS ||--o{ OFFERS : "submits"
+    LISTINGS ||--o{ OFFERS : "receives"
+    DEALS ||--o{ PAYMENTS : "receives"
+    DEALS ||--o| REFUNDS : "has"
+    CYCLES ||--o{ RESULTS : "produces"
+    CYCLES ||--o{ STOCKS : "has"

@@ -12,6 +12,9 @@ class ExpenseItemController extends Controller
     public function index(Request $request): JsonResponse
     {
         $query = ExpenseItem::with(['expense', 'worker']);
+        if ($sellerId = $request->attributes->get('seller_id')) {
+            $query->whereHas('expense.cycle', fn ($cycle) => $cycle->where('farmer_id', $sellerId));
+        }
 
         if ($request->filled('expense_id')) {
             $query->where('expense_id', $request->expense_id);
