@@ -522,7 +522,13 @@ export function createDealDelivery(payload: {
   departure_date?: string | null;
   arrival_date?: string | null;
   status?: "planned" | "in_transit" | "arrived" | "inspected" | "returned";
+  inspection_status?: string | null;
+  accepted?: boolean | null;
   notes?: string | null;
+  damaged_kg?: number | null;
+  missing_kg?: number | null;
+  deduction_reason?: string | null;
+  replaces_delivery_id?: number | null;
 }): Promise<DealDelivery> {
   return postOne<DealDelivery>("/api/deal-deliveries", payload);
 }
@@ -591,6 +597,9 @@ export function createInspection(payload: {
   accepted?: boolean;
   status?: string;
   reason?: string | null;
+  damaged_kg?: number | null;
+  missing_kg?: number | null;
+  deduction_reason?: string | null;
 }): Promise<DealInspection> {
   return postOne<DealInspection>("/api/deal-inspections", payload);
 }

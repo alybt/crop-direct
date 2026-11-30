@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Concerns;
 
 use App\Models\User;
+use App\Services\TrustedDeviceService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -19,10 +20,15 @@ trait IssuesAuthTokens
             $request->session()->regenerate();
         }
 
-        return response()->json([
+        $trusted = app(TrustedDeviceService::class)->issue($request, $user);
+
+        $response = response()->json([
             'message' => $message,
             'user' => $user->load('documents'),
             'token' => $user->createToken('auth_token')->plainTextToken,
+            'device_token' => $trusted['plain'],
         ]);
+
+        return $response->withCookie($trusted['cookie']);
     }
 }

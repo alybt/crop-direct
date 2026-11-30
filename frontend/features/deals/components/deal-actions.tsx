@@ -1,14 +1,16 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { Deal, DealDelivery, DealInstallment, Payment, Refund } from "@/shared/types";
+import type { Deal, DealDelivery, DealInstallment, Payment, Refund, Worker } from "@/shared/types";
 import {
   createAdjustment,
   createDealDelivery,
   createDealInstallment,
+  createExpense,
   createInspection,
   createPayment,
   createPayrexCheckout,
+  listWorkers,
   recordRefund,
   removePaymentProof,
   requestRefund,
@@ -22,6 +24,7 @@ import { getErrorMessage } from "@/shared/api/client";
 import {
   breakEvenPrice,
   dealAgreedPrice,
+  dealBillableKg,
   dealGrossValue,
   dealOutstanding,
   dealPuhunan,
@@ -34,7 +37,7 @@ import {
   suggestedDownpayment,
   trueNetProfit,
 } from "@/shared/lib/finance";
-import { num, peso, todayInput } from "@/shared/lib/format";
+import { kg, num, peso, round, todayInput } from "@/shared/lib/format";
 import { PAYMENT_CHANNELS, PAYMENT_TERMS_PRESETS, PAYMENT_TYPES } from "@/shared/constants";
 import { Button } from "@/shared/ui/button";
 import { Checkbox, Field, Input, Select, Textarea } from "@/shared/ui/input";
@@ -86,6 +89,8 @@ interface RefundModalProps extends ActionModalProps {
 interface DeliveryModalProps extends ActionModalProps {
   /** Omitted for the first trip; supplied when editing a planned trip. */
   delivery?: DealDelivery | null;
+  /** Set when this trip covers the sira/kulang shortfall of another trip. */
+  replacesDelivery?: DealDelivery | null;
 }
 
 interface DeliveryInspectionModalProps extends ActionModalProps {
@@ -757,15 +762,21 @@ export function DueDateModal({ deal, open, onClose, onSaved }: ActionModalProps)
 export function DeliveryModal({
   deal,
   delivery,
+  replacesDelivery,
   open,
   onClose,
   onSaved,
 }: DeliveryModalProps) {
   const [quantity, setQuantity] = useState("");
   const [vehicle, setVehicle] = useState("");
+  const [driverSource, setDriverSource] = useState<"in_house" | "outsource">("in_house");
+  const [workerId, setWorkerId] = useState("");
   const [driver, setDriver] = useState("");
   const [departureDate, setDepartureDate] = useState("");
   const [notes, setNotes] = useState("");
+  const [deliveryCost, setDeliveryCost] = useState("");
+  const [gasCost, setGasCost] = useState("");
+  const [workers, setWorkers] = useState<Worker[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -774,14 +785,29 @@ export function DeliveryModal({
     setQuantity(String(num(delivery?.quantity_kg ?? dealRemainingDeliveryKg(deal)) || ""));
     setVehicle(delivery?.vehicle ?? "");
     setDriver(delivery?.driver ?? "");
+    setDriverSource("in_house");
+    setWorkerId("");
     setDepartureDate(String(delivery?.departure_date ?? "").slice(0, 10));
     setNotes(delivery?.notes ?? "");
+    setDeliveryCost("");
+    setGasCost("");
     setError(null);
+
+    void listWorkers()
+      .then(setWorkers)
+      .catch(() => setWorkers([]));
   }, [open, delivery, deal]);
+
+  const selectedWorker = workers.find((worker) => String(worker.id) === workerId);
+  const cycleId = deal.offer?.listing?.stock?.cycle?.id ?? deal.offer?.listing?.stock?.cycle_id;
 
   async function handleSave() {
     const value = num(quantity);
     const available = dealRemainingDeliveryKg(deal) + num(delivery?.quantity_kg ?? 0);
+    const driverName =
+      driverSource === "in_house" ? (selectedWorker?.name ?? driver.trim()) : driver.trim();
+    const deliveryCostValue = num(deliveryCost);
+    const gasCostValue = num(gasCost);
 
     if (value <= 0) {
       setError("Enter a quantity greater than zero.");
@@ -791,6 +817,14 @@ export function DeliveryModal({
       setError(`Only ${available} kg can still be scheduled for this deal.`);
       return;
     }
+    if (driverSource === "in_house" && !workerId && !driverName) {
+      setError("Select a worker or enter the driver's name.");
+      return;
+    }
+    if (deliveryCostValue < 0 || gasCostValue < 0) {
+      setError("Costs cannot be negative.");
+      return;
+    }
 
     setSaving(true);
     setError(null);
@@ -798,14 +832,62 @@ export function DeliveryModal({
       const payload = {
         quantity_kg: value,
         vehicle: vehicle.trim() || null,
-        driver: driver.trim() || null,
+        driver: driverName || null,
         departure_date: departureDate || null,
         notes: notes.trim() || null,
+        replaces_delivery_id: replacesDelivery?.id ?? delivery?.replaces_delivery_id ?? null,
       };
       if (delivery) {
         await updateDealDelivery(delivery.id, payload);
       } else {
         await createDealDelivery({ deal_id: deal.id, ...payload });
+
+        if (cycleId && (deliveryCostValue > 0 || gasCostValue > 0)) {
+          const items = [];
+          if (deliveryCostValue > 0) {
+            items.push({
+              category: "Drivers",
+              description: driverName
+                ? `Delivery cost - ${driverName}${vehicle.trim() ? ` (${vehicle.trim()})` : ""}`
+                : "Delivery cost",
+              qty: 1,
+              unit_price: deliveryCostValue,
+              total_amount: Number(deliveryCostValue.toFixed(2)),
+              worker_id: driverSource === "in_house" && workerId ? Number(workerId) : null,
+              expense_date: departureDate || todayInput(),
+            });
+          }
+          if (gasCostValue > 0) {
+            items.push({
+              category: "Fuel & Transport",
+              description: driverName
+                ? `Gas money - ${driverName}${vehicle.trim() ? ` (${vehicle.trim()})` : ""}`
+                : "Gas money for delivery",
+              qty: 1,
+              unit_price: gasCostValue,
+              total_amount: Number(gasCostValue.toFixed(2)),
+              worker_id: driverSource === "in_house" && workerId ? Number(workerId) : null,
+              expense_date: departureDate || todayInput(),
+            });
+          }
+
+          try {
+            await createExpense({
+              cycle_id: cycleId,
+              stage: "harvest",
+              supplier_name: driverSource === "outsource" ? driverName || "Outsourced delivery" : null,
+              date: departureDate || todayInput(),
+              notes: `Auto-created from deal #${deal.id} delivery`,
+              expense_date: departureDate || todayInput(),
+              category: items[0]?.category,
+              amount: Number(items.reduce((sum, item) => sum + item.total_amount, 0).toFixed(2)),
+              worker_id: driverSource === "in_house" && workerId ? Number(workerId) : null,
+              items,
+            });
+          } catch {
+            // Delivery was saved; expense auto-creation is best-effort.
+          }
+        }
       }
       onSaved();
       onClose();
@@ -820,8 +902,12 @@ export function DeliveryModal({
     <Modal
       open={open}
       onClose={onClose}
-      title={delivery ? "Edit delivery trip" : "Add delivery trip"}
-      description={`Split the ${dealQuantity(deal)} kg order into vehicle-sized trips.`}
+      title={delivery ? "Edit delivery trip" : replacesDelivery ? "Schedule another delivery" : "Add delivery trip"}
+      description={
+        replacesDelivery
+          ? `Cover the shortfall from trip #${replacesDelivery.trip_number} in another vehicle-sized trip.`
+          : `Split the ${dealQuantity(deal)} kg order into vehicle-sized trips.`
+      }
       footer={
         <>
           <Button variant="outline" onClick={onClose} disabled={saving}>
@@ -838,7 +924,7 @@ export function DeliveryModal({
         <Field
           label="Quantity (kg)"
           required
-          hint={`${dealRemainingDeliveryKg(deal)} kg of the order is still unscheduled.`}
+          hint={`${dealRemainingDeliveryKg(deal)} kg can still be scheduled after sira/kulang deductions.`}
         >
           <Input
             type="number"
@@ -856,14 +942,48 @@ export function DeliveryModal({
               onChange={(event) => setVehicle(event.target.value)}
             />
           </Field>
-          <Field label="Driver">
+          <Field label="Driver source">
+            <Select
+              value={driverSource}
+              onChange={(event) => setDriverSource(event.target.value as "in_house" | "outsource")}
+            >
+              <option value="in_house">In-house worker</option>
+              <option value="outsource">Outsourced</option>
+            </Select>
+          </Field>
+        </div>
+
+        {driverSource === "in_house" ? (
+          workers.length > 0 ? (
+            <Field label="Driver (worker)" hint="Select the worker assigned to this delivery.">
+              <Select value={workerId} onChange={(event) => setWorkerId(event.target.value)}>
+                <option value="">Select worker</option>
+                {workers.map((worker) => (
+                  <option key={worker.id} value={worker.id}>
+                    {worker.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          ) : (
+            <Field label="Driver name" hint="No workers found. Enter the driver's name.">
+              <Input
+                value={driver}
+                placeholder="Driver name"
+                onChange={(event) => setDriver(event.target.value)}
+              />
+            </Field>
+          )
+        ) : (
+          <Field label="Driver name">
             <Input
               value={driver}
-              placeholder="Driver name"
+              placeholder="Outsourced driver name"
               onChange={(event) => setDriver(event.target.value)}
             />
           </Field>
-        </div>
+        )}
+
         <Field label="Departure date">
           <Input
             type="date"
@@ -871,6 +991,43 @@ export function DeliveryModal({
             onChange={(event) => setDepartureDate(event.target.value)}
           />
         </Field>
+
+        {!delivery ? (
+          <div className="rounded-xl border border-stone-200 bg-stone-50/70 p-4">
+            <p className="text-sm font-semibold text-stone-900">Delivery expenses</p>
+            <p className="mt-1 text-xs text-stone-500">
+              These costs are automatically added to the cycle&apos;s expenses when the trip is created.
+            </p>
+            <div className="mt-3 grid gap-4 sm:grid-cols-2">
+              <Field label="Delivery cost (₱)" hint="Saved as a Drivers expense.">
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={deliveryCost}
+                  onChange={(event) => setDeliveryCost(event.target.value)}
+                  placeholder="0.00"
+                />
+              </Field>
+              <Field label="Gas money (₱)" hint="Saved as a Fuel & Transport expense.">
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={gasCost}
+                  onChange={(event) => setGasCost(event.target.value)}
+                  placeholder="0.00"
+                />
+              </Field>
+            </div>
+            {!cycleId ? (
+              <p className="mt-3 text-[11px] text-amber-700">
+                This deal has no linked cycle, so expenses cannot be auto-created.
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+
         <Field label="Trip notes">
           <Textarea
             rows={3}
@@ -880,15 +1037,17 @@ export function DeliveryModal({
           />
         </Field>
         <Alert tone="info" title="Partial delivery is supported">
-          Trips can be scheduled separately. Total trip quantity cannot exceed the deal quantity.
+          Trips can be scheduled separately. Deducted and returned kilograms free up room for a
+          replacement trip; total billable quantity cannot exceed the deal quantity.
         </Alert>
       </div>
     </Modal>
   );
 }
 
-/** Record arrival and the buyer's inspection result for a single trip. */
+/** Record arrival, any sira/kulang shortfall, and the buyer's trip result. */
 export function DeliveryInspectionModal({
+  deal,
   delivery,
   mode,
   open,
@@ -898,22 +1057,82 @@ export function DeliveryInspectionModal({
   const returning = mode === "return";
   const [arrivalDate, setArrivalDate] = useState(todayInput());
   const [result, setResult] = useState("passed");
+  const [damaged, setDamaged] = useState("");
+  const [missing, setMissing] = useState("");
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
+    const damagedKg = num(delivery.damaged_kg);
+    const missingKg = num(delivery.missing_kg);
     setArrivalDate(String(delivery.arrival_date ?? todayInput()).slice(0, 10));
-    setResult(returning ? "failed" : "passed");
-    setReason(delivery.reason ?? "");
+    setResult(returning ? "failed" : damagedKg + missingKg > 0 ? "partial" : "passed");
+    setDamaged(damagedKg > 0 ? String(damagedKg) : "");
+    setMissing(missingKg > 0 ? String(missingKg) : "");
+    setReason(delivery.reason ?? delivery.deduction_reason ?? "");
     setError(null);
   }, [open, delivery, returning]);
 
+  const tripQuantity = num(delivery.quantity_kg);
+  const damagedValue = num(damaged);
+  const missingValue = num(missing);
+  const deduction = round(damagedValue + missingValue);
+  const partial = !returning && result === "partial";
+  const failed = returning || result === "failed";
+
+  // Preview the bill as if this inspection had already been saved.
+  const projectedDeal: Deal = {
+    ...deal,
+    deliveries: (deal.deliveries ?? []).map((trip) =>
+      trip.id === delivery.id
+        ? {
+            ...trip,
+            status: returning ? "returned" : "inspected",
+            accepted: !failed,
+            damaged_kg: partial ? damagedValue : 0,
+            missing_kg: partial ? missingValue : 0,
+          }
+        : trip,
+    ),
+  };
+  const projectedBillable = dealBillableKg(projectedDeal);
+  const billReduction = round((dealBillableKg(deal) - projectedBillable) * dealAgreedPrice(deal));
+  const shortfall = round(Math.max(0, dealQuantity(deal) - projectedBillable));
+
+  function changeDeduction(kind: "damaged" | "missing", value: string) {
+    if (kind === "damaged") {
+      setDamaged(value);
+    } else {
+      setMissing(value);
+    }
+    if (num(value) > 0 && result === "passed") {
+      setResult("partial");
+    }
+  }
+
   async function handleSave() {
-    const passed = !returning && result === "passed";
-    if (!passed && !reason.trim()) {
-      setError(returning ? "Explain why this trip was returned." : "Explain why this trip failed inspection.");
+    if (damagedValue < 0 || missingValue < 0) {
+      setError("Deductions cannot be negative.");
+      return;
+    }
+    if (deduction > tripQuantity + 0.01) {
+      setError(`Sira and kulang cannot exceed this trip's ${kg(tripQuantity)}.`);
+      return;
+    }
+    if (partial && deduction <= 0) {
+      setError("Enter the sira or kulang kilograms found in this trip.");
+      return;
+    }
+    if ((partial || failed) && !reason.trim()) {
+      setError(
+        returning
+          ? "Explain why this trip was returned."
+          : partial
+            ? "Explain the sira/kulang deduction."
+            : "Explain why this trip failed inspection.",
+      );
       return;
     }
 
@@ -922,15 +1141,18 @@ export function DeliveryInspectionModal({
     try {
       await updateDealDelivery(delivery.id, {
         status: returning ? "returned" : "inspected",
-        inspection_status: passed ? "passed" : "failed",
-        accepted: passed,
+        inspection_status: failed ? "failed" : partial ? "partial" : "passed",
+        accepted: !failed,
         arrival_date: arrivalDate || null,
-        reason: reason.trim() || null,
+        reason: partial ? null : reason.trim() || null,
+        damaged_kg: partial ? damagedValue : 0,
+        missing_kg: partial ? missingValue : 0,
+        deduction_reason: partial ? reason.trim() || null : null,
       });
       onSaved();
       onClose();
-    } catch (reason: unknown) {
-      setError(getErrorMessage(reason));
+    } catch (reasonValue: unknown) {
+      setError(getErrorMessage(reasonValue));
     } finally {
       setSaving(false);
     }
@@ -941,7 +1163,7 @@ export function DeliveryInspectionModal({
       open={open}
       onClose={onClose}
       title={returning ? "Return this trip" : "Inspect this trip"}
-      description={`Trip #${delivery.trip_number} · ${num(delivery.quantity_kg)} kg${delivery.vehicle ? ` · ${delivery.vehicle}` : ""}`}
+      description={`Trip #${delivery.trip_number} · ${kg(tripQuantity)}${delivery.vehicle ? ` · ${delivery.vehicle}` : ""}`}
       footer={
         <>
           <Button variant="outline" onClick={onClose} disabled={saving}>
@@ -951,6 +1173,14 @@ export function DeliveryInspectionModal({
             {returning ? (
               <>
                 <AlertTriangle size={15} /> Return trip
+              </>
+            ) : partial ? (
+              <>
+                <CheckCircle size={15} /> Accept with deduction
+              </>
+            ) : result === "failed" ? (
+              <>
+                <AlertTriangle size={15} /> Reject trip
               </>
             ) : (
               <>
@@ -975,15 +1205,69 @@ export function DeliveryInspectionModal({
             The rest of the deal stays open. Use the whole-lot action if the buyer refuses every trip.
           </Alert>
         ) : (
-          <Field label="Inspection result">
-            <Select value={result} onChange={(event) => setResult(event.target.value)}>
-              <option value="passed">Passed · accept this trip</option>
-              <option value="failed">Failed · reject this trip</option>
-            </Select>
-          </Field>
+          <>
+            <Field label="Inspection result">
+              <Select value={result} onChange={(event) => setResult(event.target.value)}>
+                <option value="passed">Passed · accept this trip</option>
+                <option value="partial">Accept with sira / kulang deduction</option>
+                <option value="failed">Failed · reject this trip</option>
+              </Select>
+            </Field>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Sira · damaged (kg)" hint="Spoiled or bruised produce.">
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={damaged}
+                  placeholder="0.00"
+                  onChange={(event) => changeDeduction("damaged", event.target.value)}
+                />
+              </Field>
+              <Field label="Kulang · missing (kg)" hint="Quantity that did not arrive.">
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={missing}
+                  placeholder="0.00"
+                  onChange={(event) => changeDeduction("missing", event.target.value)}
+                />
+              </Field>
+            </div>
+            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs">
+              <div className="flex justify-between">
+                <span className="text-stone-500">Trip quantity</span>
+                <span className="font-semibold text-stone-900">{kg(tripQuantity)}</span>
+              </div>
+              <div className="mt-1 flex justify-between">
+                <span className="text-stone-500">Sira + kulang</span>
+                <span className="font-semibold text-red-700">− {kg(deduction)}</span>
+              </div>
+              <div className="mt-1 flex justify-between border-t border-stone-200 pt-1.5">
+                <span className="text-stone-600">Deal bill after this trip</span>
+                <span className="font-semibold text-violet-700">
+                  {peso(dealAgreedPrice(deal) * projectedBillable)}
+                </span>
+              </div>
+              {billReduction > 0 ? (
+                <p className="mt-1.5 text-violet-700">{peso(billReduction)} less than the current bill.</p>
+              ) : null}
+              {shortfall > 0.01 && partial ? (
+                <p className="mt-1.5 text-amber-700">
+                  {kg(shortfall)} of the order is still unaccounted for. Schedule another delivery to
+                  restore the original bill.
+                </p>
+              ) : null}
+            </div>
+          </>
         )}
-        {returning || result === "failed" ? (
-          <Field label="Reason" required>
+        {returning || partial || result === "failed" ? (
+          <Field
+            label={partial ? "Reason for deduction" : "Reason"}
+            required
+            hint={partial ? "Describe the sira/kulang found at inspection." : undefined}
+          >
             <Textarea
               rows={3}
               value={reason}
@@ -1006,6 +1290,9 @@ export function InspectionModal({
 }: InspectionModalProps) {
   const [arrivalDate, setArrivalDate] = useState(todayInput());
   const [passed, setPassed] = useState("passed");
+  const [damaged, setDamaged] = useState("");
+  const [missing, setMissing] = useState("");
+  const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -1013,15 +1300,64 @@ export function InspectionModal({
     if (!open) return;
     setArrivalDate(todayInput());
     setPassed("passed");
+    setDamaged("");
+    setMissing("");
+    setReason("");
     setError(null);
   }, [open]);
 
+  const quantity = dealQuantity(deal);
+  const damagedValue = num(damaged);
+  const missingValue = num(missing);
+  const deduction = round(damagedValue + missingValue);
+  const partial = passed === "partial";
+
+  const projectedDeal: Deal = {
+    ...deal,
+    dealInspections: [
+      ...(deal.dealInspections ?? deal.deal_inspections ?? []),
+      {
+        id: -1,
+        deal_id: deal.id,
+        accepted: true,
+        inspection_status: partial ? "partial" : "passed",
+        damaged_kg: partial ? damagedValue : 0,
+        missing_kg: partial ? missingValue : 0,
+      },
+    ],
+  };
+  const projectedBillable = dealBillableKg(projectedDeal);
+
+  function changeDeduction(kind: "damaged" | "missing", value: string) {
+    if (kind === "damaged") {
+      setDamaged(value);
+    } else {
+      setMissing(value);
+    }
+    if (num(value) > 0 && passed === "passed") {
+      setPassed("partial");
+    }
+  }
+
   async function handleSave() {
-    const accepted = passed === "passed";
+    const accepted = passed !== "failed";
     if (!accepted) {
       onReject?.(arrivalDate || todayInput());
       onClose();
 
+      return;
+    }
+
+    if (damagedValue < 0 || missingValue < 0 || deduction > quantity + 0.01) {
+      setError(`Sira and kulang cannot exceed this lot's ${kg(quantity)}.`);
+      return;
+    }
+    if (partial && deduction <= 0) {
+      setError("Enter the sira or kulang kilograms found in this lot.");
+      return;
+    }
+    if (partial && !reason.trim()) {
+      setError("Explain the sira/kulang deduction.");
       return;
     }
 
@@ -1031,15 +1367,19 @@ export function InspectionModal({
       await createInspection({
         deal_id: deal.id,
         arrival_date: arrivalDate || null,
-        inspection_status: passed,
+        inspection_status: partial ? "partial" : "passed",
         accepted,
-        status: accepted ? "approved" : "rejected",
+        status: "approved",
+        damaged_kg: partial ? damagedValue : 0,
+        missing_kg: partial ? missingValue : 0,
+        deduction_reason: partial ? reason.trim() : null,
+        reason: null,
       });
-      await updateDeal(deal.id, { status: accepted ? "inspected" : "cancelled" });
+      await updateDeal(deal.id, { status: "inspected" });
       onSaved();
       onClose();
-    } catch (reason: unknown) {
-      setError(getErrorMessage(reason));
+    } catch (reasonValue: unknown) {
+      setError(getErrorMessage(reasonValue));
     } finally {
       setSaving(false);
     }
@@ -1057,7 +1397,11 @@ export function InspectionModal({
             Cancel
           </Button>
           <Button onClick={handleSave} loading={saving}>
-            {passed === "passed" ? (
+            {partial ? (
+              <>
+                <CheckCircle size={15} /> Accept with deduction
+              </>
+            ) : passed === "passed" ? (
               <>
                 <CheckCircle size={15} /> Confirm goods checked
               </>
@@ -1078,8 +1422,14 @@ export function InspectionModal({
             <span className="font-semibold text-stone-900">{peso(dealAgreedPrice(deal))}/kg</span>
           </div>
           <div className="mt-1 flex justify-between">
-            <span className="text-stone-500">Quantity</span>
-            <span className="font-semibold text-stone-900">{dealQuantity(deal)} kg</span>
+            <span className="text-stone-500">Ordered quantity</span>
+            <span className="font-semibold text-stone-900">{kg(quantity)}</span>
+          </div>
+          <div className="mt-1 flex justify-between border-t border-stone-200 pt-1.5">
+            <span className="text-stone-600">Bill after inspection</span>
+            <span className="font-semibold text-violet-700">
+              {peso(dealAgreedPrice(deal) * projectedBillable)}
+            </span>
           </div>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -1093,10 +1443,47 @@ export function InspectionModal({
           <Field label="Inspection result">
             <Select value={passed} onChange={(event) => setPassed(event.target.value)}>
               <option value="passed">Passed · accept goods</option>
+              <option value="partial">Accept with sira / kulang deduction</option>
               <option value="failed">Failed · reject goods</option>
             </Select>
           </Field>
         </div>
+        {passed !== "failed" ? (
+          <>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Sira · damaged (kg)">
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={damaged}
+                  placeholder="0.00"
+                  onChange={(event) => changeDeduction("damaged", event.target.value)}
+                />
+              </Field>
+              <Field label="Kulang · missing (kg)">
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={missing}
+                  placeholder="0.00"
+                  onChange={(event) => changeDeduction("missing", event.target.value)}
+                />
+              </Field>
+            </div>
+            {partial ? (
+              <Field label="Reason for deduction" required>
+                <Textarea
+                  rows={3}
+                  value={reason}
+                  placeholder="Describe the damaged or missing harvest"
+                  onChange={(event) => setReason(event.target.value)}
+                />
+              </Field>
+            ) : null}
+          </>
+        ) : null}
         {passed === "failed" ? (
           <Alert tone="warning" title="Goods not accepted at this price">
             Continue to record the buyer&apos;s decision: lower the price, cancel the deal, or reject
@@ -1124,6 +1511,7 @@ export function ResolutionModal({
 }: ResolutionModalProps) {
   const original = dealAgreedPrice(deal);
   const quantity = dealQuantity(deal);
+  const billable = dealBillableKg(deal);
   const [action, setAction] = useState<"cancel" | "lower_price" | "return_lot">(
     mode === "return" ? "return_lot" : mode === "reject" ? "lower_price" : "cancel",
   );
@@ -1142,13 +1530,13 @@ export function ResolutionModal({
 
   const revisedValue = num(revised);
   const listedPrice = num(deal.offer?.listing?.asking_price_per_kg);
-  const impact = Math.max(0, (original - revisedValue) * quantity);
+  const impact = Math.max(0, (original - revisedValue) * billable);
   const allocatedCost = dealPuhunan(deal);
   const transportCost = dealTransport(deal);
   const breakEven = breakEvenPrice(allocatedCost + transportCost, quantity);
   const netAtRevised =
     revisedValue > 0
-      ? trueNetProfit(revisedValue * quantity, allocatedCost, transportCost)
+      ? trueNetProfit(revisedValue * billable, allocatedCost, transportCost)
       : 0;
   const belowBreakEven = breakEven > 0 && revisedValue > 0 && revisedValue < breakEven;
   const isReject = mode === "reject" || mode === "return";
@@ -1262,14 +1650,14 @@ export function ResolutionModal({
           <div>
             <p className="text-[10px] uppercase tracking-wide text-stone-400">Current deal price</p>
             <p className="mt-0.5 text-sm font-semibold text-stone-900">{peso(original)}/kg</p>
-            <p className="text-[11px] text-stone-500">{quantity} kg lot</p>
+            <p className="text-[11px] text-stone-500">{billable} kg billable lot</p>
           </div>
           <div>
             <p className="text-[10px] uppercase tracking-wide text-stone-400">New lot value</p>
             <p className="mt-0.5 text-sm font-semibold text-violet-700">
               {action === "lower_price" && revisedValue > 0
-                ? peso(revisedValue * quantity)
-                : peso(original * quantity)}
+                ? peso(revisedValue * billable)
+                : peso(original * billable)}
             </p>
             <p className="text-[11px] text-stone-500">
               {action === "lower_price" && revisedValue > 0
@@ -1562,6 +1950,7 @@ function statusAfterPriceChange(deal: Deal): string | undefined {
 export function DiscountModal({ deal, open, onClose, onSaved, showFloor = false }: DiscountModalProps) {
   const original = dealAgreedPrice(deal);
   const quantity = dealQuantity(deal);
+  const billable = dealBillableKg(deal);
   const [revised, setRevised] = useState("");
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
@@ -1575,13 +1964,13 @@ export function DiscountModal({ deal, open, onClose, onSaved, showFloor = false 
   }, [open, original]);
 
   const revisedValue = num(revised);
-  const impact = Math.max(0, (original - revisedValue) * quantity);
+  const impact = Math.max(0, (original - revisedValue) * billable);
   const listedPrice = num(deal.offer?.listing?.asking_price_per_kg);
   const allocatedCost = dealPuhunan(deal);
   const transportCost = dealTransport(deal);
   const breakEven = breakEvenPrice(allocatedCost + transportCost, quantity);
   const netAtRevised =
-    revisedValue > 0 ? trueNetProfit(revisedValue * quantity, allocatedCost, transportCost) : 0;
+    revisedValue > 0 ? trueNetProfit(revisedValue * billable, allocatedCost, transportCost) : 0;
   const belowBreakEven = breakEven > 0 && revisedValue > 0 && revisedValue < breakEven;
 
   async function handleSave() {
@@ -1647,14 +2036,14 @@ export function DiscountModal({ deal, open, onClose, onSaved, showFloor = false 
               {listedPrice > 0 ? `${peso(listedPrice)}/kg` : "—"}
             </p>
             <p className="text-[11px] text-stone-500">
-              {listedPrice > 0 ? `${peso(listedPrice * quantity)} lot` : "Not set"}
+              {listedPrice > 0 ? `${peso(listedPrice * billable)} lot` : "Not set"}
             </p>
           </div>
           <div>
             <p className="text-[10px] uppercase tracking-wide text-stone-400">Current deal price</p>
             <p className="mt-0.5 text-sm font-semibold text-stone-900">{peso(original)}/kg</p>
             <p className="text-[11px] text-stone-500">
-              {quantity} kg · {peso(original * quantity)}
+              {billable} kg billable · {peso(original * billable)}
             </p>
           </div>
           <div>
@@ -1663,7 +2052,7 @@ export function DiscountModal({ deal, open, onClose, onSaved, showFloor = false 
               {revisedValue > 0 ? `${peso(revisedValue)}/kg` : "—"}
             </p>
             <p className="text-[11px] text-stone-500">
-              {quantity} kg · {peso(revisedValue * quantity)}
+              {billable} kg billable · {peso(revisedValue * billable)}
             </p>
           </div>
         </div>
