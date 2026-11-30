@@ -9,6 +9,7 @@ use App\Models\Listing;
 use App\Models\Offer;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -17,8 +18,12 @@ class DealController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $query = Deal::with(['offer.buyer', 'offer.listing.stock.cycle.crop'])
-            ->whereHas('offer', fn ($offer) => $offer->forParticipant($request->user()));
+        $query = Deal::with([
+            'offer.buyer',
+            'offer.listing.stock.cycle.crop',
+            'offer.listing.stock.cycle.farmer',
+            'offer.listing.components.stock.cycle.crop',
+        ]);
 
         if ($request->filled('offer_id')) {
             $query->where('offer_id', $request->offer_id);
@@ -29,12 +34,16 @@ class DealController extends Controller
         }
 
         if ($request->has('per_page')) {
-            $page = $query->paginate((int) $request->per_page);
-            $page->getCollection()->each(fn (Deal $deal) => $deal->offer?->hideFinancialsFor($request->user()));
-            return response()->json($page);
+            $deals = $query->paginate((int) $request->per_page);
+            $this->exposeListingPuhunan($deals, $request);
+
+            return response()->json($deals);
         }
 
-        return response()->json($query->get()->each(fn (Deal $deal) => $deal->offer?->hideFinancialsFor($request->user())));
+        $deals = $query->get();
+        $this->exposeListingPuhunan($deals, $request);
+
+        return response()->json($deals);
     }
 
     public function store(Request $request): JsonResponse
@@ -83,23 +92,31 @@ class DealController extends Controller
             return $deal->setRelation('offer', $offer);
         }, 3);
 
+        $deal->load([
+            'offer.buyer',
+            'offer.listing.stock.cycle.farmer',
+            'offer.listing.components.stock.cycle.crop',
+        ]);
+        $deal->offer?->listing?->exposePuhunanTo($request->user('sanctum'));
+
         return response()->json($deal, 201);
     }
 
     public function show(Request $request, Deal $deal): JsonResponse
     {
-        abort_unless($deal->offer()->forParticipant($request->user())->exists(), 404);
         $deal->load([
                 'offer.buyer',
                 'offer.listing.stock.cycle.crop',
+                'offer.listing.stock.cycle.farmer',
+                'offer.listing.components.stock.cycle.crop',
                 'adjustments',
                 'dealInspections',
                 'deliveries',
                 'payments',
                 'installments.payment',
-                'refund',
+                'refund'
             ]);
-        $deal->offer?->hideFinancialsFor($request->user());
+        $deal->offer?->listing?->exposePuhunanTo($request->user('sanctum'));
 
         return response()->json($deal);
     }
@@ -127,7 +144,14 @@ class DealController extends Controller
             $deal->activateDeliveryBalance();
         }
 
-        return response()->json($deal->load('offer'));
+        $deal->load([
+            'offer.buyer',
+            'offer.listing.stock.cycle.farmer',
+            'offer.listing.components.stock.cycle.crop',
+        ]);
+        $deal->offer?->listing?->exposePuhunanTo($request->user('sanctum'));
+
+        return response()->json($deal);
     }
 
     /**
@@ -218,14 +242,19 @@ class DealController extends Controller
             ]);
         }
 
-        return response()->json($deal->load([
+        $deal->load([
             'offer.buyer',
             'offer.listing.stock.cycle.crop',
+            'offer.listing.stock.cycle.farmer',
+            'offer.listing.components.stock.cycle.crop',
             'adjustments',
             'dealInspections',
             'payments',
             'refund',
-        ]));
+        ]);
+        $deal->offer?->listing?->exposePuhunanTo($request->user('sanctum'));
+
+        return response()->json($deal);
     }
 
     public function destroy(Request $request, Deal $deal): JsonResponse
@@ -243,8 +272,9 @@ class DealController extends Controller
         }
     }
 
-    private function requireDealAccess(Request $request, Deal $deal): void
+    private function exposeListingPuhunan($deals, Request $request): void
     {
-        abort_unless($deal->offer()->visibleTo($request->user())->exists(), 404);
+        $items = $deals instanceof LengthAwarePaginator ? $deals->getCollection() : $deals;
+        $items->each(fn (Deal $deal) => $deal->offer?->listing?->exposePuhunanTo($request->user('sanctum')));
     }
 }

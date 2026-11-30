@@ -42,19 +42,21 @@ class Listing extends Model
         return $this->hasMany(Offer::class, 'listing_id');
     }
 
-    public function hasAwardedOffer(): bool
+    public function components(): HasMany
     {
-        return $this->offers()
-            ->where(fn ($query) => $query
-                ->where(fn ($award) => $award->where('status', Offer::AWARDED)->whereDoesntHave('deals'))
-                ->orWhereHas('deals', fn ($deal) => $deal->where(fn ($status) => $status
-                    ->whereNull('status')->orWhereNotIn('status', ['cancelled', 'returned']))))
-            ->exists();
+        return $this->hasMany(ListingStockComponent::class, 'listing_id');
     }
 
-    public function hideFinancialsFor(?User $viewer): self
+    public function exposePuhunanTo(?User $viewer): self
     {
-        $this->stock?->cycle?->hideFinancialsFor($viewer);
+        if (! $viewer || ! $this->relationLoaded('components')) {
+            return $this;
+        }
+
+        $this->loadMissing('stock.cycle');
+        if ($viewer->role === 'admin' || (int) $this->stock?->cycle?->farmer_id === (int) $viewer->id) {
+            $this->components->each->makeVisible('puhunan_per_kg');
+        }
 
         return $this;
     }

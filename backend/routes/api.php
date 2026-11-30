@@ -164,15 +164,20 @@ Route::middleware(['auth:sanctum', SellerWorkspace::class])->group(function () {
 
 // Marketplace, Deals & Payments
 Route::apiResource('listings', ListingController::class)->only(['index', 'show']);
-Route::apiResource('offers', OfferController::class)->middleware('auth:sanctum');
-Route::apiResource('deals', DealController::class)->middleware('auth:sanctum');
-Route::middleware(['auth:sanctum', TransactionAccess::class])->group(function () {
-    Route::apiResource('deal-deliveries', DealDeliveryController::class)->parameters(['deal-deliveries' => 'dealDelivery']);
-    Route::apiResource('deal-installments', DealInstallmentController::class)->parameters(['deal-installments' => 'dealInstallment']);
-    Route::apiResource('adjustments', AdjustmentController::class);
-    Route::apiResource('deal-inspections', DealInspectionController::class);
-    Route::apiResource('payments', PaymentController::class);
+Route::middleware('auth:sanctum')->group(function () {
+    Route::post('listings', [ListingController::class, 'store']);
+    Route::match(['put', 'patch'], 'listings/{listing}', [ListingController::class, 'update']);
+    Route::delete('listings/{listing}', [ListingController::class, 'destroy']);
 });
+Route::apiResource('offers', OfferController::class);
+Route::apiResource('deals', DealController::class);
+Route::apiResource('deal-deliveries', DealDeliveryController::class)
+    ->parameters(['deal-deliveries' => 'dealDelivery']);
+Route::apiResource('deal-installments', DealInstallmentController::class)
+    ->parameters(['deal-installments' => 'dealInstallment']);
+Route::apiResource('adjustments', AdjustmentController::class);
+Route::apiResource('deal-inspections', DealInspectionController::class);
+Route::apiResource('payments', PaymentController::class);
 
 // Messaging & Communication
 Route::apiResource('chats', ChatController::class);

@@ -52,7 +52,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '')
 $stocks = Stock::whereHas('cycle', function ($q) use ($user) {
         $q->where('farmer_id', $user->id);
     })
-    ->with(['cycle.crop'])
+    ->with(['cycle.crop', 'listings.components', 'listingComponents.listing'])
     ->orderBy('id', 'desc')
     ->get();
 
@@ -312,6 +312,12 @@ $icons = [
                         $grade     = $item->quality_grade ?? 'Standard';
                         $harvested = (float)$item->quantity_harvested_kg;
                         $remaining = (float)$item->quantity_remaining_kg;
+                        $committed = (float)$item->listingComponents
+                            ->filter(fn($component) => in_array($component->listing->status ?? '', ['available', 'active', 'paused'], true))
+                            ->sum('quantity_kg');
+                        $committed += (float)$item->listings
+                            ->filter(fn($listing) => in_array($listing->status ?? '', ['available', 'active', 'paused'], true) && $listing->components->isEmpty())
+                            ->sum('quantity_kg');
                         $pct       = $harvested > 0 ? max(0, min(100, ($remaining / $harvested) * 100)) : 0;
                         if ($remaining <= 0) {
                             $state = 'is-out'; $label = 'Sold out';
@@ -343,7 +349,12 @@ $icons = [
                             <div class="inv-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<?= (int)round($pct); ?>" aria-label="Stock remaining">
                                 <span style="width: <?= round($pct, 1); ?>%"></span>
                             </div>
-                            <div class="inv-level-foot">Harvested: <?= number_format($harvested, 2); ?> kg</div>
+                            <div class="inv-level-foot">
+                                Harvested: <?= number_format($harvested, 2); ?> kg
+                                <?php if ($committed > 0): ?>
+                                    · Reserved in live listings: <?= number_format($committed, 2); ?> kg
+                                <?php endif; ?>
+                            </div>
                         </div>
 
                         <div class="inv-actions">

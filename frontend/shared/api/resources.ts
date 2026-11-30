@@ -433,8 +433,13 @@ export function getListing(id: number): Promise<Listing> {
 }
 
 export function createListing(payload: {
-  stock_id: number;
-  quantity_kg: number;
+  stock_id?: number;
+  quantity_kg?: number;
+  components?: Array<{
+    stock_id: number;
+    quantity_kg: number;
+    puhunan_per_kg: number;
+  }>;
   asking_price_per_kg: number;
   is_transportation_avail?: boolean;
   status?: string;
