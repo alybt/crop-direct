@@ -173,13 +173,19 @@ class BranchController extends Controller
 
     private function isManager(User $user): bool
     {
-        return $user->role === 'manager';
+        return $user->actingAsSeller();
     }
 
     private function managerRule(): \Illuminate\Validation\Rules\Exists
     {
         return Rule::exists('users', 'id')->where(function ($query) {
-            $query->where('role', 'manager');
+            $query->whereExists(fn ($applications) => $applications->selectRaw('1')
+                ->from('seller_applications')->whereColumn('seller_applications.user_id', 'users.id')
+                ->where('seller_applications.status', 'approved'))
+                ->where(fn ($managers) => $managers->where('role', 'manager')
+                    ->orWhere(fn ($buyers) => $buyers->where('role', 'buyer')
+                        ->whereExists(fn ($grants) => $grants->selectRaw('1')->from('user_role_grants')
+                            ->whereColumn('user_role_grants.user_id', 'users.id')->where('user_role_grants.role', 'manager'))));
         });
     }
 

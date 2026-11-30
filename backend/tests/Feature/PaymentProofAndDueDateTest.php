@@ -18,6 +18,8 @@ class PaymentProofAndDueDateTest extends TestCase
         parent::setUp();
         Storage::fake('public');
         $this->seed();
+        $actor = \App\Models\User::where('email', 'admin@cropdirect.ph')->firstOrFail();
+        \Laravel\Sanctum\Sanctum::actingAs($actor);
     }
 
     public function test_a_payment_can_be_recorded_with_a_receipt(): void

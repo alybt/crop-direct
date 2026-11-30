@@ -94,6 +94,28 @@ export function allocatedPuhunan(cycle: Cycle | undefined, quantity: Numeric): n
   return round(perKg * num(quantity));
 }
 
+export function listingPuhunan(listing: Listing, fallbackCycle?: Cycle): number {
+  const components = listing.components ?? [];
+  if (
+    components.length > 0
+    && components.every((component) => component.puhunan_per_kg !== undefined && component.puhunan_per_kg !== null)
+  ) {
+    return round(
+      components.reduce(
+        (total, component) => total + num(component.quantity_kg) * num(component.puhunan_per_kg),
+        0,
+      ),
+    );
+  }
+
+  return allocatedPuhunan(fallbackCycle ?? listing.stock?.cycle, listing.quantity_kg ?? 0);
+}
+
+export function listingBreakEvenPrice(listing: Listing, fallbackCycle?: Cycle): number {
+  const quantity = num(listing.quantity_kg);
+  return quantity > 0 ? round(listingPuhunan(listing, fallbackCycle) / quantity) : 0;
+}
+
 export function offerQuantity(offer: Offer): number {
   return num(offer.listing?.quantity_kg);
 }
@@ -103,15 +125,17 @@ export function offerCycle(offer: Offer): Cycle | undefined {
 }
 
 export function offerBreakEven(offer: Offer): number {
-  return breakEvenPrice(cyclePuhunan(offerCycle(offer)), cycleYield(offerCycle(offer)));
+  const listing = offer.listing;
+  return listing ? listingBreakEvenPrice(listing) : 0;
 }
 
 export function rankOffers(offers: Offer[], transportByListing?: Record<number, number>): RankedOffer[] {
   const ranked = offers.map((offer) => {
+    const listing = offer.listing;
     const cycle = offerCycle(offer);
     const quantity = offerQuantity(offer);
     const gross = grossPayout(offer.offered_price_per_kg, quantity);
-    const allocated = allocatedPuhunan(cycle, quantity);
+    const allocated = listing ? listingPuhunan(listing) : allocatedPuhunan(cycle, quantity);
     const transport = num(transportByListing?.[offer.listing_id] ?? 0);
     const net = trueNetProfit(gross, allocated, transport);
     const breakEven = offerBreakEven(offer);
@@ -148,8 +172,27 @@ export function dealHasSplitDeliveries(deal: Deal): boolean {
   return dealDeliveries(deal).length > 0;
 }
 
+/** Sira (damaged) + kulang (missing) kilograms for one trip. */
+export function deliveryDeductedKg(delivery: DealDelivery): number {
+  return round(num(delivery.damaged_kg) + num(delivery.missing_kg));
+}
+
+/** Quantity from one trip that can be billed after inspection deductions. */
+export function deliveryBillableKg(delivery: DealDelivery): number {
+  return round(Math.max(0, num(delivery.quantity_kg) - deliveryDeductedKg(delivery)));
+}
+
+/** Returned and rejected trips free up capacity for a replacement delivery. */
+function deliveryContributionKg(delivery: DealDelivery): number {
+  const status = (delivery.status ?? "").toLowerCase();
+  if (status === "returned" || (status === "inspected" && delivery.accepted === false)) {
+    return 0;
+  }
+  return deliveryBillableKg(delivery);
+}
+
 export function dealScheduledDeliveryKg(deal: Deal): number {
-  return round(dealDeliveries(deal).reduce((total, trip) => total + num(trip.quantity_kg), 0));
+  return round(dealDeliveries(deal).reduce((total, trip) => total + deliveryContributionKg(trip), 0));
 }
 
 export function dealArrivedDeliveryKg(deal: Deal): number {
@@ -164,8 +207,42 @@ export function dealAcceptedDeliveryKg(deal: Deal): number {
   return round(
     dealDeliveries(deal)
       .filter((trip) => trip.accepted === true)
-      .reduce((total, trip) => total + num(trip.quantity_kg), 0),
+      .reduce((total, trip) => total + deliveryBillableKg(trip), 0),
   );
+}
+
+/** Latest accepted whole-lot inspection, used when a deal has no trips. */
+function latestAcceptedInspection(deal: Deal) {
+  const inspections = deal.dealInspections ?? deal.deal_inspections ?? [];
+  const accepted = inspections.filter((inspection) => inspection.accepted === true);
+  return accepted.length > 0 ? accepted[accepted.length - 1] : null;
+}
+
+/** Total sira + kulang deducted from the deal's billable quantity. */
+export function dealDeductedKg(deal: Deal): number {
+  const deliveries = dealDeliveries(deal);
+  if (deliveries.length > 0) {
+    return round(deliveries.reduce((total, trip) => total + deliveryDeductedKg(trip), 0));
+  }
+  const inspection = latestAcceptedInspection(deal);
+  return inspection ? round(num(inspection.damaged_kg) + num(inspection.missing_kg)) : 0;
+}
+
+/**
+ * Billable kilograms: split trips contribute what actually arrived minus
+ * sira/kulang; a whole lot uses its latest accepted inspection. Returned or
+ * rejected trips contribute nothing so a replacement can cover the shortfall.
+ */
+export function dealBillableKg(deal: Deal): number {
+  const quantity = dealQuantity(deal);
+  if (quantity <= 0) return 0;
+  if (!dealHasSplitDeliveries(deal)) {
+    const inspection = latestAcceptedInspection(deal);
+    if (!inspection) return quantity;
+    const deduction = round(num(inspection.damaged_kg) + num(inspection.missing_kg));
+    return round(Math.max(0, quantity - deduction));
+  }
+  return round(Math.min(quantity, dealScheduledDeliveryKg(deal)));
 }
 
 export function dealRemainingDeliveryKg(deal: Deal): number {
@@ -176,8 +253,9 @@ export function dealAgreedPrice(deal: Deal): number {
   return num(deal.agreed_price_per_kg ?? deal.agree_price_per_kg ?? deal.offer?.offered_price_per_kg);
 }
 
+/** The bill always follows the received quantity, not just the ordered one. */
 export function dealGrossValue(deal: Deal): number {
-  return grossPayout(dealAgreedPrice(deal), dealQuantity(deal));
+  return grossPayout(dealAgreedPrice(deal), dealBillableKg(deal));
 }
 
 export function dealCycle(deal: Deal): Cycle | undefined {
@@ -185,7 +263,8 @@ export function dealCycle(deal: Deal): Cycle | undefined {
 }
 
 export function dealPuhunan(deal: Deal): number {
-  return allocatedPuhunan(dealCycle(deal), dealQuantity(deal));
+  const listing = deal.offer?.listing;
+  return listing ? listingPuhunan(listing) : allocatedPuhunan(dealCycle(deal), dealQuantity(deal));
 }
 
 export function dealTransport(deal: Deal): number {
@@ -309,6 +388,7 @@ export function suggestedDownpayment(deal: Deal, rate = 0.2): number {
 }
 
 export function listingAvailable(listing: Listing): number {
+  if (listing.components?.length) return num(listing.quantity_kg);
   const remaining = num(listing.stock?.quantity_remaining_kg);
   if (remaining > 0) return Math.min(num(listing.quantity_kg), remaining);
   return num(listing.quantity_kg);

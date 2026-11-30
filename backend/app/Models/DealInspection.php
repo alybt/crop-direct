@@ -21,6 +21,9 @@ class DealInspection extends Model
         'accepted',
         'status',
         'reason',
+        'damaged_kg',
+        'missing_kg',
+        'deduction_reason',
     ];
 
     protected function casts(): array
@@ -28,7 +31,14 @@ class DealInspection extends Model
         return [
             'arrival_date' => 'date',
             'accepted' => 'boolean',
+            'damaged_kg' => 'decimal:2',
+            'missing_kg' => 'decimal:2',
         ];
+    }
+
+    public function deductedKg(): float
+    {
+        return round((float) $this->damaged_kg + (float) $this->missing_kg, 2);
     }
 
     public function deal(): BelongsTo

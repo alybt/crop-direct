@@ -17,16 +17,19 @@ class OfferReofferTest extends TestCase
     {
         parent::setUp();
         $this->seed();
+        $actor = \App\Models\User::where('email', 'buyer@cropdirect.ph')->firstOrFail();
+        \Laravel\Sanctum\Sanctum::actingAs($actor);
     }
 
     public function test_buyer_can_bid_again_after_offer_was_rejected(): void
     {
         $offer = Offer::firstOrFail();
         $offer->update(['status' => 'rejected']);
+        Deal::where('offer_id', $offer->id)->update(['status' => 'cancelled']);
 
         $this->postJson('/api/offers', $this->payload($offer))
             ->assertCreated()
-            ->assertJsonPath('status', null);
+            ->assertJsonPath('status', 'pending');
 
         $this->assertSame(2, Offer::where('buyer_id', $offer->buyer_id)
             ->where('listing_id', $offer->listing_id)
@@ -37,6 +40,7 @@ class OfferReofferTest extends TestCase
     {
         $offer = Offer::firstOrFail();
         $offer->update(['status' => 'withdrawn']);
+        Deal::where('offer_id', $offer->id)->update(['status' => 'cancelled']);
 
         $this->postJson('/api/offers', $this->payload($offer))->assertCreated();
     }
@@ -45,6 +49,7 @@ class OfferReofferTest extends TestCase
     {
         $offer = Offer::firstOrFail();
         $offer->update(['status' => 'expired']);
+        Deal::where('offer_id', $offer->id)->update(['status' => 'cancelled']);
 
         $this->postJson('/api/offers', $this->payload($offer))->assertCreated();
     }
@@ -53,6 +58,7 @@ class OfferReofferTest extends TestCase
     {
         $offer = Offer::firstOrFail();
         $offer->update(['status' => 'cancelled']);
+        Deal::where('offer_id', $offer->id)->update(['status' => 'cancelled']);
 
         $this->postJson('/api/offers', $this->payload($offer))->assertCreated();
     }

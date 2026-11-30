@@ -18,9 +18,7 @@ import {
 import { useCycleSelection } from "@/shared/hooks/use-cycle-selection";
 import {
   buildCycleScope,
-  dealCycleId,
   listingCycleId,
-  offerCycleId,
   type CycleScope,
 } from "@/shared/lib/cycle-scope";
 import type { Branch, Cycle, Deal, DocumentRecord, Listing, Offer, User } from "@/shared/types";
@@ -125,6 +123,7 @@ export function DashboardView() {
     if (!user) return emptyData;
 
     if (user.role === "manager") {
+      if (user.seller_status !== "approved") return emptyData;
       const [cycles, listings, deals, offers] = await Promise.all([
         loadFullCycles(user.id),
         loadManagerListings(user.id),
@@ -142,25 +141,16 @@ export function DashboardView() {
     }
 
     if (user.role === "buyer") {
-      const [offers, deals, listings, allCycles] = await Promise.all([
+      const [offers, deals, listings] = await Promise.all([
         listOffers({ buyer_id: user.id }),
         listDeals(),
         listListings({ status: "available" }),
-        listCycles(),
       ]);
       const buyerDeals = deals.filter((deal) => deal.offer?.buyer_id === user.id);
-      const cycleIds = new Set<number>();
-      for (const offer of offers) {
-        const id = offerCycleId(offer);
-        if (id !== null) cycleIds.add(id);
-      }
-      for (const deal of buyerDeals) {
-        const id = dealCycleId(deal);
-        if (id !== null) cycleIds.add(id);
-      }
-      for (const listing of listings) {
-        const id = listingCycleId(listing);
-        if (id !== null) cycleIds.add(id);
+      const cycles = new Map<number, Cycle>();
+      for (const listing of [...listings, ...offers.map((offer) => offer.listing), ...buyerDeals.map((deal) => deal.offer?.listing)]) {
+        const cycle = listing?.stock?.cycle;
+        if (cycle) cycles.set(cycle.id, cycle);
       }
 
       return {
@@ -168,7 +158,7 @@ export function DashboardView() {
         offers,
         listings,
         deals: buyerDeals,
-        cycles: allCycles.filter((cycle) => cycleIds.has(cycle.id)),
+        cycles: [...cycles.values()],
       };
     }
 
@@ -203,16 +193,23 @@ export function DashboardView() {
       listDocuments(),
       listDeals(),
       listListings(),
-      listCycles(),
+      user.role === "admin" ? listCycles() : Promise.resolve([]),
     ]);
     return { ...emptyData, users, documents, deals, listings, cycles };
-  }, [user?.id, user?.role]);
+  }, [user?.id, user?.role, user?.seller_status]);
 
   const source = useMemo(() => data ?? emptyData, [data]);
   const { selection, setSelection } = useCycleSelection(source.cycles);
   const scope = useMemo(() => buildCycleScope(source, selection), [source, selection]);
 
   if (!user) return null;
+  if (user.role === "manager" && user.seller_status !== "approved") {
+    return (
+      <Alert tone="warning" title="Seller verification required">
+        <LinkButton href="/profile" variant="outline" size="sm">Open profile</LinkButton>
+      </Alert>
+    );
+  }
 
   if (loading && !data) {
     return <PageLoading label="Loading your dashboard…" />;
@@ -986,7 +983,7 @@ function BuyerDashboard({ scope, user }: { scope: CycleScope; user: User }) {
           icon={<Handshake size={17} />}
         />
         <StatCard
-          label="Accepted offers"
+          label="Awarded offers"
           value={String(acceptedOffers.length)}
           hint="Ready to become deals"
           icon={<CheckCircle size={17} />}
