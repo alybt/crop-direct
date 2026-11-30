@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { useToast } from "@/shared/providers/toast-provider";
 import { useAsync } from "@/shared/hooks/use-async";
@@ -66,15 +67,12 @@ import {
   PAYMENT_STATUS_TONES,
   REFUND_STATUS_LABELS,
   REFUND_STATUS_TONES,
-  VERIFICATION_LABELS,
-  VERIFICATION_TONES,
 } from "@/shared/constants";
 import { PageHeader } from "@/shared/ui/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { LinkButton } from "@/shared/ui/link-button";
-import { Avatar } from "@/shared/ui/avatar";
 import { Alert } from "@/shared/ui/alert";
 import { PageLoading } from "@/shared/ui/spinner";
 import { Modal } from "@/shared/ui/modal";
@@ -88,15 +86,12 @@ import {
   ClipboardCheck,
   ExternalLink,
   FileText,
-  Handshake,
-  Lock,
   MapPin,
   MessageCircle,
   Pencil,
   Percent,
   Plus,
   RefreshCw,
-  ShieldCheck,
   Trash,
   Truck,
   Wallet,
@@ -132,6 +127,7 @@ export function DealDetailView({ dealId }: { dealId: number }) {
   );
 
   const [paymentOpen, setPaymentOpen] = useState(false);
+  const [paymentMode, setPaymentMode] = useState<"pay" | "add">("pay");
   const [inspectionOpen, setInspectionOpen] = useState(false);
   const [discountOpen, setDiscountOpen] = useState(false);
   const [resolutionMode, setResolutionMode] = useState<"cancel" | "reject" | "return" | null>(null);
@@ -309,6 +305,8 @@ export function DealDetailView({ dealId }: { dealId: number }) {
     : false;
   const counterpart = ownsBuyerSide ? seller : buyer;
   const canPay = (isBuyer || isAdmin) && !["completed", "cancelled", "returned"].includes(status);
+  const canAddPayment =
+    (isSeller || isAdmin) && !["completed", "cancelled", "returned"].includes(status);
   const canConfirmArrival = !hasSplitDeliveries && (isBuyer || isAdmin) && status === "in_transit";
   const canStartChecking = !hasSplitDeliveries && (isBuyer || isAdmin) && status === "at_center";
   const canInspect = !hasSplitDeliveries && (isBuyer || isAdmin) && status === "checking";
@@ -317,12 +315,6 @@ export function DealDetailView({ dealId }: { dealId: number }) {
     !hasSplitDeliveries &&
     (isSeller || isAdmin) &&
     ["buyer_confirmed", "locked", "discount_approved", "discount_rejected"].includes(status);
-  const canDiscuss =
-    (isBuyer || isSeller) &&
-    Boolean(counterpart) &&
-    ["at_center", "checking", "inspected", "discount_pending", "discount_approved", "discount_rejected"].includes(
-      status,
-    );
   const canRequestDiscount =
     (isBuyer &&
       ["inspected", "discount_pending", "discount_rejected"].includes(status)) ||
@@ -417,6 +409,13 @@ export function DealDetailView({ dealId }: { dealId: number }) {
 
   return (
     <div className="space-y-6">
+      <Link
+        href="/deals"
+        className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.14em] text-brand-700 transition hover:text-brand-800"
+      >
+        <ArrowLeft size={13} /> All deals
+      </Link>
+
       <PageHeader
         eyebrow={`Deal #${deal.id} · ${titleCase(cycle?.crop?.crop_name ?? "Mango")}`}
         title={`${kg(quantity)} at ${peso(dealAgreedPrice(deal))}/kg`}
@@ -424,10 +423,7 @@ export function DealDetailView({ dealId }: { dealId: number }) {
           deal.delivery_date,
         )}`}
         actions={
-          <>
-            <LinkButton href="/deals" variant="outline" size="sm">
-              <ArrowLeft size={14} /> All deals
-            </LinkButton>
+          <div className="flex flex-wrap items-center gap-2 md:flex-nowrap [&>*]:shrink-0 [&>*]:whitespace-nowrap">
             <Button variant="outline" size="sm" onClick={refetch}>
               <RefreshCw size={14} /> Refresh
             </Button>
@@ -436,7 +432,87 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                 <MessageCircle size={14} /> Message
               </LinkButton>
             ) : null}
-          </>
+            {isParticipant ? (
+              <>
+                {canPay ? (
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      setPaymentMode("pay");
+                      setPaymentInstallment(null);
+                      setPaymentOpen(true);
+                    }}
+                  >
+                    <Wallet size={14} />
+                    {status === "inspected"
+                      ? "Accept price & record payment"
+                      : status === "pending_downpayment"
+                        ? "Record downpayment"
+                        : "Record payment"}
+                  </Button>
+                ) : null}
+                {canMarkTransit ? (
+                  <Button
+                    size="sm"
+                    loading={updating}
+                    onClick={() => changeStatus("in_transit", "Deal marked in transit")}
+                  >
+                    <Truck size={14} /> Mark in transit
+                  </Button>
+                ) : null}
+                {canConfirmArrival ? (
+                  <Button
+                    size="sm"
+                    loading={updating}
+                    onClick={() =>
+                      changeStatus("at_center", "Goods marked as arrived at the center")
+                    }
+                  >
+                    <MapPin size={14} /> Goods arrived at the center
+                  </Button>
+                ) : null}
+                {canStartChecking ? (
+                  <Button
+                    size="sm"
+                    loading={updating}
+                    onClick={() => changeStatus("checking", "Buyer is checking the goods")}
+                  >
+                    <ClipboardCheck size={14} /> Checking the goods
+                  </Button>
+                ) : null}
+                {canInspect ? (
+                  <Button size="sm" onClick={() => setInspectionOpen(true)}>
+                    <ClipboardCheck size={14} /> Checked the goods
+                  </Button>
+                ) : null}
+                {canRequestDiscount ? (
+                  <Button size="sm" onClick={() => setDiscountOpen(true)}>
+                    <Percent size={14} /> {isBuyer ? "Request lower price" : "Adjust price"}
+                  </Button>
+                ) : null}
+                {canReturnLot ? (
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    onClick={() => openResolution("return")}
+                    disabled={updating}
+                  >
+                    <AlertTriangle size={14} /> Reject &amp; return lot
+                  </Button>
+                ) : null}
+                {canCancel ? (
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    onClick={() => openResolution("cancel")}
+                    disabled={updating}
+                  >
+                    <AlertTriangle size={14} /> Cancel deal
+                  </Button>
+                ) : null}
+              </>
+            ) : null}
+          </div>
         }
       />
 
@@ -454,8 +530,8 @@ export function DealDetailView({ dealId }: { dealId: number }) {
         <>
           <Card>
             <CardContent className="space-y-5">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge tone={DEAL_STATUS_TONES[status] ?? "stone"} dot>
                       {DEAL_STATUS_LABELS[status] ?? titleCase(status)}
@@ -463,13 +539,18 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                     <Badge tone={gradeTone(deal.offer?.listing?.stock?.quality_grade)}>
                       {gradeLabel(deal.offer?.listing?.stock?.quality_grade)}
                     </Badge>
+                    {overdue ? (
+                      <Badge tone="red" dot>
+                        Overdue {overdueDays}d
+                      </Badge>
+                    ) : null}
                     {status === "discount_pending" ? (
                       <Badge tone="violet" dot>
                         Price change recorded
                       </Badge>
                     ) : null}
                   </div>
-                  <p className="mt-2 text-sm text-stone-500">
+                  <p className="mt-2 text-sm text-stone-600">
                     {status === "pending_downpayment"
                       ? `Buyer should record at least ${peso(suggestedDownpayment(deal))} to lock the deal.`
                       : status === "locked"
@@ -481,32 +562,45 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                             : status === "checking"
                               ? "The bidder is checking the goods. Confirm when the grade and condition have been verified."
                               : status === "inspected"
-                              ? "The bidder has checked the goods. Discuss the price, request a lower amount, or proceed to payment."
-                              : status === "discount_pending"
-                                ? "A price change has been recorded for this deal."
-                                : status === "discount_approved"
-                                  ? "The revised price applies to this deal. Proceed with payment or keep discussing."
-                                  : status === "discount_rejected"
-                                    ? "The last price change was withdrawn. The previous agreed price still applies."
-                                    : status === "completed"
-                                  ? "All payments are recorded. This deal is complete."
-                                  : status === "returned"
-                                    ? "The buyer refused the whole lot. The return is recorded and a downpayment refund can be requested."
-                                    : status === "cancelled"
-                                      ? "This deal was cancelled. Its history is kept for reference."
-                                      : "Keep the payment ledger and inspection record up to date."}
+                                ? "The bidder has checked the goods. Discuss the price, request a lower amount, or proceed to payment."
+                                : status === "discount_pending"
+                                  ? "A price change has been recorded for this deal."
+                                  : status === "discount_approved"
+                                    ? "The revised price applies to this deal. Proceed with payment or keep discussing."
+                                    : status === "discount_rejected"
+                                      ? "The last price change was withdrawn. The previous agreed price still applies."
+                                      : status === "completed"
+                                        ? "All payments are recorded. This deal is complete."
+                                        : status === "returned"
+                                          ? "The buyer refused the whole lot. The return is recorded and a downpayment refund can be requested."
+                                          : status === "cancelled"
+                                            ? "This deal was cancelled. Its history is kept for reference."
+                                            : "Keep the payment ledger and inspection record up to date."}
                   </p>
                 </div>
-                <div className="text-right">
-                  <p className="text-[10px] uppercase tracking-wider text-stone-400">Outstanding</p>
-                  <p
-                    className={`text-xl font-semibold ${overdue ? "text-red-600" : "text-stone-900"}`}
-                  >
-                    {peso(outstanding)}
-                  </p>
-                  <p className="text-[11px] text-stone-400">
-                    {percent(Math.min(100, (paid / Math.max(gross, 1)) * 100), 0)} paid
-                  </p>
+                <div className="grid grid-cols-3 gap-4 rounded-xl bg-stone-50 px-4 py-2.5 text-right sm:gap-6">
+                  <div>
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
+                      Bill total
+                    </p>
+                    <p className="mt-0.5 text-sm font-semibold text-stone-900">{peso(gross)}</p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
+                      Recorded
+                    </p>
+                    <p className="mt-0.5 text-sm font-semibold text-emerald-700">{peso(paid)}</p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
+                      Outstanding
+                    </p>
+                    <p
+                      className={`mt-0.5 text-sm font-semibold ${overdue ? "text-red-600" : "text-stone-900"}`}
+                    >
+                      {peso(outstanding)}
+                    </p>
+                  </div>
                 </div>
               </div>
 
@@ -568,6 +662,569 @@ export function DealDetailView({ dealId }: { dealId: number }) {
 
           <div className="grid gap-6 xl:grid-cols-[1.55fr_1fr]">
             <div className="space-y-6">
+              {isParticipant || hasSplitDeliveries ? (
+                <Card>
+                  <CardHeader>
+                    <div>
+                      <CardTitle>Deliver trips</CardTitle>
+                      <p className="mt-1 text-sm text-stone-500">
+                      Split the {kg(quantity)} order across vehicles, set each route and delivery
+                      cost, then track every trip to inspection.
+                    </p>
+                  </div>
+                  {canAddDelivery ? (
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        setEditingDelivery(null);
+                        setReplacingDelivery(null);
+                        setDeliveryOpen(true);
+                      }}
+                    >
+                      <Plus size={14} /> {hasSplitDeliveries ? "Schedule another delivery" : "Add trip"}
+                    </Button>
+                  ) : null}
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div
+                    className={`grid gap-2 sm:grid-cols-2 ${
+                      deductedKg > 0.01 ? "lg:grid-cols-5" : "lg:grid-cols-4"
+                    }`}
+                  >
+                    <Stat label="Order" value={kg(quantity)} />
+                    <Stat label="Scheduled" value={kg(scheduledDeliveryKg)} />
+                    <Stat label="Arrived" value={kg(dealArrivedDeliveryKg(deal))} />
+                    <Stat label="Accepted" value={kg(dealAcceptedDeliveryKg(deal))} />
+                    {deductedKg > 0.01 ? (
+                      <Stat label="Sira / kulang" value={kg(deductedKg)} />
+                    ) : null}
+                  </div>
+                  <Progress
+                    value={quantity > 0 ? (scheduledDeliveryKg / quantity) * 100 : 0}
+                    tone={remainingDeliveryKg <= 0.01 ? "emerald" : "brand"}
+                    label={`${kg(scheduledDeliveryKg)} of ${kg(quantity)} scheduled`}
+                    showValue
+                  />
+                  <p className="text-xs text-stone-500">
+                    Billable quantity <span className="font-semibold text-stone-900">{kg(billableKg)}</span> at{" "}
+                    {peso(dealAgreedPrice(deal))}/kg · <span className="font-semibold text-stone-900">{peso(gross)}</span> total
+                  </p>
+                  <div className="rounded-xl border border-stone-200 bg-white p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
+                        Delivery process
+                      </p>
+                      <Badge tone={resolvedTripCount === deliveries.length && deliveries.length > 0 ? "emerald" : "blue"}>
+                        Step {deliveryProcessStep} of 4
+                      </Badge>
+                    </div>
+                    <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                      <ProcessStep
+                        number={1}
+                        label="Plan trips"
+                        detail={`${kg(scheduledDeliveryKg)} of ${kg(quantity)}`}
+                        active={deliveryProcessStep === 1}
+                        done={deliveries.length > 0 && remainingDeliveryKg <= 0.01}
+                      />
+                      <ProcessStep
+                        number={2}
+                        label="Dispatch"
+                        detail={`${plannedTripCount} planned · ${inTransitTripCount} on road`}
+                        active={deliveryProcessStep === 2}
+                        done={deliveries.length > 0 && plannedTripCount === 0}
+                      />
+                      <ProcessStep
+                        number={3}
+                        label="Receive"
+                        detail={`${inTransitTripCount} on road · ${arrivedTripCount} arrived`}
+                        active={deliveryProcessStep === 3}
+                        done={deliveries.length > 0 && inTransitTripCount === 0 && arrivedTripCount === 0}
+                      />
+                      <ProcessStep
+                        number={4}
+                        label="Inspect"
+                        detail={`${arrivedTripCount} awaiting · ${resolvedTripCount} resolved`}
+                        active={deliveryProcessStep === 4}
+                        done={deliveries.length > 0 && arrivedTripCount === 0 && resolvedTripCount === deliveries.length}
+                      />
+                    </div>
+                    <p className="mt-3 border-t border-stone-100 pt-2.5 text-xs leading-5 text-stone-600">
+                      {deliveryProcessMessage}
+                    </p>
+                  </div>
+                  {!workflowOpen && !hasSplitDeliveries ? (
+                    <p className="text-sm text-stone-500">This deal has no delivery trips.</p>
+                  ) : deliveries.length === 0 ? (
+                    <p className="text-sm text-stone-500">
+                      No trips scheduled yet. The manager can split this order into vehicle-sized
+                      deliveries.
+                    </p>
+                  ) : (
+                    <div className="space-y-3">
+                      {deliveries.map((trip) => {
+                        const tripStatus = (trip.status ?? "planned").toLowerCase();
+                        const canInspectTrip =
+                          (isBuyer || isAdmin) && tripStatus === "arrived" && workflowOpen;
+                        const canManageTrip =
+                          canManageDeliveries && ["planned", "in_transit"].includes(tripStatus);
+                        const tripDeducted = deliveryDeductedKg(trip);
+                        const canReplaceTrip =
+                          canManageDeliveries &&
+                          ["inspected", "returned"].includes(tripStatus) &&
+                          remainingDeliveryKg > 0.01;
+                        return (
+                          <div
+                            key={trip.id}
+                            role="button"
+                            tabIndex={0}
+                            aria-label={`View details for trip #${trip.trip_number}`}
+                            onClick={(event) => {
+                              if ((event.target as HTMLElement).closest("button")) return;
+                              setSelectedTrip(trip);
+                            }}
+                            onKeyDown={(event) => {
+                              if (event.key === "Enter" || event.key === " ") {
+                                event.preventDefault();
+                                setSelectedTrip(trip);
+                              }
+                            }}
+                            className="cursor-pointer rounded-xl border border-stone-200 bg-stone-50 p-3.5 transition hover:border-brand-300 hover:bg-stone-100/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <p className="text-sm font-semibold text-stone-900">
+                                    Trip #{trip.trip_number} · {kg(trip.quantity_kg)}
+                                  </p>
+                                  <Badge
+                                    tone={DELIVERY_STATUS_TONES[tripStatus] ?? "stone"}
+                                    dot
+                                  >
+                                    {DELIVERY_STATUS_LABELS[tripStatus] ?? titleCase(tripStatus)}
+                                  </Badge>
+                                </div>
+                                <p className="mt-1 text-xs text-stone-500">
+                                  {[trip.vehicle, trip.driver].filter(Boolean).join(" · ") ||
+                                    "Vehicle not specified"}
+                                </p>
+                                {tripDeducted > 0.01 ? (
+                                  <p className="mt-1 text-xs font-medium text-amber-700">
+                                    Sira {kg(trip.damaged_kg)} · Kulang {kg(trip.missing_kg)} ·
+                                    billable {kg(num(trip.quantity_kg) - tripDeducted)}
+                                  </p>
+                                ) : null}
+                              </div>
+                              <div className="flex flex-wrap gap-1.5">
+                                {canManageTrip && tripStatus === "planned" ? (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    loading={updating}
+                                    onClick={() =>
+                                      changeDelivery(
+                                        trip,
+                                        { status: "in_transit" },
+                                        `Trip #${trip.trip_number} marked in transit`,
+                                      )
+                                    }
+                                  >
+                                    <Truck size={13} /> In transit
+                                  </Button>
+                                ) : null}
+                                {canManageTrip && tripStatus === "in_transit" ? (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    loading={updating}
+                                    onClick={() =>
+                                      changeDelivery(
+                                        trip,
+                                        { status: "arrived" },
+                                        `Trip #${trip.trip_number} recorded as arrived`,
+                                      )
+                                    }
+                                  >
+                                    <MapPin size={13} /> Arrived
+                                  </Button>
+                                ) : null}
+                                {canInspectTrip ? (
+                                  <>
+                                    <Button
+                                      size="sm"
+                                      onClick={() => setTripInspection({ delivery: trip, mode: "inspect" })}
+                                    >
+                                      <ClipboardCheck size={13} /> Inspect
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      className="text-red-600 hover:bg-red-50"
+                                      onClick={() => setTripInspection({ delivery: trip, mode: "return" })}
+                                    >
+                                      <AlertTriangle size={13} /> Return
+                                    </Button>
+                                  </>
+                                ) : null}
+                                {canReplaceTrip ? (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => {
+                                      setEditingDelivery(null);
+                                      setReplacingDelivery(trip);
+                                      setDeliveryOpen(true);
+                                    }}
+                                  >
+                                    <Truck size={13} /> Another delivery
+                                  </Button>
+                                ) : null}
+                                {canManageTrip && tripStatus === "planned" ? (
+                                  <>
+                                    <Button
+                                      size="sm"
+                                      variant="ghost"
+                                      className="px-2"
+                                      onClick={() => {
+                                        setEditingDelivery(trip);
+                                        setReplacingDelivery(null);
+                                        setDeliveryOpen(true);
+                                      }}
+                                    >
+                                      <Pencil size={13} />
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      variant="ghost"
+                                      className="px-2 text-red-600 hover:bg-red-50"
+                                      loading={updating}
+                                      onClick={() => removeDelivery(trip)}
+                                    >
+                                      <Trash size={13} />
+                                    </Button>
+                                  </>
+                                ) : null}
+                              </div>
+                            </div>
+                            <div className="mt-3 grid gap-1.5 border-t border-stone-200 pt-2.5 text-[11px] text-stone-500 sm:grid-cols-2">
+                              <span>Departure: {dateLabel(trip.departure_date)}</span>
+                              <span>Arrival: {dateLabel(trip.arrival_date)}</span>
+                              <span>
+                                Inspection:{" "}
+                                {trip.inspection_status
+                                  ? titleCase(trip.inspection_status)
+                                  : "Pending"}
+                              </span>
+                              <span>
+                                Result:{" "}
+                                {trip.accepted === true
+                                  ? "Accepted"
+                                  : trip.accepted === false
+                                    ? "Not accepted"
+                                    : "Pending"}
+                              </span>
+                              {tripDeducted > 0.01 ? (
+                                <span>Billable: {kg(num(trip.quantity_kg) - tripDeducted)}</span>
+                              ) : null}
+                              {trip.replaces_delivery_id ? (
+                                <span>Replacement for trip #{trip.replaces_delivery_id}</span>
+                              ) : null}
+                            </div>
+                            {trip.deduction_reason ? (
+                              <p className="mt-2 border-t border-stone-200 pt-2 text-xs leading-5 text-amber-700">
+                                Deduction: {trip.deduction_reason}
+                              </p>
+                            ) : null}
+                            {trip.reason ? (
+                              <p className="mt-2 border-t border-stone-200 pt-2 text-xs leading-5 text-red-700">
+                                {trip.reason}
+                              </p>
+                            ) : null}
+                            {trip.notes ? (
+                              <p className="mt-2 border-t border-stone-200 pt-2 text-xs leading-5 text-stone-600">
+                                {trip.notes}
+                              </p>
+                            ) : null}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {hasSplitDeliveries && remainingDeliveryKg > 0.01 ? (
+                    <Alert tone="info" title="Part of the order is still unscheduled">
+                      {kg(remainingDeliveryKg)} remains outside the listed trips, including any
+                      sira/kulang shortfall. Schedule another delivery to cover it.
+                    </Alert>
+                  ) : null}
+                </CardContent>
+              </Card>
+            ) : null}
+
+              <Card>
+                <CardHeader>
+                  <div>
+                    <CardTitle>Ledger</CardTitle>
+                    <p className="mt-1 text-sm text-stone-500">
+                      Recorded and Additional Payments, Interest
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {canAddPayment ? (
+                      <Button
+                        size="sm"
+                        className="w-full"
+                        onClick={() => {
+                          setPaymentMode("add");
+                          setPaymentInstallment(null);
+                          setPaymentOpen(true);
+                        }}
+                      >
+                        <Plus size={14} /> Add payment
+                      </Button>
+                    ) : null}
+                    {canSetDueDate ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="w-full"
+                        onClick={() => setDueDateOpen(true)}
+                      >
+                        <Calendar size={14} /> {deal.due_date ? "Edit due date" : "Set due date"}
+                      </Button>
+                    ) : null}
+                    {canManageBalance ? (
+                      <Button
+                        size="sm"
+                        className="w-full"
+                        onClick={() => {
+                          setEditingInstallment(null);
+                          setBalanceOpen(true);
+                        }}
+                      >
+                        <Plus size={14} /> Add installment
+                      </Button>
+                    ) : null}
+                    {canManageBalance ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="w-full"
+                        onClick={() => setTermsOpen(true)}
+                      >
+                        <Percent size={14} /> Payment terms
+                      </Button>
+                    ) : null}
+                  </div>
+                </CardHeader>
+              <CardContent className="px-0 pb-5 pt-3">
+                {hasPendingPayrexPayment ? (
+                  <p className="mx-5 mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs leading-5 text-amber-800 sm:mx-6">
+                    A PayRex checkout is still pending. The ledger will update automatically when
+                    the payment completes.
+                  </p>
+                ) : null}
+                {gross > 0 && paid > gross ? (
+                  <p className="mx-5 mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs leading-5 text-amber-800 sm:mx-6">
+                    Recorded payments exceed the deal value. The payments table shares one
+                    identifier between deals and local buys, so an unrelated local-buy payment can
+                    appear in this ledger.
+                  </p>
+                ) : null}
+                {interest > 0 ? (
+                  <p className="mx-5 mb-3 rounded-xl border border-violet-200 bg-violet-50 px-3.5 py-2.5 text-xs leading-5 text-violet-800 sm:mx-6">
+                    {peso(interest)} of interest has been added to this deal. Interest rows increase
+                    the balance; they are charges, not payments received.
+                  </p>
+                ) : null}
+                <TableWrap>
+                  <THead>
+                    <TR>
+                      <TH>Date</TH>
+                      <TH>Type</TH>
+                      <TH>Channel</TH>
+                      <TH>Status</TH>
+                      <TH>Proof</TH>
+                      <TH className="text-right">Amount</TH>
+                    </TR>
+                  </THead>
+                  <TBody>
+                    {(deal.payments ?? []).map((payment) => (
+                      <TR key={payment.id}>
+                        <TD>{dateTimeLabel(payment.paid_at)}</TD>
+                        <TD>
+                          <Badge
+                            tone={
+                              (payment.payment_type ?? "").toLowerCase() === "interest"
+                                ? "violet"
+                                : "blue"
+                            }
+                          >
+                            {payment.payment_type ?? "Payment"}
+                          </Badge>
+                        </TD>
+                        <TD>{payment.paid_in ?? "—"}</TD>
+                        <TD>
+                          <Badge
+                            tone={
+                              PAYMENT_STATUS_TONES[payment.payment_status ?? "recorded"] ?? "stone"
+                            }
+                            dot
+                          >
+                            {PAYMENT_STATUS_LABELS[payment.payment_status ?? "recorded"] ??
+                              titleCase(payment.payment_status ?? "")}
+                          </Badge>
+                        </TD>
+                        <TD>
+                          {payment.proof_url ? (
+                            <a
+                              href={payment.proof_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 font-medium text-brand-700 hover:underline"
+                            >
+                              <FileText size={12} /> View
+                            </a>
+                          ) : isBuyer || isAdmin ? (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="px-2 py-1 text-xs"
+                              onClick={() => setProofPayment(payment)}
+                            >
+                              Add proof
+                            </Button>
+                          ) : (
+                            <span className="text-stone-400">—</span>
+                          )}
+                        </TD>
+                        <TD
+                          className={`text-right font-semibold ${
+                            (payment.payment_type ?? "").toLowerCase() === "interest"
+                              ? "text-amber-700"
+                              : ""
+                          }`}
+                        >
+                          {(payment.payment_type ?? "").toLowerCase() === "interest"
+                            ? `+${peso(payment.amount)}`
+                            : peso(payment.amount)}
+                        </TD>
+                      </TR>
+                    ))}
+                    <TR className="bg-stone-50 font-semibold">
+                      <TD colSpan={5} className="font-semibold text-stone-900">
+                        Balance
+                      </TD>
+                      <TD className="text-right font-semibold text-brand-700">
+                        {peso(outstanding)}
+                      </TD>
+                    </TR>
+                  </TBody>
+                </TableWrap>
+                <div className="mt-5 space-y-3 border-t border-stone-200 px-5 pt-5 sm:px-6">
+                {installments.length === 0 ? (
+                  <p className="text-sm text-stone-500">
+                    No balance has been scheduled yet. Record the unpaid amount, or split it into
+                    installments with their own due dates.
+                  </p>
+                ) : (
+                  <TableWrap>
+                    <THead>
+                      <TR>
+                        <TH>Balance entry</TH>
+                        <TH className="text-right">Amount</TH>
+                        <TH className="text-right">Paid</TH>
+                        <TH className="text-right">Remaining</TH>
+                        <TH>Due</TH>
+                        <TH>Status</TH>
+                        <TH className="text-right">Action</TH>
+                      </TR>
+                    </THead>
+                    <TBody>
+                      {installments.map((installment) => (
+                        <TR key={installment.id}>
+                          <TD>
+                            <span className="font-medium text-stone-800">
+                              {installment.label ?? `Installment ${installment.installment_number}`}
+                            </span>
+                            <span className="ml-2 text-xs text-stone-400">
+                              #{installment.installment_number}
+                            </span>
+                          </TD>
+                          <TD className="text-right font-semibold">{peso(installment.amount)}</TD>
+                          <TD className="text-right">{peso(installment.paid_amount)}</TD>
+                          <TD className="text-right font-semibold text-brand-700">
+                            {peso(installmentRemaining(installment))}
+                          </TD>
+                          <TD>{dateLabel(installment.due_date)}</TD>
+                          <TD>
+                            <Badge
+                              tone={
+                                INSTALLMENT_STATUS_TONES[installment.status ?? "pending"] ?? "stone"
+                              }
+                            >
+                              {INSTALLMENT_STATUS_LABELS[installment.status ?? "pending"] ??
+                                titleCase(installment.status ?? "")}
+                              {installmentIsOverdue(installment) ? " · Overdue" : ""}
+                            </Badge>
+                          </TD>
+                          <TD>
+                            <div className="flex justify-end gap-1">
+                              {canPay &&
+                              (installment.status ?? "pending") === "pending" &&
+                              installmentRemaining(installment) > 0 ? (
+                                <Button
+                                  size="sm"
+                                  onClick={() => {
+                                    setPaymentMode("pay");
+                                    setPaymentInstallment(installment);
+                                    setPaymentOpen(true);
+                                  }}
+                                >
+                                  <Wallet size={13} /> Pay
+                                </Button>
+                              ) : null}
+                              {canManageBalance ? (
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="px-2 py-1 text-xs"
+                                  onClick={() => {
+                                    setEditingInstallment(installment);
+                                    setBalanceOpen(true);
+                                  }}
+                                >
+                                  <Pencil size={13} />
+                                </Button>
+                              ) : null}
+                              {canManageBalance ? (
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="px-2 py-1 text-xs"
+                                  disabled={updating || installment.status === "paid"}
+                                  onClick={() => void removeInstallment(installment)}
+                                >
+                                  <Trash size={13} />
+                                </Button>
+                              ) : null}
+                            </div>
+                          </TD>
+                        </TR>
+                      ))}
+                    </TBody>
+                  </TableWrap>
+                )}
+
+                {overdue ? (
+                  <Alert tone="error" title="Balance is overdue">
+                    Settle the outstanding balance or agree on a new due date with the seller.
+                  </Alert>
+                ) : null}
+                </div>
+              </CardContent>
+              </Card>
+            </div>
+
+            <div className="space-y-6">
               <Card>
                 <CardHeader>
                   <CardTitle>True net profit breakdown</CardTitle>
@@ -588,8 +1245,16 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                       hint={`${peso(deductedKg * dealAgreedPrice(deal))} already excluded from the bill above`}
                     />
                   ) : null}
-                  <Row label="Allocated puhunan" value={`− ${peso(dealPuhunan(deal))}`} hint="Share of cycle expenses" />
-                  <Row label="Transport cost" value={`− ${peso(dealTransport(deal))}`} hint="From Deliver trips" />
+                  <Row
+                    label="Allocated puhunan"
+                    value={`− ${peso(dealPuhunan(deal))}`}
+                    hint="Share of cycle expenses"
+                  />
+                  <Row
+                    label="Transport cost"
+                    value={`− ${peso(dealTransport(deal))}`}
+                    hint="From Deliver trips"
+                  />
                   <div className="border-t border-stone-200 pt-3">
                     <Row
                       label="True net profit"
@@ -605,10 +1270,20 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <p className="text-sm font-semibold text-violet-900">Price change</p>
                         <Badge
-                          tone={adjustmentApplied ? "emerald" : status === "discount_pending" ? "violet" : "red"}
+                          tone={
+                            adjustmentApplied
+                              ? "emerald"
+                              : status === "discount_pending"
+                                ? "violet"
+                                : "red"
+                          }
                           dot
                         >
-                          {adjustmentApplied ? "Applied" : status === "discount_pending" ? "Recorded" : "Not applied"}
+                          {adjustmentApplied
+                            ? "Applied"
+                            : status === "discount_pending"
+                              ? "Recorded"
+                              : "Not applied"}
                         </Badge>
                       </div>
                       <div className="mt-3 grid gap-2 sm:grid-cols-2">
@@ -649,531 +1324,6 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                       </p>
                     </div>
                   ) : null}
-                </CardContent>
-              </Card>
-
-              {isParticipant || hasSplitDeliveries ? (
-                <Card>
-                  <CardHeader>
-                    <div>
-                      <CardTitle>Deliver trips</CardTitle>
-                      <p className="mt-1 text-sm text-stone-500">
-                        Split the {kg(quantity)} order across vehicles, set each route and delivery
-                        cost, then track every trip to inspection.
-                      </p>
-                    </div>
-                    {canAddDelivery ? (
-                      <Button
-                        size="sm"
-                        onClick={() => {
-                          setEditingDelivery(null);
-                          setReplacingDelivery(null);
-                          setDeliveryOpen(true);
-                        }}
-                      >
-                        <Plus size={14} /> {hasSplitDeliveries ? "Schedule another delivery" : "Add trip"}
-                      </Button>
-                    ) : null}
-                  </CardHeader>
-                  <CardContent className="space-y-4">
-                    <div
-                      className={`grid gap-2 sm:grid-cols-2 ${
-                        deductedKg > 0.01 ? "lg:grid-cols-5" : "lg:grid-cols-4"
-                      }`}
-                    >
-                      <Stat label="Order" value={kg(quantity)} />
-                      <Stat label="Scheduled" value={kg(scheduledDeliveryKg)} />
-                      <Stat label="Arrived" value={kg(dealArrivedDeliveryKg(deal))} />
-                      <Stat label="Accepted" value={kg(dealAcceptedDeliveryKg(deal))} />
-                      {deductedKg > 0.01 ? (
-                        <Stat label="Sira / kulang" value={kg(deductedKg)} />
-                      ) : null}
-                    </div>
-                    <Progress
-                      value={quantity > 0 ? (scheduledDeliveryKg / quantity) * 100 : 0}
-                      tone={remainingDeliveryKg <= 0.01 ? "emerald" : "brand"}
-                      label={`${kg(scheduledDeliveryKg)} of ${kg(quantity)} scheduled`}
-                      showValue
-                    />
-                    <p className="text-xs text-stone-500">
-                      Billable quantity <span className="font-semibold text-stone-900">{kg(billableKg)}</span> at{" "}
-                      {peso(dealAgreedPrice(deal))}/kg · <span className="font-semibold text-stone-900">{peso(gross)}</span> total
-                    </p>
-                    <div className="rounded-xl border border-stone-200 bg-white p-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
-                          Delivery process
-                        </p>
-                        <Badge tone={resolvedTripCount === deliveries.length && deliveries.length > 0 ? "emerald" : "blue"}>
-                          Step {deliveryProcessStep} of 4
-                        </Badge>
-                      </div>
-                      <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-                        <ProcessStep
-                          number={1}
-                          label="Plan trips"
-                          detail={`${kg(scheduledDeliveryKg)} of ${kg(quantity)}`}
-                          active={deliveryProcessStep === 1}
-                          done={deliveries.length > 0 && remainingDeliveryKg <= 0.01}
-                        />
-                        <ProcessStep
-                          number={2}
-                          label="Dispatch"
-                          detail={`${plannedTripCount} planned · ${inTransitTripCount} on road`}
-                          active={deliveryProcessStep === 2}
-                          done={deliveries.length > 0 && plannedTripCount === 0}
-                        />
-                        <ProcessStep
-                          number={3}
-                          label="Receive"
-                          detail={`${inTransitTripCount} on road · ${arrivedTripCount} arrived`}
-                          active={deliveryProcessStep === 3}
-                          done={deliveries.length > 0 && inTransitTripCount === 0 && arrivedTripCount === 0}
-                        />
-                        <ProcessStep
-                          number={4}
-                          label="Inspect"
-                          detail={`${arrivedTripCount} awaiting · ${resolvedTripCount} resolved`}
-                          active={deliveryProcessStep === 4}
-                          done={deliveries.length > 0 && arrivedTripCount === 0 && resolvedTripCount === deliveries.length}
-                        />
-                      </div>
-                      <p className="mt-3 border-t border-stone-100 pt-2.5 text-xs leading-5 text-stone-600">
-                        {deliveryProcessMessage}
-                      </p>
-                    </div>
-                    {!workflowOpen && !hasSplitDeliveries ? (
-                      <p className="text-sm text-stone-500">This deal has no delivery trips.</p>
-                    ) : deliveries.length === 0 ? (
-                      <p className="text-sm text-stone-500">
-                        No trips scheduled yet. The manager can split this order into vehicle-sized
-                        deliveries.
-                      </p>
-                    ) : (
-                      <div className="space-y-3">
-                        {deliveries.map((trip) => {
-                          const tripStatus = (trip.status ?? "planned").toLowerCase();
-                          const canInspectTrip =
-                            (isBuyer || isAdmin) && tripStatus === "arrived" && workflowOpen;
-                          const canManageTrip =
-                            canManageDeliveries && ["planned", "in_transit"].includes(tripStatus);
-                          const tripDeducted = deliveryDeductedKg(trip);
-                          const canReplaceTrip =
-                            canManageDeliveries &&
-                            ["inspected", "returned"].includes(tripStatus) &&
-                            remainingDeliveryKg > 0.01;
-                          return (
-                            <div
-                              key={trip.id}
-                              role="button"
-                              tabIndex={0}
-                              aria-label={`View details for trip #${trip.trip_number}`}
-                              onClick={(event) => {
-                                if ((event.target as HTMLElement).closest("button")) return;
-                                setSelectedTrip(trip);
-                              }}
-                              onKeyDown={(event) => {
-                                if (event.key === "Enter" || event.key === " ") {
-                                  event.preventDefault();
-                                  setSelectedTrip(trip);
-                                }
-                              }}
-                              className="cursor-pointer rounded-xl border border-stone-200 bg-stone-50 p-3.5 transition hover:border-brand-300 hover:bg-stone-100/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
-                            >
-                              <div className="flex flex-wrap items-start justify-between gap-2">
-                                <div>
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    <p className="text-sm font-semibold text-stone-900">
-                                      Trip #{trip.trip_number} · {kg(trip.quantity_kg)}
-                                    </p>
-                                    <Badge
-                                      tone={DELIVERY_STATUS_TONES[tripStatus] ?? "stone"}
-                                      dot
-                                    >
-                                      {DELIVERY_STATUS_LABELS[tripStatus] ?? titleCase(tripStatus)}
-                                    </Badge>
-                                  </div>
-                                  <p className="mt-1 text-xs text-stone-500">
-                                    {[trip.vehicle, trip.driver].filter(Boolean).join(" · ") ||
-                                      "Vehicle not specified"}
-                                  </p>
-                                  {tripDeducted > 0.01 ? (
-                                    <p className="mt-1 text-xs font-medium text-amber-700">
-                                      Sira {kg(trip.damaged_kg)} · Kulang {kg(trip.missing_kg)} ·
-                                      billable {kg(num(trip.quantity_kg) - tripDeducted)}
-                                    </p>
-                                  ) : null}
-                                </div>
-                                <div className="flex flex-wrap gap-1.5">
-                                  {canManageTrip && tripStatus === "planned" ? (
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      loading={updating}
-                                      onClick={() =>
-                                        changeDelivery(
-                                          trip,
-                                          { status: "in_transit" },
-                                          `Trip #${trip.trip_number} marked in transit`,
-                                        )
-                                      }
-                                    >
-                                      <Truck size={13} /> In transit
-                                    </Button>
-                                  ) : null}
-                                  {canManageTrip && tripStatus === "in_transit" ? (
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      loading={updating}
-                                      onClick={() =>
-                                        changeDelivery(
-                                          trip,
-                                          { status: "arrived" },
-                                          `Trip #${trip.trip_number} recorded as arrived`,
-                                        )
-                                      }
-                                    >
-                                      <MapPin size={13} /> Arrived
-                                    </Button>
-                                  ) : null}
-                                  {canInspectTrip ? (
-                                    <>
-                                      <Button
-                                        size="sm"
-                                        onClick={() => setTripInspection({ delivery: trip, mode: "inspect" })}
-                                      >
-                                        <ClipboardCheck size={13} /> Inspect
-                                      </Button>
-                                      <Button
-                                        size="sm"
-                                        variant="outline"
-                                        className="text-red-600 hover:bg-red-50"
-                                        onClick={() => setTripInspection({ delivery: trip, mode: "return" })}
-                                      >
-                                        <AlertTriangle size={13} /> Return
-                                      </Button>
-                                    </>
-                                  ) : null}
-                                  {canReplaceTrip ? (
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      onClick={() => {
-                                        setEditingDelivery(null);
-                                        setReplacingDelivery(trip);
-                                        setDeliveryOpen(true);
-                                      }}
-                                    >
-                                      <Truck size={13} /> Another delivery
-                                    </Button>
-                                  ) : null}
-                                  {canManageTrip && tripStatus === "planned" ? (
-                                    <>
-                                      <Button
-                                        size="sm"
-                                        variant="ghost"
-                                        className="px-2"
-                                        onClick={() => {
-                                          setEditingDelivery(trip);
-                                          setReplacingDelivery(null);
-                                          setDeliveryOpen(true);
-                                        }}
-                                      >
-                                        <Pencil size={13} />
-                                      </Button>
-                                      <Button
-                                        size="sm"
-                                        variant="ghost"
-                                        className="px-2 text-red-600 hover:bg-red-50"
-                                        loading={updating}
-                                        onClick={() => removeDelivery(trip)}
-                                      >
-                                        <Trash size={13} />
-                                      </Button>
-                                    </>
-                                  ) : null}
-                                </div>
-                              </div>
-                              <div className="mt-3 grid gap-1.5 border-t border-stone-200 pt-2.5 text-[11px] text-stone-500 sm:grid-cols-2">
-                                <span>Departure: {dateLabel(trip.departure_date)}</span>
-                                <span>Arrival: {dateLabel(trip.arrival_date)}</span>
-                                <span>
-                                  Inspection:{" "}
-                                  {trip.inspection_status
-                                    ? titleCase(trip.inspection_status)
-                                    : "Pending"}
-                                </span>
-                                <span>
-                                  Result:{" "}
-                                  {trip.accepted === true
-                                    ? "Accepted"
-                                    : trip.accepted === false
-                                      ? "Not accepted"
-                                      : "Pending"}
-                                </span>
-                                {tripDeducted > 0.01 ? (
-                                  <span>Billable: {kg(num(trip.quantity_kg) - tripDeducted)}</span>
-                                ) : null}
-                                {trip.replaces_delivery_id ? (
-                                  <span>Replacement for trip #{trip.replaces_delivery_id}</span>
-                                ) : null}
-                              </div>
-                              {trip.deduction_reason ? (
-                                <p className="mt-2 border-t border-stone-200 pt-2 text-xs leading-5 text-amber-700">
-                                  Deduction: {trip.deduction_reason}
-                                </p>
-                              ) : null}
-                              {trip.reason ? (
-                                <p className="mt-2 border-t border-stone-200 pt-2 text-xs leading-5 text-red-700">
-                                  {trip.reason}
-                                </p>
-                              ) : null}
-                              {trip.notes ? (
-                                <p className="mt-2 border-t border-stone-200 pt-2 text-xs leading-5 text-stone-600">
-                                  {trip.notes}
-                                </p>
-                              ) : null}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                    {hasSplitDeliveries && remainingDeliveryKg > 0.01 ? (
-                      <Alert tone="info" title="Part of the order is still unscheduled">
-                        {kg(remainingDeliveryKg)} remains outside the listed trips, including any
-                        sira/kulang shortfall. Schedule another delivery to cover it.
-                      </Alert>
-                    ) : null}
-                  </CardContent>
-                </Card>
-              ) : null}
-
-              <Card>
-                <CardHeader>
-                  <div>
-                    <CardTitle>Ledger</CardTitle>
-                    <p className="mt-1 text-sm text-stone-500">
-                      Recorded and Additional Payments, Interest
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {canSetDueDate ? (
-                      <Button size="sm" variant="primary" onClick={() => setDueDateOpen(true)}>
-                        <Calendar size={14} /> {deal.due_date ? "Edit due date" : "Set due date"}
-                      </Button>
-                    ) : null}
-                    {canManageBalance ? (
-                      <Button size="sm" variant="primary" onClick={() => setTermsOpen(true)}>
-                        <Percent size={14} /> Payment terms
-                      </Button>
-                    ) : null}
-                  </div>
-                </CardHeader>
-                <CardContent className="px-0 pb-5 pt-3">
-                  {hasPendingPayrexPayment ? (
-                    <p className="mx-5 mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs leading-5 text-amber-800 sm:mx-6">
-                      A PayRex checkout is still pending. The ledger will update automatically when
-                      the payment completes.
-                    </p>
-                  ) : null}
-                  {gross > 0 && paid > gross ? (
-                    <p className="mx-5 mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs leading-5 text-amber-800 sm:mx-6">
-                      Recorded payments exceed the deal value. The payments table shares one
-                      identifier between deals and local buys, so an unrelated local-buy payment can
-                      appear in this ledger.
-                    </p>
-                  ) : null}
-                  {interest > 0 ? (
-                    <p className="mx-5 mb-3 rounded-xl border border-violet-200 bg-violet-50 px-3.5 py-2.5 text-xs leading-5 text-violet-800 sm:mx-6">
-                      {peso(interest)} of interest has been added to this deal. Interest rows increase
-                      the balance; they are charges, not payments received.
-                    </p>
-                  ) : null}
-                  <TableWrap>
-                    <THead>
-                      <TR>
-                        <TH>Date</TH>
-                        <TH>Type</TH>
-                        <TH>Channel</TH>
-                        <TH>Status</TH>
-                        <TH>Proof</TH>
-                        <TH className="text-right">Amount</TH>
-                      </TR>
-                    </THead>
-                    <TBody>
-                      {(deal.payments ?? []).map((payment) => (
-                        <TR key={payment.id}>
-                          <TD>{dateTimeLabel(payment.paid_at)}</TD>
-                          <TD>
-                            <Badge
-                              tone={
-                                (payment.payment_type ?? "").toLowerCase() === "interest"
-                                  ? "violet"
-                                  : "blue"
-                              }
-                            >
-                              {payment.payment_type ?? "Payment"}
-                            </Badge>
-                          </TD>
-                          <TD>{payment.paid_in ?? "—"}</TD>
-                          <TD>
-                            <Badge
-                              tone={
-                                PAYMENT_STATUS_TONES[payment.payment_status ?? "recorded"] ?? "stone"
-                              }
-                              dot
-                            >
-                              {PAYMENT_STATUS_LABELS[payment.payment_status ?? "recorded"] ??
-                                titleCase(payment.payment_status ?? "")}
-                            </Badge>
-                          </TD>
-                          <TD>
-                            {payment.proof_url ? (
-                              <a
-                                href={payment.proof_url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 font-medium text-brand-700 hover:underline"
-                              >
-                                <FileText size={12} /> View
-                              </a>
-                            ) : isBuyer || isAdmin ? (
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                className="px-2 py-1 text-xs"
-                                onClick={() => setProofPayment(payment)}
-                              >
-                                Add proof
-                              </Button>
-                            ) : (
-                              <span className="text-stone-400">—</span>
-                            )}
-                          </TD>
-                          <TD
-                            className={`text-right font-semibold ${
-                              (payment.payment_type ?? "").toLowerCase() === "interest"
-                                ? "text-amber-700"
-                                : ""
-                            }`}
-                          >
-                            {(payment.payment_type ?? "").toLowerCase() === "interest"
-                              ? `+${peso(payment.amount)}`
-                              : peso(payment.amount)}
-                          </TD>
-                        </TR>
-                      ))}
-                      <TR className="bg-stone-50 font-semibold">
-                        <TD colSpan={5} className="font-semibold text-stone-900">
-                          Balance
-                        </TD>
-                        <TD className="text-right font-semibold text-brand-700">
-                          {peso(outstanding)}
-                        </TD>
-                      </TR>
-                    </TBody>
-                  </TableWrap>
-                  <div className="mt-5 space-y-3 border-t border-stone-200 px-5 pt-5 sm:px-6">
-                  {installments.length === 0 ? (
-                    <p className="text-sm text-stone-500">
-                      No balance has been scheduled yet. Record the unpaid amount, or split it into
-                      installments with their own due dates.
-                    </p>
-                  ) : (
-                    <TableWrap>
-                      <THead>
-                        <TR>
-                          <TH>Balance entry</TH>
-                          <TH className="text-right">Amount</TH>
-                          <TH className="text-right">Paid</TH>
-                          <TH className="text-right">Remaining</TH>
-                          <TH>Due</TH>
-                          <TH>Status</TH>
-                          <TH className="text-right">Action</TH>
-                        </TR>
-                      </THead>
-                      <TBody>
-                        {installments.map((installment) => (
-                          <TR key={installment.id}>
-                            <TD>
-                              <span className="font-medium text-stone-800">
-                                {installment.label ?? `Installment ${installment.installment_number}`}
-                              </span>
-                              <span className="ml-2 text-xs text-stone-400">
-                                #{installment.installment_number}
-                              </span>
-                            </TD>
-                            <TD className="text-right font-semibold">{peso(installment.amount)}</TD>
-                            <TD className="text-right">{peso(installment.paid_amount)}</TD>
-                            <TD className="text-right font-semibold text-brand-700">
-                              {peso(installmentRemaining(installment))}
-                            </TD>
-                            <TD>{dateLabel(installment.due_date)}</TD>
-                            <TD>
-                              <Badge
-                                tone={
-                                  INSTALLMENT_STATUS_TONES[installment.status ?? "pending"] ?? "stone"
-                                }
-                              >
-                                {INSTALLMENT_STATUS_LABELS[installment.status ?? "pending"] ??
-                                  titleCase(installment.status ?? "")}
-                                {installmentIsOverdue(installment) ? " · Overdue" : ""}
-                              </Badge>
-                            </TD>
-                            <TD>
-                              <div className="flex justify-end gap-1">
-                                {canPay &&
-                                (installment.status ?? "pending") === "pending" &&
-                                installmentRemaining(installment) > 0 ? (
-                                  <Button
-                                    size="sm"
-                                    onClick={() => {
-                                      setPaymentInstallment(installment);
-                                      setPaymentOpen(true);
-                                    }}
-                                  >
-                                    <Wallet size={13} /> Pay
-                                  </Button>
-                                ) : null}
-                                {canManageBalance ? (
-                                  <Button
-                                    size="sm"
-                                    variant="ghost"
-                                    className="px-2 py-1 text-xs"
-                                    onClick={() => {
-                                      setEditingInstallment(installment);
-                                      setBalanceOpen(true);
-                                    }}
-                                  >
-                                    <Pencil size={13} />
-                                  </Button>
-                                ) : null}
-                                {canManageBalance ? (
-                                  <Button
-                                    size="sm"
-                                    variant="ghost"
-                                    className="px-2 py-1 text-xs"
-                                    disabled={updating || installment.status === "paid"}
-                                    onClick={() => void removeInstallment(installment)}
-                                  >
-                                    <Trash size={13} />
-                                  </Button>
-                                ) : null}
-                              </div>
-                            </TD>
-                          </TR>
-                        ))}
-                      </TBody>
-                    </TableWrap>
-                  )}
-
-                  {overdue ? (
-                    <Alert tone="error" title="Balance is overdue">
-                      Settle the outstanding balance or agree on a new due date with the seller.
-                    </Alert>
-                  ) : null}
-                  </div>
                 </CardContent>
               </Card>
 
@@ -1348,254 +1498,6 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                 </CardContent>
               </Card>
             </div>
-
-            <div className="space-y-6">
-              <Card>
-                <CardHeader>
-                  <CardTitle>Next actions</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-2.5">
-                  {adjustment ? (
-                    <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-                      <p className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
-                        Latest price change
-                      </p>
-                      <div className="mt-2 space-y-1.5 text-xs">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-stone-500">Previous deal price</span>
-                          <span className="font-semibold text-stone-900">
-                            {peso(currentDealPrice)}/kg
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-stone-500">
-                            {adjustmentApplied ? "New agreed price" : "Proposed price"}
-                          </span>
-                          <span className="font-semibold text-violet-700">
-                            {peso(discountPrice)}/kg
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between gap-2 border-t border-stone-200 pt-1.5">
-                          <span className="text-stone-500">Reduction</span>
-                          <span className="font-semibold text-red-600">
-                            {peso(adjustmentImpact?.discountPerKg)}/kg ·{" "}
-                            {peso(adjustmentImpact?.totalDiscount)}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-stone-500">New lot value</span>
-                          <span className="font-semibold text-stone-900">
-                            {peso((discountPrice ?? 0) * billableKg)}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  ) : canRequestDiscount ? (
-                    <div className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-stone-500">Current deal price</span>
-                        <span className="font-semibold text-stone-900">
-                          {peso(dealAgreedPrice(deal))}/kg · {peso(gross)}
-                        </span>
-                      </div>
-                    </div>
-                  ) : null}
-                  {canPay ? (
-                    <Button className="w-full" onClick={() => setPaymentOpen(true)}>
-                      <Wallet size={15} />
-                      {status === "inspected"
-                        ? "Accept price & record payment"
-                        : status === "pending_downpayment"
-                          ? "Record downpayment"
-                          : "Record payment"}
-                    </Button>
-                  ) : null}
-                  {canMarkTransit ? (
-                    <Button
-                      className="w-full"
-                      variant="outline"
-                      loading={updating}
-                      onClick={() => changeStatus("in_transit", "Deal marked in transit")}
-                    >
-                      <Truck size={15} /> Mark in transit
-                    </Button>
-                  ) : null}
-                  {canConfirmArrival ? (
-                    <Button
-                      className="w-full"
-                      variant="outline"
-                      loading={updating}
-                      onClick={() =>
-                        changeStatus("at_center", "Goods marked as arrived at the center")
-                      }
-                    >
-                      <MapPin size={15} /> Goods arrived at the center
-                    </Button>
-                  ) : null}
-                  {canStartChecking ? (
-                    <Button
-                      className="w-full"
-                      variant="outline"
-                      loading={updating}
-                      onClick={() => changeStatus("checking", "Buyer is checking the goods")}
-                    >
-                      <ClipboardCheck size={15} /> Checking the goods
-                    </Button>
-                  ) : null}
-                  {canInspect ? (
-                    <Button
-                      className="w-full"
-                      variant="outline"
-                      onClick={() => setInspectionOpen(true)}
-                    >
-                      <ClipboardCheck size={15} /> Checked the goods
-                    </Button>
-                  ) : null}
-                  {canSetDueDate ? (
-                    <Button
-                      className="w-full"
-                      variant="outline"
-                      onClick={() => setDueDateOpen(true)}
-                    >
-                      <Calendar size={15} /> {deal.due_date ? "Edit balance due date" : "Set balance due date"}
-                    </Button>
-                  ) : null}
-                  {canDiscuss && counterpart ? (
-                    <LinkButton
-                      href={`/messages?with=${counterpart.id}`}
-                      variant="outline"
-                      className="w-full"
-                    >
-                      <MessageCircle size={15} /> Discuss price with{" "}
-                      {isBuyer ? "manager" : "buyer"}
-                    </LinkButton>
-                  ) : null}
-                  {canRequestDiscount ? (
-                    <Button
-                      className="w-full"
-                      variant="outline"
-                      onClick={() => setDiscountOpen(true)}
-                    >
-                      <Percent size={15} /> {isBuyer ? "Request lower price" : "Adjust price"}
-                    </Button>
-                  ) : null}
-                  {!hasSplitDeliveries &&
-                  !canPay &&
-                  !canConfirmArrival &&
-                  !canStartChecking &&
-                  !canMarkTransit &&
-                  !canInspect &&
-                  !canReturnLot &&
-                  !canDiscuss &&
-                  !canRequestDiscount &&
-                  !canSetDueDate ? (
-                    <p className="rounded-xl bg-stone-50 p-3 text-sm text-stone-500">
-                      {refundEligible
-                        ? "Deal workflow is closed. Refund actions are in the refund card."
-                        : "No workflow action is required from you right now."}
-                    </p>
-                  ) : null}
-                  {canReturnLot ? (
-                    <Button
-                      className="w-full text-red-600 hover:bg-red-50"
-                      variant="ghost"
-                      onClick={() => openResolution("return")}
-                      disabled={updating}
-                    >
-                      <AlertTriangle size={15} /> Reject & return whole lot
-                    </Button>
-                  ) : null}
-                  {canCancel ? (
-                    <Button
-                      className="w-full text-red-600 hover:bg-red-50"
-                      variant="ghost"
-                      onClick={() => openResolution("cancel")}
-                      disabled={updating}
-                    >
-                      <AlertTriangle size={15} /> Cancel deal
-                    </Button>
-                  ) : null}
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader>
-                  <CardTitle>Parties</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  <Party
-                    role="Buyer"
-                    user={buyer}
-                    active={isBuyer}
-                  />
-                  <Party
-                    role="Manager / Seller"
-                    user={seller}
-                    active={isSeller}
-                  />
-                  {counterpart ? (
-                    <LinkButton
-                      href={`/messages?with=${counterpart.id}`}
-                      variant="outline"
-                      size="sm"
-                      className="w-full"
-                    >
-                      <MessageCircle size={14} /> Message {displayName(counterpart)}
-                    </LinkButton>
-                  ) : null}
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader>
-                  <CardTitle>Deal details</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-2.5 text-sm">
-                  <DetailRow icon={<Handshake size={14} />} label="Offer" value={`#${deal.offer_id}`} />
-                  <DetailRow
-                    icon={<Calendar size={14} />}
-                    label="Delivery target"
-                    value={dateLabel(deal.delivery_date)}
-                  />
-                  <DetailRow
-                    icon={<Lock size={14} />}
-                    label="Downpayment"
-                    value={peso(downpayment)}
-                  />
-                  <DetailRow
-                    icon={<Calendar size={14} />}
-                    label="Balance due"
-                    value={
-                      deal.due_date ? (
-                        <span className="inline-flex flex-wrap items-center gap-2">
-                          {dateLabel(deal.due_date)}
-                          {overdue ? (
-                            <Badge tone="red" dot>
-                              Overdue
-                            </Badge>
-                          ) : null}
-                        </span>
-                      ) : (
-                        "Not set"
-                      )
-                    }
-                  />
-                  <DetailRow
-                    icon={<ShieldCheck size={14} />}
-                    label="Buyer verification"
-                    value={
-                      buyer ? (
-                        <Badge tone={VERIFICATION_TONES[buyer.verification ?? "unverified"] ?? "stone"}>
-                          {VERIFICATION_LABELS[buyer.verification ?? "unverified"] ?? "Not submitted"}
-                        </Badge>
-                      ) : (
-                        "—"
-                      )
-                    }
-                  />
-                </CardContent>
-              </Card>
-            </div>
           </div>
 
           <DeliveryModal
@@ -1650,14 +1552,20 @@ export function DealDetailView({ dealId }: { dealId: number }) {
           <PaymentModal
             deal={deal}
             installment={paymentInstallment}
+            manualOnly={paymentMode === "add"}
             open={paymentOpen}
             onClose={() => {
               setPaymentOpen(false);
               setPaymentInstallment(null);
+              setPaymentMode("pay");
             }}
             onSaved={() => {
               toast({
-                title: paymentInstallment ? "Installment payment recorded" : "Payment recorded",
+                title: paymentInstallment
+                  ? "Installment payment recorded"
+                  : paymentMode === "add"
+                    ? "Payment added to the ledger"
+                    : "Payment recorded",
                 variant: "success",
               });
               refetch();
@@ -1987,51 +1895,6 @@ function Stat({ label, value }: { label: string; value: string }) {
     <div className="rounded-xl bg-stone-50 p-2.5">
       <p className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">{label}</p>
       <p className="mt-0.5 text-sm font-semibold text-stone-900">{value}</p>
-    </div>
-  );
-}
-
-function Party({
-  role,
-  user,
-  active,
-}: {
-  role: string;
-  user?: { id: number; first_name: string; middle_name?: string | null; last_name: string; verification?: string | null } | null;
-  active?: boolean;
-}) {
-  return (
-    <div className="flex items-center gap-3 rounded-xl bg-stone-50 p-3">
-      <Avatar first={user?.first_name} last={user?.last_name} size="sm" />
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-semibold text-stone-900">
-          {displayName(user)} {active ? <span className="text-[10px] text-brand-700">(you)</span> : null}
-        </p>
-        <p className="text-[11px] text-stone-500">{role}</p>
-      </div>
-      <Badge tone={VERIFICATION_TONES[user?.verification ?? "unverified"] ?? "stone"} dot>
-        {VERIFICATION_LABELS[user?.verification ?? "unverified"] ?? "Not submitted"}
-      </Badge>
-    </div>
-  );
-}
-
-function DetailRow({
-  icon,
-  label,
-  value,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  value: React.ReactNode;
-}) {
-  return (
-    <div className="flex items-center justify-between gap-3">
-      <span className="inline-flex items-center gap-2 text-stone-500">
-        {icon}
-        {label}
-      </span>
-      <span className="text-right font-medium text-stone-900">{value}</span>
     </div>
   );
 }

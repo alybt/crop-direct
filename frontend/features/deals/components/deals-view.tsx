@@ -231,6 +231,7 @@ function DealCard({ deal, role }: { deal: Deal; role?: string }) {
   const seller = cycle?.farmer;
   const counterpart = role === "buyer" ? seller : buyer;
   const paymentProgress = gross > 0 ? Math.min(100, (paid / gross) * 100) : 0;
+  const tripCount = deal.deliveries?.length ?? 0;
 
   return (
     <Card className="flex flex-col">
@@ -242,6 +243,11 @@ function DealCard({ deal, role }: { deal: Deal; role?: string }) {
                 {gradeLabel(deal.offer?.listing?.stock?.quality_grade)}
               </Badge>
               <span className="text-xs text-stone-400">Deal #{deal.id}</span>
+              {tripCount > 0 ? (
+                <span className="text-xs text-stone-400">
+                  · {tripCount} trip{tripCount === 1 ? "" : "s"}
+                </span>
+              ) : null}
             </div>
             <h3 className="mt-2 text-base font-semibold text-stone-900">
               {cycle?.crop?.crop_name ?? "Mango lot"} · {kg(quantity)}
@@ -297,11 +303,16 @@ function DealCard({ deal, role }: { deal: Deal; role?: string }) {
 
         <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
           <LinkButton href={`/deals/${deal.id}`} size="sm" className="flex-1 sm:flex-none">
-            Open deal <ArrowRight size={14} />
+            {role === "manager" ? "Manage deal" : "Open deal"} <ArrowRight size={14} />
           </LinkButton>
           {status === "pending_downpayment" ? (
             <Badge tone="amber" dot>
               <Clock size={11} /> Buyer to record downpayment
+            </Badge>
+          ) : null}
+          {status === "locked" ? (
+            <Badge tone="emerald" dot>
+              <Truck size={11} /> {role === "manager" ? "Ready for dispatch" : "Waiting for dispatch"}
             </Badge>
           ) : null}
           {status === "in_transit" ? (
@@ -324,12 +335,22 @@ function DealCard({ deal, role }: { deal: Deal; role?: string }) {
               <CheckCircle size={11} /> Checked by bidder · discuss or pay
             </Badge>
           ) : null}
+          {status === "discount_pending" ? (
+            <Badge tone="violet" dot>
+              Price change recorded
+            </Badge>
+          ) : null}
+          {status === "discount_approved" ? (
+            <Badge tone="emerald" dot>
+              Price updated
+            </Badge>
+          ) : null}
           {status === "completed" ? (
             <Badge tone="emerald" dot>
               <CheckCircle size={11} /> Settled
             </Badge>
           ) : null}
-          {status === "returned" ? (
+          {status === "returned" || status === "cancelled" ? (
             <Badge tone="red" dot>
               Refund available
             </Badge>
