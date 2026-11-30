@@ -90,18 +90,23 @@ class ListingController extends Controller
 
     public function show(Request $request, Listing $listing): JsonResponse
     {
-        return response()->json(
-            $listing->load([
-                'stock.cycle.crop',
-                'stock.cycle.crops',
-                'stock.cycle.farmer',
-                'components.stock.cycle.crop',
-                'offers.buyer'
-            ])->exposePuhunanTo($request->user('sanctum'))
-        );
-        $listing->load(['stock.cycle.crop', 'stock.cycle.crops', 'stock.cycle.farmer']);
-        $listing->hideFinancialsFor($request->user('sanctum'));
+        $viewer = $request->user('sanctum') ?? $request->user();
+        $listing->load([
+            'stock.cycle.crop',
+            'stock.cycle.crops',
+            'stock.cycle.farmer',
+            'components.stock.cycle.crop',
+            'offers.buyer',
+        ]);
         $listing->setAttribute('bidding_closed', $listing->hasAwardedOffer());
+
+        $isOwner = $viewer && (int) $viewer->id === (int) $listing->stock?->cycle?->farmer_id;
+        if (! $viewer || ($viewer->role !== 'admin' && ! $isOwner)) {
+            $listing->unsetRelation('offers');
+        }
+
+        $listing->stock?->cycle?->hideFinancialsFor($viewer);
+        $listing->exposePuhunanTo($viewer);
 
         return response()->json($listing);
     }
@@ -184,7 +189,7 @@ class ListingController extends Controller
         $listing->loadMissing('stock.cycle');
         $user = $request->user();
         if (! $user || ($user->role !== 'admin' && (int) $listing->stock?->cycle?->farmer_id !== (int) $user->id)) {
-            abort(403, 'You can only manage your own listings.');
+            abort(404);
         }
     }
 }

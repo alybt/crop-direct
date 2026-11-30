@@ -47,6 +47,23 @@ class Listing extends Model
         return $this->hasMany(ListingStockComponent::class, 'listing_id');
     }
 
+    /**
+     * Bidding stays closed while an awarded offer still has a live deal. A
+     * cancelled or returned deal releases the lot for another round of bids,
+     * even though the historical offer keeps its accepted status.
+     */
+    public function hasAwardedOffer(): bool
+    {
+        return $this->offers()
+            ->where('status', Offer::AWARDED)
+            ->where(function ($query) {
+                $query->doesntHave('deals')
+                    ->orWhereHas('deals', fn ($deals) => $deals
+                        ->whereNotIn('status', ['cancelled', 'returned']));
+            })
+            ->exists();
+    }
+
     public function exposePuhunanTo(?User $viewer): self
     {
         if (! $viewer || ! $this->relationLoaded('components')) {

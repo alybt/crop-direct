@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { useToast } from "@/shared/providers/toast-provider";
 import { useAsync } from "@/shared/hooks/use-async";
@@ -62,6 +63,7 @@ interface OffersData {
 type OfferTab = "all" | "pending" | "accepted" | "lost" | "rejected";
 
 export function OffersView() {
+  const router = useRouter();
   const { user } = useAuth();
   const { toast } = useToast();
 
@@ -755,22 +757,15 @@ export function OffersView() {
       <AwardOfferModal
         offer={acceptTarget}
         onClose={() => setAcceptTarget(null)}
-<<<<<<< HEAD
         onAccepted={(deal) => {
-=======
-        onAwarded={() => {
->>>>>>> 47222046f6b204933f271ce9e9b024734aaef1b0
           setAcceptTarget(null);
           toast({
             title: "Offer awarded",
             description: "The deal is ready for the buyer’s downpayment.",
             variant: "success",
           });
-<<<<<<< HEAD
-          router.push(`/deals/${deal.id}`);
-=======
           refetch();
->>>>>>> 47222046f6b204933f271ce9e9b024734aaef1b0
+          router.push(`/deals/${deal.id}`);
         }}
         onError={(message) =>
           toast({ title: "Could not award offer", description: message, variant: "error" })
@@ -819,16 +814,12 @@ export function OffersView() {
 function AwardOfferModal({
   offer,
   onClose,
-  onAwarded,
+  onAccepted,
   onError,
 }: {
   offer: Offer | null;
   onClose: () => void;
-<<<<<<< HEAD
   onAccepted: (deal: Deal) => void;
-=======
-  onAwarded: () => void;
->>>>>>> 47222046f6b204933f271ce9e9b024734aaef1b0
   onError: (message: string) => void;
 }) {
   const [deliveryDate, setDeliveryDate] = useState(addDaysInput(7));
@@ -847,18 +838,7 @@ function AwardOfferModal({
         offer_id: offer.id,
         delivery_date: deliveryDate || null,
       });
-<<<<<<< HEAD
-      await updateOffer(offer.id, { status: "accepted" });
-      const others = await listOffers({ listing_id: offer.listing_id });
-      await Promise.all(
-        others
-          .filter((item) => item.id !== offer.id && item.status === "pending")
-          .map((item) => updateOffer(item.id, { status: "rejected" })),
-      );
       onAccepted(deal);
-=======
-      onAwarded();
->>>>>>> 47222046f6b204933f271ce9e9b024734aaef1b0
     } catch (reason: unknown) {
       const message = getErrorMessage(reason);
       setError(message);

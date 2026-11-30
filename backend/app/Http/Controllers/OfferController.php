@@ -13,7 +13,8 @@ class OfferController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $query = Offer::with([
+        $user = $request->user();
+        $query = Offer::forParticipant($user)->with([
             'buyer',
             'listing.stock.cycle.crop',
             'listing.stock.cycle.farmer',
@@ -87,6 +88,7 @@ class OfferController extends Controller
 
     public function show(Request $request, Offer $offer): JsonResponse
     {
+        abort_unless(Offer::forParticipant($request->user())->whereKey($offer->id)->exists(), 404);
         $offer->load([
             'buyer',
             'listing.stock.cycle.crop',

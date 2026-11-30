@@ -479,10 +479,7 @@ export const DEMO_ACCOUNTS = [
 ] as const;
 
 export const APP_NAME = "CropDirect";
-<<<<<<< HEAD
 export const APP_TAGLINE = "Crop selling, made clear.";
-=======
-export const APP_TAGLINE = "Mango selling, made clear.";
 
 /**
  * Starter yield-per-plant ranges (kg per mature plant, per cycle). They are only
@@ -503,4 +500,3 @@ export const YIELD_PER_PLANT_REFERENCE: readonly {
 
 /** Cycle statuses whose harvest is complete enough to learn a yield-per-plant from. */
 export const YIELD_HISTORY_STATUSES: readonly string[] = ["ended", "harvested", "archived"];
->>>>>>> 47222046f6b204933f271ce9e9b024734aaef1b0

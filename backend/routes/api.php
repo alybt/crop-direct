@@ -108,14 +108,9 @@ Route::middleware(['auth:sanctum', SellerWorkspace::class])->group(function () {
 | Deal Resolution Routes
 |--------------------------------------------------------------------------
 */
-<<<<<<< HEAD
-Route::post('deals/{deal}/resolve', [DealController::class, 'resolve']);
-Route::post('deals/{deal}/sync-interest', [DealController::class, 'syncInterest']);
-Route::post('deals/{deal}/request-refund', [RefundController::class, 'requestRefund']);
-Route::post('deals/{deal}/refund', [RefundController::class, 'refund']);
-=======
 Route::middleware(['auth:sanctum', TransactionAccess::class])->group(function () {
     Route::post('deals/{deal}/resolve', [DealController::class, 'resolve']);
+    Route::post('deals/{deal}/sync-interest', [DealController::class, 'syncInterest']);
     Route::post('deals/{deal}/request-refund', [RefundController::class, 'requestRefund']);
     Route::post('deals/{deal}/refund', [RefundController::class, 'refund']);
     Route::post('payments/{payment}/proof', [PaymentController::class, 'uploadProof']);
@@ -123,7 +118,6 @@ Route::middleware(['auth:sanctum', TransactionAccess::class])->group(function ()
     Route::post('deals/{deal}/payrex-checkout', [PayrexController::class, 'checkout']);
     Route::post('payrex/checkout/{payment}/confirm', [PayrexController::class, 'confirm'])->whereNumber('payment');
 });
->>>>>>> 47222046f6b204933f271ce9e9b024734aaef1b0
 
 /*
 | Payment receipts (photos or PDFs) can be attached when a payment is recorded
@@ -176,7 +170,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::match(['put', 'patch'], 'listings/{listing}', [ListingController::class, 'update']);
     Route::delete('listings/{listing}', [ListingController::class, 'destroy']);
 });
-Route::apiResource('offers', OfferController::class);
+Route::apiResource('offers', OfferController::class)->middleware('auth:sanctum');
 Route::apiResource('deals', DealController::class);
 Route::apiResource('deal-deliveries', DealDeliveryController::class)
     ->parameters(['deal-deliveries' => 'dealDelivery']);

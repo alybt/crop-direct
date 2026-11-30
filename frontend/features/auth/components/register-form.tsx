@@ -219,21 +219,20 @@ export function RegisterForm() {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
-      <SocialSignIn mode="register" role={role} nextPath={role === "manager" ? "/profile" : "/dashboard"} />
+      <SocialSignIn
+        mode="register"
+        role={role ?? undefined}
+        nextPath={role === "manager" ? "/profile" : "/dashboard"}
+      />
 
-      {error ? <Alert tone="error">{error}</Alert> : null}
-
-      <div>
-        <p className="mb-2 text-sm font-medium text-stone-700">I am registering as</p>
-        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-          {roleOptions.map((option) => {
-            const Icon = option.icon;
-            const selected = role === option.value;
-            return (
-              <button
-                key={option.value}
-                type="button"
-                onClick={() => selectRole(option.value)}
+      <ol className="grid grid-cols-4 gap-1.5" aria-label="Registration steps">
+        {STEPS.map((label, index) => {
+          const value = (index + 1) as Step;
+          const active = step === value;
+          const done = step > value;
+          return (
+            <li key={label} aria-current={active ? "step" : undefined}>
+              <span
                 className={cn(
                   "mx-auto flex h-7 w-7 items-center justify-center rounded-full text-[11px] font-bold transition",
                   done
@@ -311,7 +310,6 @@ export function RegisterForm() {
             <h2 className="text-base font-semibold text-stone-900">Set up your account</h2>
             <p className="mt-1 text-xs text-stone-500">Use an email you can access for verification.</p>
           </div>
-          <SocialSignIn mode="register" role={role ?? undefined} nextPath="/dashboard" />
           <Field label="Email address" required>
             <Input
               type="email"

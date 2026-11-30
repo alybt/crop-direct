@@ -54,13 +54,9 @@ const STATUS_NOTES: Record<string, string> = {
   pending:
     "Bidding is open. The seller can award an eligible offer after reviewing the bids.",
   accepted:
-<<<<<<< HEAD
     "Accepted. A deal was created with these terms. Open the linked deal to follow the downpayment, delivery, and inspection steps.",
-=======
-    "Awarded. Open Deals to follow the downpayment, delivery, and inspection steps.",
   lost:
     "Lost the Bid. The seller awarded another offer in this round.",
->>>>>>> 47222046f6b204933f271ce9e9b024734aaef1b0
   rejected:
     "Rejected. The buyer can submit a new offer while the lot is still available.",
   withdrawn:

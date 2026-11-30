@@ -77,6 +77,7 @@ import { LinkButton } from "@/shared/ui/link-button";
 import { Avatar } from "@/shared/ui/avatar";
 import { Alert } from "@/shared/ui/alert";
 import { PageLoading } from "@/shared/ui/spinner";
+import { Modal } from "@/shared/ui/modal";
 import { Progress } from "@/shared/ui/progress";
 import { TBody, TD, TH, THead, TR, TableWrap } from "@/shared/ui/table";
 import {
@@ -146,6 +147,7 @@ export function DealDetailView({ dealId }: { dealId: number }) {
     delivery: DealDelivery;
     mode: "inspect" | "return";
   } | null>(null);
+  const [selectedTrip, setSelectedTrip] = useState<DealDelivery | null>(null);
   const [paymentInstallment, setPaymentInstallment] = useState<DealInstallment | null>(null);
   const [balanceOpen, setBalanceOpen] = useState(false);
   const [editingInstallment, setEditingInstallment] = useState<DealInstallment | null>(null);
@@ -674,12 +676,18 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                     ) : null}
                   </CardHeader>
                   <CardContent className="space-y-4">
-                    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+                    <div
+                      className={`grid gap-2 sm:grid-cols-2 ${
+                        deductedKg > 0.01 ? "lg:grid-cols-5" : "lg:grid-cols-4"
+                      }`}
+                    >
                       <Stat label="Order" value={kg(quantity)} />
                       <Stat label="Scheduled" value={kg(scheduledDeliveryKg)} />
                       <Stat label="Arrived" value={kg(dealArrivedDeliveryKg(deal))} />
                       <Stat label="Accepted" value={kg(dealAcceptedDeliveryKg(deal))} />
-                      <Stat label="Sira / kulang" value={kg(deductedKg)} />
+                      {deductedKg > 0.01 ? (
+                        <Stat label="Sira / kulang" value={kg(deductedKg)} />
+                      ) : null}
                     </div>
                     <Progress
                       value={quantity > 0 ? (scheduledDeliveryKg / quantity) * 100 : 0}
@@ -757,7 +765,20 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                           return (
                             <div
                               key={trip.id}
-                              className="rounded-xl border border-stone-200 bg-stone-50 p-3.5"
+                              role="button"
+                              tabIndex={0}
+                              aria-label={`View details for trip #${trip.trip_number}`}
+                              onClick={(event) => {
+                                if ((event.target as HTMLElement).closest("button")) return;
+                                setSelectedTrip(trip);
+                              }}
+                              onKeyDown={(event) => {
+                                if (event.key === "Enter" || event.key === " ") {
+                                  event.preventDefault();
+                                  setSelectedTrip(trip);
+                                }
+                              }}
+                              className="cursor-pointer rounded-xl border border-stone-200 bg-stone-50 p-3.5 transition hover:border-brand-300 hover:bg-stone-100/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
                             >
                               <div className="flex flex-wrap items-start justify-between gap-2">
                                 <div>
@@ -933,8 +954,7 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                   <div>
                     <CardTitle>Ledger</CardTitle>
                     <p className="mt-1 text-sm text-stone-500">
-                      Interest, recorded payments, unpaid balance, and installments for Deal #
-                      {deal.id}.
+                      Recorded and Additional Payments, Interest
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -1620,6 +1640,13 @@ export function DealDetailView({ dealId }: { dealId: number }) {
               }}
             />
           ) : null}
+          {selectedTrip ? (
+            <TripDetailsModal
+              trip={selectedTrip}
+              open={selectedTrip !== null}
+              onClose={() => setSelectedTrip(null)}
+            />
+          ) : null}
           <PaymentModal
             deal={deal}
             installment={paymentInstallment}
@@ -1793,6 +1820,93 @@ function DealStepper({ status }: { status: string }) {
         );
       })}
     </div>
+  );
+}
+
+function TripDetailsModal({
+  trip,
+  open,
+  onClose,
+}: {
+  trip: DealDelivery;
+  open: boolean;
+  onClose: () => void;
+}) {
+  const status = (trip.status ?? "planned").toLowerCase();
+  const tripDeducted = deliveryDeductedKg(trip);
+  const inspectionLabel = trip.inspection_status
+    ? titleCase(trip.inspection_status)
+    : "Pending";
+  const resultLabel =
+    trip.accepted === true
+      ? "Accepted"
+      : trip.accepted === false
+        ? "Not accepted"
+        : "Pending";
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={`Trip #${trip.trip_number}`}
+      description={`${kg(trip.quantity_kg)} · ${DELIVERY_STATUS_LABELS[status] ?? titleCase(status)}`}
+      size="md"
+      footer={
+        <Button variant="outline" onClick={onClose}>
+          Close
+        </Button>
+      }
+    >
+      <div className="space-y-4">
+        <div className="flex items-center gap-2">
+          <Badge tone={DELIVERY_STATUS_TONES[status] ?? "stone"} dot>
+            {DELIVERY_STATUS_LABELS[status] ?? titleCase(status)}
+          </Badge>
+        </div>
+        <div className="grid gap-1.5 rounded-xl bg-stone-50 p-3 text-xs text-stone-600 sm:grid-cols-2">
+          <span>
+            Vehicle: <span className="font-medium text-stone-900">{trip.vehicle || "—"}</span>
+          </span>
+          <span>
+            Driver: <span className="font-medium text-stone-900">{trip.driver || "—"}</span>
+          </span>
+          <span>Departure: {dateLabel(trip.departure_date)}</span>
+          <span>Arrival: {dateLabel(trip.arrival_date)}</span>
+          <span>Created: {dateTimeLabel(trip.created_at)}</span>
+          <span>Updated: {dateTimeLabel(trip.updated_at)}</span>
+        </div>
+        <div className="space-y-2 border-t border-stone-100 pt-3">
+          <p className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
+            Inspection record
+          </p>
+          <Row label="Inspection" value={inspectionLabel} />
+          <Row label="Result" value={resultLabel} />
+          <Row label="Damaged (sira)" value={kg(trip.damaged_kg)} />
+          <Row label="Missing (kulang)" value={kg(trip.missing_kg)} />
+          <Row label="Billable" value={kg(num(trip.quantity_kg) - tripDeducted)} />
+        </div>
+        {trip.replaces_delivery_id ? (
+          <p className="text-xs text-stone-500">
+            Replacement for trip #{trip.replaces_delivery_id}.
+          </p>
+        ) : null}
+        {trip.deduction_reason ? (
+          <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-800">
+            Deduction: {trip.deduction_reason}
+          </p>
+        ) : null}
+        {trip.reason ? (
+          <p className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs leading-5 text-red-700">
+            {trip.reason}
+          </p>
+        ) : null}
+        {trip.notes ? (
+          <p className="rounded-xl bg-stone-50 p-3 text-xs leading-5 text-stone-600">
+            Notes: {trip.notes}
+          </p>
+        ) : null}
+      </div>
+    </Modal>
   );
 }
 

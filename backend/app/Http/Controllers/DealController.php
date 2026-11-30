@@ -19,12 +19,16 @@ class DealController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
+        $user = $request->user();
         $query = Deal::with([
             'offer.buyer',
             'offer.listing.stock.cycle.crop',
             'offer.listing.stock.cycle.farmer',
             'offer.listing.components.stock.cycle.crop',
         ]);
+        if ($user) {
+            $query->whereHas('offer', fn ($offers) => $offers->forParticipant($user));
+        }
 
         if ($request->filled('offer_id')) {
             $query->where('offer_id', $request->offer_id);
@@ -50,6 +54,7 @@ class DealController extends Controller
     public function store(Request $request): JsonResponse
     {
         $seller = $request->user();
+        abort_unless($seller, 401);
         abort_unless($seller->actingAsSeller(), 403);
 
         $validated = $request->validate([
@@ -108,6 +113,10 @@ class DealController extends Controller
 
     public function show(Request $request, Deal $deal): JsonResponse
     {
+        $user = $request->user();
+        if ($user) {
+            abort_unless($deal->offer()->forParticipant($user)->exists(), 404);
+        }
         $deal->load([
                 'offer.buyer',
                 'offer.listing.stock.cycle.crop',
@@ -296,6 +305,22 @@ class DealController extends Controller
                 'error' => $e->getMessage()
             ], 409);
         }
+    }
+
+    /**
+     * Only a deal participant may act on the deal in their current role. Buyers
+     * can confirm their own deals, sellers can manage deals on their lots, and
+     * admins retain full access.
+     */
+    private function requireDealAccess(Request $request, Deal $deal): void
+    {
+        $user = $request->user();
+        abort_unless($user, 401);
+        if ($user->activeRole() === 'admin') {
+            return;
+        }
+
+        abort_unless($deal->offer()->visibleTo($user)->exists(), 404);
     }
 
     private function exposeListingPuhunan($deals, Request $request): void
