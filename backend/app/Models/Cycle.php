@@ -12,6 +12,13 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Cycle extends Model
 {
+    public function hideFinancialsFor(?User $viewer): void
+    {
+        if ($viewer?->activeRole() !== 'admin' && !($viewer?->id === $this->farmer_id && $viewer?->actingAsSeller())) {
+            $this->makeHidden(['total_puhunan', 'target_profit', 'calculator', 'expenses']);
+        }
+    }
+
     use HasFactory, SoftDeletes;
 
     protected $table = 'cycles';
@@ -85,6 +92,11 @@ class Cycle extends Model
     public function expenses(): HasMany
     {
         return $this->hasMany(Expense::class, 'cycle_id');
+    }
+
+    public function productionStages(): HasMany
+    {
+        return $this->hasMany(ProductionStage::class);
     }
 
     public function results(): HasMany

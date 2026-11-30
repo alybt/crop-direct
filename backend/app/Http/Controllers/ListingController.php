@@ -26,10 +26,11 @@ class ListingController extends Controller
         }
 
         if ($request->has('per_page')) {
-            return response()->json($query->paginate((int) $request->per_page));
+            return response()->json($query->paginate((int) $request->per_page)
+                ->through(fn (Listing $listing) => $listing->hideFinancialsFor($request->user('sanctum'))));
         }
 
-        return response()->json($query->get());
+        return response()->json($query->get()->each(fn (Listing $listing) => $listing->hideFinancialsFor($request->user('sanctum'))));
     }
 
     public function store(Request $request): JsonResponse
@@ -47,20 +48,21 @@ class ListingController extends Controller
         return response()->json($listing->load('stock'), 201);
     }
 
-    public function show(Listing $listing): JsonResponse
+    public function show(Request $request, Listing $listing): JsonResponse
     {
-        return response()->json(
-            $listing->load([
-                'stock.cycle.crop',
-                'stock.cycle.crops',
-                'stock.cycle.farmer',
-                'offers.buyer'
-            ])
-        );
+        $listing->load(['stock.cycle.crop', 'stock.cycle.crops', 'stock.cycle.farmer']);
+        $listing->hideFinancialsFor($request->user('sanctum'));
+        $listing->setAttribute('bidding_closed', $listing->hasAwardedOffer());
+
+        return response()->json($listing);
     }
 
     public function update(Request $request, Listing $listing): JsonResponse
     {
+        if ($request->has('stock_id') && (string) $request->input('stock_id') !== (string) $listing->stock_id) {
+            abort_unless($request->user('sanctum')?->role === 'admin', 403);
+        }
+
         $validated = $request->validate([
             'stock_id' => 'sometimes|required|exists:stocks,id',
             'quantity_kg' => 'sometimes|required|numeric|min:0.01',

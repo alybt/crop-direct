@@ -41,4 +41,21 @@ class Listing extends Model
     {
         return $this->hasMany(Offer::class, 'listing_id');
     }
+
+    public function hasAwardedOffer(): bool
+    {
+        return $this->offers()
+            ->where(fn ($query) => $query
+                ->where(fn ($award) => $award->where('status', Offer::AWARDED)->whereDoesntHave('deals'))
+                ->orWhereHas('deals', fn ($deal) => $deal->where(fn ($status) => $status
+                    ->whereNull('status')->orWhereNotIn('status', ['cancelled', 'returned']))))
+            ->exists();
+    }
+
+    public function hideFinancialsFor(?User $viewer): self
+    {
+        $this->stock?->cycle?->hideFinancialsFor($viewer);
+
+        return $this;
+    }
 }

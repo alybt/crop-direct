@@ -11,6 +11,7 @@ return new class extends Migration
      */
     public function up(): void
     {
+        // The users migration creates this table on standard installations.
         if (Schema::hasTable('sessions')) {
             return;
         }
@@ -30,6 +31,6 @@ return new class extends Migration
      */
     public function down(): void
     {
-        Schema::dropIfExists('sessions');
+        // This migration may have adopted an existing table. Keep its session data on rollback.
     }
 };

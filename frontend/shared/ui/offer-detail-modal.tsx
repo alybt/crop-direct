@@ -51,15 +51,17 @@ import {
 
 const STATUS_NOTES: Record<string, string> = {
   pending:
-    "Still open. Accepting creates a deal at this price and rejects the other pending offers on the lot.",
+    "Bidding is open. The seller can award an eligible offer after reviewing the bids.",
   accepted:
-    "Accepted. A deal was created with these terms. Open Deals to follow the downpayment, delivery, and inspection steps.",
+    "Awarded. Open Deals to follow the downpayment, delivery, and inspection steps.",
+  lost:
+    "Lost the Bid. The seller awarded another offer in this round.",
   rejected:
     "Rejected. The buyer can submit a new offer while the lot is still available.",
   withdrawn:
     "Withdrawn by the buyer. It no longer counts as an active bid on this lot.",
   expired:
-    "This offer passed its valid-until date and should no longer be accepted.",
+    "This offer passed its valid-until date and is ineligible for an award.",
 };
 
 export function OfferDetailModal({

@@ -1,5 +1,5 @@
 import { getCycle, getDeal, getListing, listDeals, listListings } from "@/shared/api/resources";
-import type { Cycle, Deal, DealInspection, Listing, User } from "@/shared/types";
+import type { Cycle, Deal, DealInspection, Listing } from "@/shared/types";
 import { num } from "@/shared/lib/format";
 import { isTransportAdjustment } from "@/shared/lib/finance";
 
@@ -71,26 +71,12 @@ export async function loadDealDetail(dealId: number): Promise<Deal> {
  * helper filters deals for the signed-in user and loads the full detail so
  * financial summaries and workflow controls stay accurate.
  */
-export async function loadDealsForUser(user: User): Promise<Deal[]> {
+export async function loadDealsForUser(): Promise<Deal[]> {
   const [deals, listings] = await Promise.all([listDeals(), listListings()]);
   const listingMap = new Map<number, Listing>(listings.map((listing) => [listing.id, listing]));
 
-  let relevant = deals;
-  if (user.role === "buyer") {
-    relevant = deals.filter((deal) => deal.offer?.buyer_id === user.id);
-  } else if (user.role === "manager") {
-    const ownListingIds = new Set(
-      listings
-        .filter((listing) => listing.stock?.cycle?.farmer_id === user.id)
-        .map((listing) => listing.id),
-    );
-    relevant = deals.filter(
-      (deal) => deal.offer && ownListingIds.has(deal.offer.listing_id),
-    );
-  }
-
   return Promise.all(
-    relevant.map(async (deal) => {
+    deals.map(async (deal) => {
       const full = await getDeal(deal.id).catch(() => deal);
       return mergeDealListing(full, listingMap.get(full.offer?.listing_id ?? -1));
     }),
@@ -102,7 +88,7 @@ export function dealStatus(deal: Deal): string {
 }
 
 export const DEAL_STEPS = [
-  { value: "pending_downpayment", label: "Offer accepted" },
+  { value: "pending_downpayment", label: "Offer awarded" },
   { value: "locked", label: "Downpayment locked" },
   { value: "in_transit", label: "In transit" },
   { value: "at_center", label: "Arrived at center" },

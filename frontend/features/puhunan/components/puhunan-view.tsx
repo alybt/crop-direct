@@ -11,16 +11,17 @@ import {
   createExpense,
   createWorker,
   deleteExpense,
+  deleteWorker,
   listCrops,
   listCropCategories,
   listWorkers,
+  updateWorker,
 } from "@/shared/api/resources";
 import { getErrorMessage } from "@/shared/api/client";
 import type { Crop, CropCategory, CropType, Cycle, Expense, HarvestModel, Worker } from "@/shared/types";
 import {
   CROP_TYPES,
   CROP_TYPE_LABELS,
-  CYCLE_STAGES,
   EXPENSE_CATEGORIES,
   EXPENSE_STAGES,
   HARVEST_MODELS,
@@ -34,7 +35,8 @@ import {
   puhunanPerKg,
   totalExpenses,
 } from "@/shared/lib/finance";
-import { addDaysInput, dateLabel, kg, num, peso, titleCase, todayInput } from "@/shared/lib/format";
+import { dateLabel, kg, num, peso, titleCase, todayInput } from "@/shared/lib/format";
+import { ProductionTimeline } from "./production-timeline";
 import {
   cropName,
   cycleCropNamesLabel,
@@ -67,6 +69,7 @@ import {
   Calendar,
   Leaf,
   Package,
+  Pencil,
   Plus,
   Sprout,
   Trash,
@@ -85,7 +88,7 @@ function harvestModelLabel(value: Crop["harvest_model"]): string {
 }
 
 export function PuhunanView() {
-  const { user } = useAuth();
+  const { user, isManager } = useAuth();
   const { toast } = useToast();
 
   const {
@@ -94,14 +97,24 @@ export function PuhunanView() {
     error,
     refetch,
   } = useAsync<Cycle[]>(() => (user ? loadFullCycles(user.id) : Promise.resolve([])), [user?.id]);
-  const { data: workers, refetch: refetchWorkers } = useAsync<Worker[]>(() => listWorkers(), []);
+  const {
+    data: workers,
+    setData: setWorkers,
+    loading: workersLoading,
+    error: workersError,
+    refetch: refetchWorkers,
+  } = useAsync<Worker[]>(
+    () => (isManager ? listWorkers() : Promise.resolve([])),
+    [user?.id, isManager],
+  );
   const { data: crops, setData: setCrops } = useAsync<Crop[]>(() => listCrops(), []);
   const { data: cropCategories } = useAsync<CropCategory[]>(() => listCropCategories(), []);
 
   const [cropId, setCropId] = useState<CropSelection>(ALL_CROPS);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [expenseOpen, setExpenseOpen] = useState(false);
-  const [workerOpen, setWorkerOpen] = useState(false);
+  const [workerForm, setWorkerForm] = useState<Worker | "add" | null>(null);
+  const [workerToDelete, setWorkerToDelete] = useState<Worker | null>(null);
   const [cycleOpen, setCycleOpen] = useState(false);
   const [cropOpen, setCropOpen] = useState(false);
 
@@ -179,7 +192,7 @@ export function PuhunanView() {
   );
   const stageTotals = groupSum(
     expenses,
-    (expense) => stageLabel(expense.stage),
+    (expense) => expense.stage ?? "whole_cycle",
     (expense) => Number(expense.amount) || 0,
   );
   const salaryCommitment = (workers ?? []).reduce(
@@ -190,6 +203,74 @@ export function PuhunanView() {
   if (loading && !cycles) {
     return <PageLoading label="Loading puhunan records…" />;
   }
+
+  const workersCard = (
+    <Card>
+      <CardHeader>
+        <div>
+          <CardTitle>Workers</CardTitle>
+          <p className="mt-1 text-sm text-stone-500">Optional labor reference for expenses.</p>
+        </div>
+        <Button variant="outline" size="sm" aria-label="Add worker" title="Add worker" onClick={() => setWorkerForm("add")}>
+          <Plus size={14} />
+        </Button>
+      </CardHeader>
+      <CardContent className="space-y-2.5">
+        {workersError ? (
+          <Alert tone="error" title="Could not load workers">
+            {workersError}
+            <Button variant="outline" size="sm" className="mt-2" onClick={refetchWorkers}>
+              Retry
+            </Button>
+          </Alert>
+        ) : null}
+        {workersLoading && !workers ? <p className="text-xs text-stone-500">Loading workers…</p> : null}
+        {!workersLoading && !workersError && !workers?.length ? (
+          <p className="text-xs text-stone-500">No workers yet. Add one to tag labor expenses.</p>
+        ) : null}
+        {workers?.map((worker) => (
+          <div
+            key={worker.id}
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-200 p-3"
+          >
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-stone-100 text-[11px] font-bold text-stone-600">
+                {workerNameParts(worker).map((part) => Array.from(part)[0]).join("").toUpperCase()}
+              </span>
+              <div className="min-w-0">
+                <p className="break-words text-xs font-semibold text-stone-800">{worker.name}</p>
+                <p className="text-[11px] text-stone-500">
+                  {worker.salary != null ? `${peso(worker.salary)} salary` : "No salary set"}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1">
+              <Badge tone="stone">{worker.expenses_count ?? worker.expenses?.length ?? 0} tags</Badge>
+              <Button
+                variant="ghost"
+                size="icon"
+                title="Edit worker"
+                aria-label={`Edit ${worker.name}`}
+                onClick={() => setWorkerForm(worker)}
+              >
+                <Pencil size={15} />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="text-red-600 hover:bg-red-50 hover:text-red-700"
+                title="Delete worker"
+                aria-label={`Delete ${worker.name}`}
+                onClick={() => setWorkerToDelete(worker)}
+              >
+                <Trash size={15} />
+              </Button>
+            </div>
+          </div>
+        ))}
+      </CardContent>
+    </Card>
+  );
 
   return (
     <div className="space-y-6">
@@ -230,6 +311,8 @@ export function PuhunanView() {
           }
         />
       ) : null}
+
+      {!selectedCycle && isManager ? workersCard : null}
 
       {(crops ?? []).length > 0 ? (
         <Card>
@@ -327,7 +410,7 @@ export function PuhunanView() {
                   {cycleStatusLabel(selectedCycle.status)}
                 </Badge>
                 <Badge tone="stone">
-                  <Calendar size={12} /> {dateLabel(selectedCycle.date_from)} –{" "}
+                  <Calendar size={12} /> Planned cycle dates {dateLabel(selectedCycle.date_from)} –{" "}
                   {dateLabel(selectedCycle.date_to)}
                 </Badge>
                 {cycleCropQuantityLabels(selectedCycle).map((label, index) => (
@@ -490,6 +573,7 @@ export function PuhunanView() {
                               onDeleted={() => {
                                 toast({ title: "Expense removed", variant: "success" });
                                 refetch();
+                                if (isManager) refetchWorkers();
                               }}
                             />
                           </TD>
@@ -511,48 +595,7 @@ export function PuhunanView() {
                 </CardContent>
               </Card>
 
-              <Card>
-                <CardHeader>
-                  <div>
-                    <CardTitle>Workers</CardTitle>
-                    <p className="mt-1 text-sm text-stone-500">Optional labor reference for expenses.</p>
-                  </div>
-                  <Button variant="outline" size="sm" onClick={() => setWorkerOpen(true)}>
-                    <Plus size={14} />
-                  </Button>
-                </CardHeader>
-                <CardContent className="space-y-2.5">
-                  {(workers ?? []).length === 0 ? (
-                    <p className="text-xs text-stone-400">
-                      No workers yet. Add one to tag labor expenses.
-                    </p>
-                  ) : (
-                    (workers ?? []).map((worker) => (
-                      <div
-                        key={worker.id}
-                        className="flex items-center justify-between gap-3 rounded-xl border border-stone-200 p-3"
-                      >
-                        <div className="flex items-center gap-2.5">
-                          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-stone-100 text-[11px] font-bold text-stone-600">
-                            {worker.name
-                              .split(" ")
-                              .slice(0, 2)
-                              .map((part) => part[0])
-                              .join("")}
-                          </span>
-                          <div>
-                            <p className="text-xs font-semibold text-stone-800">{worker.name}</p>
-                            <p className="text-[11px] text-stone-400">
-                              {worker.salary ? `${peso(worker.salary)} salary` : "No salary set"}
-                            </p>
-                          </div>
-                        </div>
-                        <Badge tone="stone">{worker.expenses?.length ?? 0} tags</Badge>
-                      </div>
-                    ))
-                  )}
-                </CardContent>
-              </Card>
+              {isManager ? workersCard : null}
             </div>
           </div>
 
@@ -567,27 +610,13 @@ export function PuhunanView() {
               <Badge tone="emerald">{stageLabel(selectedCycle.stage)}</Badge>
             </CardHeader>
             <CardContent className="space-y-5">
-              <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
-                {CYCLE_STAGES.map((stage) => {
-                  const total = stageTotals.find((entry) => entry.label === stage.label)?.value ?? 0;
-                  const active = selectedCycle.stage === stage.value;
-
-                  return (
-                    <div
-                      key={stage.value}
-                      className={`rounded-xl border p-3 ${
-                        active
-                          ? "border-brand-300 bg-brand-50"
-                          : "border-stone-200 bg-stone-50"
-                      }`}
-                    >
-                      <p className="text-xs font-semibold text-stone-800">{stage.label}</p>
-                      <p className="mt-1 text-[11px] leading-4 text-stone-500">{stage.detail}</p>
-                      <p className="mt-2 text-xs font-semibold text-brand-700">{peso(total)}</p>
-                    </div>
-                  );
-                })}
-              </div>
+              <ProductionTimeline
+                key={selectedCycle.id}
+                cycle={selectedCycle}
+                totals={stageTotals}
+                canEdit={isManager}
+                onSaved={refetch}
+              />
 
               <div>
                 <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-stone-400">
@@ -680,23 +709,50 @@ export function PuhunanView() {
         open={expenseOpen}
         onClose={() => setExpenseOpen(false)}
         cycle={selectedCycle}
-        workers={workers ?? []}
+        workers={isManager ? workers ?? [] : []}
         onSaved={() => {
           setExpenseOpen(false);
           toast({ title: "Expense recorded", variant: "success" });
           refetch();
+          if (isManager) refetchWorkers();
         }}
       />
 
-      <WorkerModal
-        open={workerOpen}
-        onClose={() => setWorkerOpen(false)}
-        onSaved={() => {
-          setWorkerOpen(false);
-          toast({ title: "Worker added", variant: "success" });
-          refetchWorkers();
-        }}
-      />
+      {isManager && workerForm ? (
+        <WorkerModal
+          worker={workerForm === "add" ? undefined : workerForm}
+          onClose={() => setWorkerForm(null)}
+          onSaved={(savedWorker) => {
+            const editing = workerForm !== "add";
+            setWorkerForm(null);
+            setWorkers((current) => {
+              const list = current ?? [];
+              return editing
+                ? list.map((worker) => worker.id === savedWorker.id ? { ...worker, ...savedWorker } : worker)
+                : [...list, savedWorker];
+            });
+            toast({ title: editing ? "Worker updated" : "Worker added", variant: "success" });
+            refetchWorkers();
+            if (editing) refetch();
+          }}
+          onError={(message) => toast({ title: message, variant: "error" })}
+        />
+      ) : null}
+
+      {isManager && workerToDelete ? (
+        <DeleteWorkerModal
+          worker={workerToDelete}
+          onClose={() => setWorkerToDelete(null)}
+          onDeleted={() => {
+            setWorkers((current) => current?.filter((worker) => worker.id !== workerToDelete.id) ?? []);
+            setWorkerToDelete(null);
+            toast({ title: "Worker deleted", variant: "success" });
+            refetchWorkers();
+            refetch();
+          }}
+          onError={(message) => toast({ title: message, variant: "error" })}
+        />
+      ) : null}
 
       <CropModal
         open={cropOpen}
@@ -1008,37 +1064,65 @@ function ExpenseModal({
   );
 }
 
+function workerNameParts(worker?: Worker): [string, string] {
+  if (!worker) return ["", ""];
+  if (worker.first_name != null) return [worker.first_name, worker.last_name ?? ""];
+
+  const [first, ...rest] = worker.name.trim().split(/\s+/);
+  return [first, rest.join(" ")];
+}
+
 function WorkerModal({
-  open,
+  worker,
   onClose,
   onSaved,
+  onError,
 }: {
-  open: boolean;
+  worker?: Worker;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (worker: Worker) => void;
+  onError: (message: string) => void;
 }) {
-  const [name, setName] = useState("");
-  const [salary, setSalary] = useState("");
+  const [initialFirstName, initialLastName] = workerNameParts(worker);
+  const [firstName, setFirstName] = useState(initialFirstName);
+  const [lastName, setLastName] = useState(initialLastName);
+  const [salary, setSalary] = useState(worker?.salary?.toString() ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (open) {
-      setName("");
-      setSalary("");
-      setError(null);
-    }
-  }, [open]);
-
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (saving) return;
+
+    const first = firstName.trim();
+    const last = lastName.trim();
+    if (!first || !last) {
+      setError("First name and last name are required.");
+      return;
+    }
+    if (Array.from(first).length > 100 || Array.from(last).length > 100) {
+      setError("First name and last name must each be 100 characters or fewer.");
+      return;
+    }
+    if (Array.from(`${first} ${last}`).length > 150) {
+      setError("First and last name together may not exceed 150 characters.");
+      return;
+    }
+    const amount = salary === "" ? null : Number(salary);
+    if (amount !== null && (!Number.isFinite(amount) || amount < 0 || amount > 99999999.99)) {
+      setError("Enter a salary between ₱0 and ₱99,999,999.99.");
+      return;
+    }
+
     setSaving(true);
     setError(null);
     try {
-      await createWorker({ name: name.trim(), salary: salary ? Number(salary) : null });
-      onSaved();
+      const payload = { first_name: first, last_name: last, salary: amount };
+      onSaved(worker ? await updateWorker(worker.id, payload) : await createWorker(payload));
     } catch (reason: unknown) {
-      setError(getErrorMessage(reason));
+      const message = getErrorMessage(reason);
+      setError(message);
+      onError(message);
     } finally {
       setSaving(false);
     }
@@ -1046,9 +1130,10 @@ function WorkerModal({
 
   return (
     <Modal
-      open={open}
-      onClose={onClose}
-      title="Add a worker"
+      open
+      onClose={() => { if (!saving) onClose(); }}
+      dismissible={!saving}
+      title={worker ? "Edit worker" : "Add a worker"}
       description="Workers are optional. Use them to tag labor expenses."
       size="sm"
       footer={
@@ -1057,32 +1142,99 @@ function WorkerModal({
             Cancel
           </Button>
           <Button type="submit" form="worker-form" loading={saving}>
-            Add worker
+            {worker ? "Save Changes" : "Add worker"}
           </Button>
         </>
       }
     >
       <form id="worker-form" onSubmit={handleSubmit} className="space-y-4">
         {error ? <Alert tone="error">{error}</Alert> : null}
-        <Field label="Full name" required>
-          <Input
-            required
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            placeholder="Danilo Ramos"
-          />
-        </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="First name" required>
+            <Input
+              required
+              autoComplete="given-name"
+              disabled={saving}
+              value={firstName}
+              onChange={(event) => setFirstName(event.target.value)}
+            />
+          </Field>
+          <Field label="Last name" required>
+            <Input
+              required
+              autoComplete="family-name"
+              disabled={saving}
+              value={lastName}
+              onChange={(event) => setLastName(event.target.value)}
+            />
+          </Field>
+        </div>
         <Field label="Salary (₱)" hint="Optional reference amount.">
           <Input
             type="number"
             min="0"
+            max="99999999.99"
             step="0.01"
+            disabled={saving}
             value={salary}
             onChange={(event) => setSalary(event.target.value)}
             placeholder="12000.00"
           />
         </Field>
       </form>
+    </Modal>
+  );
+}
+
+function DeleteWorkerModal({
+  worker,
+  onClose,
+  onDeleted,
+  onError,
+}: {
+  worker: Worker;
+  onClose: () => void;
+  onDeleted: () => void;
+  onError: (message: string) => void;
+}) {
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleDelete() {
+    if (deleting) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      await deleteWorker(worker.id);
+      onDeleted();
+    } catch (reason: unknown) {
+      const message = getErrorMessage(reason);
+      setError(message);
+      onError(message);
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <Modal
+      open
+      onClose={() => { if (!deleting) onClose(); }}
+      dismissible={!deleting}
+      title="Delete worker"
+      size="sm"
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose} disabled={deleting}>Cancel</Button>
+          <Button variant="danger" onClick={handleDelete} loading={deleting}>Delete Worker</Button>
+        </>
+      }
+    >
+      <p className="mb-2 break-words text-sm font-semibold text-stone-900">{worker.name}</p>
+      <p className="text-sm text-stone-600">
+        Are you sure you want to delete this worker? Existing expense records will be retained, but their association with this worker will be removed. This action cannot be undone.
+      </p>
+      {error ? <div className="mt-3"><Alert tone="error">{error}</Alert></div> : null}
     </Modal>
   );
 }
@@ -1219,6 +1371,22 @@ function CropModal({
   );
 }
 
+const CYCLE_DATE_ORDER_ERROR = "Planned cycle end date must be on or after the planned cycle start date.";
+
+function localDateInput(): string {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${month}-${day}`;
+}
+
+function calendarDay(value: string): number | null {
+  if (!/^[1-9]\d{3}-\d{2}-\d{2}$/.test(value)) return null;
+  const timestamp = Date.parse(`${value}T00:00:00Z`);
+  if (!Number.isFinite(timestamp) || new Date(timestamp).toISOString().slice(0, 10) !== value) return null;
+  return timestamp / 86_400_000;
+}
+
 function CycleModal({
   open,
   onClose,
@@ -1241,10 +1409,9 @@ function CycleModal({
   const [creatingCrop, setCreatingCrop] = useState(false);
   const [cropError, setCropError] = useState<string | null>(null);
   const [totalPuhunan, setTotalPuhunan] = useState("");
-  const [startingDate, setStartingDate] = useState(todayInput());
-  const [endDate, setEndDate] = useState(addDaysInput(105));
-  const [stage, setStage] = useState<string>(CYCLE_STAGES[0].value);
-  const [status, setStatus] = useState("ongoing");
+  const [startingDate, setStartingDate] = useState(localDateInput);
+  const [endDate, setEndDate] = useState("");
+  const [endDateCleared, setEndDateCleared] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -1259,19 +1426,38 @@ function CycleModal({
       setNewCropName("");
       setCropError(null);
       setTotalPuhunan("");
-      setStartingDate(todayInput());
-      setEndDate(addDaysInput(105));
-      setStage(CYCLE_STAGES[0].value);
-      setStatus("ongoing");
+      setStartingDate(localDateInput());
+      setEndDate("");
+      setEndDateCleared(false);
       setError(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialCropId]);
 
-  const lengthDays =
-    startingDate && endDate
-      ? Math.max(0, Math.round((new Date(endDate).getTime() - new Date(startingDate).getTime()) / 86_400_000))
-      : null;
+  const startDay = calendarDay(startingDate);
+  const endDay = calendarDay(endDate);
+  const datesReversed = startDay !== null && endDay !== null && endDay < startDay;
+  const lengthDays = startDay !== null && endDay !== null && !datesReversed ? endDay - startDay + 1 : null;
+  const cropIds = cropRows.map((row) => row.cropId);
+  const cropsValid = cropIds.length > 0 && new Set(cropIds).size === cropIds.length
+    && cropIds.every((id) => crops.some((crop) => String(crop.id) === id));
+  const quantitiesValid = cropRows.every(({ quantity }) => {
+    const value = Number(quantity);
+    return Number.isSafeInteger(value) && value >= 0;
+  });
+  const puhunanValid = Number.isFinite(Number(totalPuhunan)) && Number(totalPuhunan) >= 0;
+  const canSubmit = lengthDays !== null && cropsValid && quantitiesValid && puhunanValid && !creatingCrop;
+  const endDateError = datesReversed || endDateCleared ? CYCLE_DATE_ORDER_ERROR
+    : endDate && endDay === null ? "Enter a valid planned cycle end date." : undefined;
+
+  function changeStartDate(value: string) {
+    const day = calendarDay(value);
+    setStartingDate(value);
+    if (day !== null && endDay !== null && endDay < day) {
+      setEndDate("");
+      setEndDateCleared(true);
+    }
+  }
 
   function updateCropRow(index: number, patch: { cropId?: string; quantity?: string }) {
     setCropRows((rows) => rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
@@ -1304,16 +1490,11 @@ function CycleModal({
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (saving || !canSubmit || !event.currentTarget.reportValidity()) return;
     setSaving(true);
     setError(null);
-    const selectedRows = cropRows.filter((row) => row.cropId);
-    if (selectedRows.length === 0) {
-      setError("Select at least one crop.");
-      setSaving(false);
-      return;
-    }
 
-    const crops = selectedRows.map((row) => ({
+    const crops = cropRows.map((row) => ({
       crop_id: Number(row.cropId),
       quantity: row.quantity ? Number(row.quantity) : null,
     }));
@@ -1327,13 +1508,9 @@ function CycleModal({
         tree_count: totalQuantity > 0 ? totalQuantity : null,
         crops,
         total_puhunan: totalPuhunan ? Number(totalPuhunan) : null,
-        status,
-        stage,
-        length_days: lengthDays,
-        starting_date: startingDate || null,
-        end_date: endDate || null,
-        date_from: startingDate || null,
-        date_to: endDate || null,
+        status: "planning",
+        starting_date: startingDate,
+        end_date: endDate,
       });
       onSaved(cycle);
     } catch (reason: unknown) {
@@ -1358,7 +1535,7 @@ function CycleModal({
             type="submit"
             form="cycle-form"
             loading={saving}
-            disabled={!cropRows.some((row) => row.cropId)}
+            disabled={!canSubmit}
           >
             Create cycle
           </Button>
@@ -1465,41 +1642,37 @@ function CycleModal({
           </Field>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Starting date" required>
+          <Field label="Planned cycle start" required
+            error={startingDate && startDay === null ? "Enter a valid planned cycle start date." : undefined}>
             <Input
               type="date"
               required
+              min="1000-01-01"
+              max="9999-12-31"
+              aria-label="Planned cycle start"
               value={startingDate}
-              onChange={(event) => setStartingDate(event.target.value)}
+              onChange={(event) => changeStartDate(event.target.value)}
             />
           </Field>
-          <Field label="End date" required>
+          <Field label="Planned cycle end" required>
             <Input
               type="date"
               required
+              min={startDay === null ? "1000-01-01" : startingDate}
+              max="9999-12-31"
+              aria-label="Planned cycle end"
+              aria-invalid={Boolean(endDateError)}
+              aria-describedby={endDateError ? "cycle-end-date-error" : undefined}
               value={endDate}
-              onChange={(event) => setEndDate(event.target.value)}
+              onChange={(event) => {
+                setEndDate(event.target.value);
+                setEndDateCleared(false);
+              }}
             />
+            {endDateError ? <p id="cycle-end-date-error" role="alert" className="text-xs font-medium text-red-600">{endDateError}</p> : null}
           </Field>
         </div>
-        <Field label="Production stage" hint={`Planned cycle length: ${lengthDays ?? 0} days`}>
-          <Select value={stage} onChange={(event) => setStage(event.target.value)}>
-            {CYCLE_STAGES.map((item) => (
-              <option key={item.value} value={item.value}>
-                {item.label} — {item.detail}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Field label="Status">
-          <Select value={status} onChange={(event) => setStatus(event.target.value)}>
-            <option value="planning">Planning</option>
-            <option value="ongoing">Ongoing</option>
-            <option value="harvested">Harvested</option>
-            <option value="ended">Ended</option>
-            <option value="archived">Archived</option>
-          </Select>
-        </Field>
+        {lengthDays != null ? <p className="text-sm text-stone-500">Planned cycle length {lengthDays} days</p> : null}
       </form>
     </Modal>
   );

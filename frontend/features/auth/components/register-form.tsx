@@ -160,7 +160,6 @@ export function RegisterForm() {
         phone: phone.trim(),
         password,
         role,
-        verification: needsDocuments ? "pending" : "verified",
         ...businessProfilePayload(business),
       });
 
@@ -174,6 +173,7 @@ export function RegisterForm() {
         try {
           await createDocument({
             user_id: created.id,
+            challenge_token: isVerificationChallenge(response) ? response.challenge_token : undefined,
             document_type: documentReference.trim()
               ? `${documentType} — ${documentReference.trim()}`
               : documentType,
@@ -204,12 +204,12 @@ export function RegisterForm() {
       }
 
       if (isVerificationChallenge(response)) {
-        saveVerificationChallenge(response, "/dashboard");
+        saveVerificationChallenge(response, role === "manager" ? "/profile" : "/dashboard");
         router.push("/verify");
         return;
       }
 
-      router.replace("/dashboard");
+      router.replace(role === "manager" ? "/profile" : "/dashboard");
     } catch (reason: unknown) {
       setError(getErrorMessage(reason));
     } finally {
@@ -219,14 +219,21 @@ export function RegisterForm() {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
-      <ol className="grid grid-cols-4 gap-1.5" aria-label="Registration steps">
-        {STEPS.map((label, index) => {
-          const value = (index + 1) as Step;
-          const active = step === value;
-          const done = step > value;
-          return (
-            <li key={label} aria-current={active ? "step" : undefined}>
-              <span
+      <SocialSignIn mode="register" role={role} nextPath={role === "manager" ? "/profile" : "/dashboard"} />
+
+      {error ? <Alert tone="error">{error}</Alert> : null}
+
+      <div>
+        <p className="mb-2 text-sm font-medium text-stone-700">I am registering as</p>
+        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+          {roleOptions.map((option) => {
+            const Icon = option.icon;
+            const selected = role === option.value;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                onClick={() => selectRole(option.value)}
                 className={cn(
                   "mx-auto flex h-7 w-7 items-center justify-center rounded-full text-[11px] font-bold transition",
                   done

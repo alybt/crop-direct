@@ -73,6 +73,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     void refresh();
   }, [refresh]);
 
+  useEffect(() => {
+    if (!user) return;
+    const accountId = user.id;
+    let active = true;
+    async function checkRole() {
+      if (document.visibilityState === "hidden") return;
+      try {
+        const current = await meRequest();
+        if (!active || current.id !== accountId) return;
+        setUser((previous) => {
+          if (previous?.id !== accountId) return previous;
+          return previous.role === current.role && previous.seller_status === current.seller_status
+            && previous.seller_rejection_reason === current.seller_rejection_reason
+            && previous.assigned_roles?.join() === current.assigned_roles?.join() ? previous : current;
+        });
+      } catch {
+        // The next focus or interval retries transient connectivity failures.
+      }
+    }
+    const timer = window.setInterval(checkRole, 15000);
+    window.addEventListener("focus", checkRole);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", checkRole);
+    };
+  }, [user?.id, user?.role, user?.seller_status]);
+
   // A token is only stored by the API layer once verification is complete.
   const applyResponse = useCallback((response: AuthResponse): AuthResponse => {
     if (response.token && response.user) {
@@ -134,7 +162,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       user,
       loading,
       isAuthenticated: Boolean(user),
-      isManager: user?.role === "manager",
+      isManager: user?.role === "manager" && user.seller_status === "approved",
       isBuyer: user?.role === "buyer",
       isBusinessOwner: user?.role === "business_owner",
       isAdmin: user?.role === "admin",

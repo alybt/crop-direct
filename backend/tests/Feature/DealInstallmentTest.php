@@ -15,6 +15,8 @@ class DealInstallmentTest extends TestCase
     {
         parent::setUp();
         $this->seed();
+        $actor = \App\Models\User::where('email', 'admin@cropdirect.ph')->firstOrFail();
+        \Laravel\Sanctum\Sanctum::actingAs($actor);
     }
 
     public function test_unpaid_balance_is_recorded_as_an_installment_and_cannot_exceed_the_debt(): void
