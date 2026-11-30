@@ -17,11 +17,14 @@ import { Button } from "@/shared/ui/button";
 import { BusinessFields, type BusinessFieldKey } from "@/shared/ui/business-fields";
 import { Field, Input, Select } from "@/shared/ui/input";
 import { cn } from "@/shared/lib/cn";
-import { ArrowRight, Building, CheckCircle, Leaf, ShieldCheck, Store } from "@/shared/ui/icons";
+import { ArrowLeft, ArrowRight, Building, Check, CheckCircle, Leaf, ShieldCheck, Store } from "@/shared/ui/icons";
 import type { BusinessProfileFields, Role } from "@/shared/types";
 import { SocialSignIn } from "@/features/auth/components/social-sign-in";
 
 type PublicRole = Extract<Role, "manager" | "buyer" | "business_owner">;
+type Step = 1 | 2 | 3 | 4;
+
+const STEPS = ["Who", "Account", "Personal", "Company"] as const;
 
 const BUSINESS_DOCUMENT_TYPES = DOCUMENT_TYPES.filter((type) =>
   ["Business Permit", "DTI Business Registration", "Barangay Certificate"].includes(type),
@@ -63,7 +66,8 @@ export function RegisterForm() {
   const { toast } = useToast();
   const router = useRouter();
 
-  const [role, setRole] = useState<PublicRole>("manager");
+  const [step, setStep] = useState<Step>(1);
+  const [role, setRole] = useState<PublicRole | null>(null);
   const [firstName, setFirstName] = useState("");
   const [middleName, setMiddleName] = useState("");
   const [lastName, setLastName] = useState("");
@@ -84,6 +88,7 @@ export function RegisterForm() {
 
   function selectRole(value: PublicRole) {
     setRole(value);
+    setError(null);
     if (value === "business_owner" && !BUSINESS_DOCUMENT_TYPES.some((type) => type === documentType)) {
       setDocumentType(BUSINESS_DOCUMENT_TYPES[0] ?? DOCUMENT_TYPES[0]);
     }
@@ -93,26 +98,56 @@ export function RegisterForm() {
     setBusiness((current) => ({ ...current, [key]: value }));
   }
 
+  function validateStep(current: Step): string | null {
+    if (current === 1) {
+      return role ? null : "Choose how you are registering to continue.";
+    }
+    if (current === 2) {
+      if (!email.trim()) return "Email address is required.";
+      if (password.length < 6) return "Password must be at least 6 characters.";
+      if (password !== confirm) return "Passwords do not match.";
+      return null;
+    }
+    if (current === 3) {
+      if (!firstName.trim() || !lastName.trim()) return "First and last name are required.";
+      if (!birthdate) return "Birthdate is required.";
+      if (!phone.trim()) return "Mobile number is required.";
+      return null;
+    }
+    if (needsBusinessDetails && !isBusinessProfileComplete(business)) {
+      return "Complete the company/farm group name, business type, TIN/DTI number, and full address.";
+    }
+    return null;
+  }
+
+  function handleNext() {
+    const problem = validateStep(step);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    setError(null);
+    setStep((current) => Math.min(current + 1, 4) as Step);
+  }
+
+  function handleBack() {
+    setError(null);
+    setStep((current) => Math.max(current - 1, 1) as Step);
+  }
+
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
 
-    if (password.length < 6) {
-      setError("Password must be at least 6 characters.");
-      return;
+    for (const candidate of [1, 2, 3, 4] as const) {
+      const problem = validateStep(candidate);
+      if (problem) {
+        setStep(candidate);
+        setError(problem);
+        return;
+      }
     }
-    if (password !== confirm) {
-      setError("Passwords do not match.");
-      return;
-    }
-    if (!birthdate) {
-      setError("Birthdate is required.");
-      return;
-    }
-    if (needsBusinessDetails && !isBusinessProfileComplete(business)) {
-      setError("Complete the company/farm group name, business type, TIN/DTI number, and full address.");
-      return;
-    }
+    if (!role) return;
 
     setLoading(true);
     try {
@@ -125,7 +160,6 @@ export function RegisterForm() {
         phone: phone.trim(),
         password,
         role,
-        verification: needsDocuments ? "pending" : "verified",
         ...businessProfilePayload(business),
       });
 
@@ -139,6 +173,7 @@ export function RegisterForm() {
         try {
           await createDocument({
             user_id: created.id,
+            challenge_token: isVerificationChallenge(response) ? response.challenge_token : undefined,
             document_type: documentReference.trim()
               ? `${documentType} — ${documentReference.trim()}`
               : documentType,
@@ -169,12 +204,12 @@ export function RegisterForm() {
       }
 
       if (isVerificationChallenge(response)) {
-        saveVerificationChallenge(response, "/dashboard");
+        saveVerificationChallenge(response, role === "manager" ? "/profile" : "/dashboard");
         router.push("/verify");
         return;
       }
 
-      router.replace("/dashboard");
+      router.replace(role === "manager" ? "/profile" : "/dashboard");
     } catch (reason: unknown) {
       setError(getErrorMessage(reason));
     } finally {
@@ -184,7 +219,7 @@ export function RegisterForm() {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
-      <SocialSignIn mode="register" role={role} nextPath="/dashboard" />
+      <SocialSignIn mode="register" role={role} nextPath={role === "manager" ? "/profile" : "/dashboard"} />
 
       {error ? <Alert tone="error">{error}</Alert> : null}
 
@@ -200,171 +235,252 @@ export function RegisterForm() {
                 type="button"
                 onClick={() => selectRole(option.value)}
                 className={cn(
-                  "rounded-xl border p-3 text-left transition",
-                  selected
-                    ? "border-brand-600 bg-brand-50 ring-2 ring-brand-600/20"
-                    : "border-stone-200 bg-white hover:border-brand-300",
+                  "mx-auto flex h-7 w-7 items-center justify-center rounded-full text-[11px] font-bold transition",
+                  done
+                    ? "bg-brand-600 text-white"
+                    : active
+                      ? "bg-brand-100 text-brand-700 ring-2 ring-brand-600"
+                      : "bg-stone-100 text-stone-400",
                 )}
               >
-                <span className="flex items-center justify-between">
-                  <span className="flex items-center gap-2 text-sm font-semibold text-stone-900">
-                    <Icon size={16} className={selected ? "text-brand-700" : "text-stone-400"} />
-                    {option.title}
-                  </span>
-                  {selected ? <CheckCircle size={16} className="text-brand-700" /> : null}
-                </span>
-                <span className="mt-1 block text-xs text-stone-500">{option.description}</span>
-                <span className="mt-2 block space-y-0.5">
-                  {option.bullets.map((bullet) => (
-                    <span key={bullet} className="flex items-center gap-1.5 text-[11px] text-stone-500">
-                      <span className="h-1 w-1 rounded-full bg-brand-400" />
-                      {bullet}
+                {done ? <Check size={14} /> : value}
+              </span>
+              <span
+                className={cn(
+                  "mt-1 block text-center text-[10px] font-semibold uppercase tracking-wide",
+                  active ? "text-brand-700" : done ? "text-stone-600" : "text-stone-400",
+                )}
+              >
+                {label}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+
+      {error ? <Alert tone="error">{error}</Alert> : null}
+
+      {step === 1 ? (
+        <div className="space-y-3">
+          <div>
+            <h2 className="text-base font-semibold text-stone-900">Who are you registering as?</h2>
+            <p className="mt-1 text-xs text-stone-500">Pick the option that best describes how you will use CropDirect.</p>
+          </div>
+          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {roleOptions.map((option) => {
+              const Icon = option.icon;
+              const selected = role === option.value;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  onClick={() => selectRole(option.value)}
+                  className={cn(
+                    "rounded-xl border p-3 text-left transition",
+                    selected
+                      ? "border-brand-600 bg-brand-50 ring-2 ring-brand-600/20"
+                      : "border-stone-200 bg-white hover:border-brand-300",
+                  )}
+                >
+                  <span className="flex items-center justify-between">
+                    <span className="flex items-center gap-2 text-sm font-semibold text-stone-900">
+                      <Icon size={16} className={selected ? "text-brand-700" : "text-stone-400"} />
+                      {option.title}
                     </span>
-                  ))}
-                </span>
-              </button>
-            );
-          })}
+                    {selected ? <CheckCircle size={16} className="text-brand-700" /> : null}
+                  </span>
+                  <span className="mt-1 block text-xs text-stone-500">{option.description}</span>
+                  <span className="mt-2 block space-y-0.5">
+                    {option.bullets.map((bullet) => (
+                      <span key={bullet} className="flex items-center gap-1.5 text-[11px] text-stone-500">
+                        <span className="h-1 w-1 rounded-full bg-brand-400" />
+                        {bullet}
+                      </span>
+                    ))}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
-      </div>
+      ) : null}
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="First name" required>
-          <Input
-            required
-            value={firstName}
-            onChange={(event) => setFirstName(event.target.value)}
-            placeholder="Maria"
-            autoComplete="given-name"
-          />
-        </Field>
-        <Field label="Last name" required>
-          <Input
-            required
-            value={lastName}
-            onChange={(event) => setLastName(event.target.value)}
-            placeholder="Santos"
-            autoComplete="family-name"
-          />
-        </Field>
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Middle name" hint="Optional">
-          <Input
-            value={middleName}
-            onChange={(event) => setMiddleName(event.target.value)}
-            placeholder="Clara"
-            autoComplete="additional-name"
-          />
-        </Field>
-        <Field label="Birthdate" required>
-          <Input
-            type="date"
-            required
-            value={birthdate}
-            max={today || undefined}
-            onChange={(event) => setBirthdate(event.target.value)}
-            autoComplete="bday"
-          />
-        </Field>
-      </div>
-
-      <Field label="Email address" required>
-        <Input
-          type="email"
-          required
-          value={email}
-          onChange={(event) => setEmail(event.target.value)}
-          placeholder="you@cropdirect.ph"
-          autoComplete="email"
-        />
-      </Field>
-
-      <Field
-        label="Mobile number"
-        hint="Philippine mobile number, e.g. 09XX XXX XXXX. We'll text a verification code."
-        required
-      >
-        <Input
-          type="tel"
-          required
-          value={phone}
-          onChange={(event) => setPhone(event.target.value)}
-          placeholder="0917 123 4567"
-          autoComplete="tel"
-          pattern={String.raw`(?:\+?63|0)?9\d{9}`}
-          title="Enter a valid Philippine mobile number"
-        />
-      </Field>
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Password" hint="At least 6 characters" required>
-          <Input
-            type="password"
-            required
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            placeholder="••••••••"
-            autoComplete="new-password"
-          />
-        </Field>
-        <Field label="Confirm password" required>
-          <Input
-            type="password"
-            required
-            value={confirm}
-            onChange={(event) => setConfirm(event.target.value)}
-            placeholder="••••••••"
-            autoComplete="new-password"
-          />
-        </Field>
-      </div>
-
-      <div className="rounded-xl border border-stone-200 bg-stone-50/60 p-4">
-        <BusinessFields
-          values={business}
-          onChange={updateBusiness}
-          required={needsBusinessDetails}
-        />
-      </div>
-
-      {needsDocuments ? (
-        <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4">
-          <p className="flex items-center gap-2 text-sm font-semibold text-amber-900">
-            <ShieldCheck size={16} />
-            {role === "business_owner" ? "Business verification" : "Buyer verification"}
-          </p>
-          <p className="mt-1 text-xs leading-5 text-amber-800">
-            {role === "business_owner"
-              ? "Tell us which business document you will present. An admin must approve it before you can create branches and assign managers. Scanned uploads are handled outside this pilot."
-              : "Tell us which document you will present. An admin reviews buyer documents before your bidding privileges are trusted. Scanned uploads are handled outside this pilot."}
-          </p>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            <Field label="Document type" required>
-              <Select value={documentType} onChange={(event) => setDocumentType(event.target.value)}>
-                {documentTypes.map((type) => (
-                  <option key={type} value={type}>
-                    {type}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Field label="Reference / notes" hint="Optional">
+      {step === 2 ? (
+        <div className="space-y-4">
+          <div>
+            <h2 className="text-base font-semibold text-stone-900">Set up your account</h2>
+            <p className="mt-1 text-xs text-stone-500">Use an email you can access for verification.</p>
+          </div>
+          <SocialSignIn mode="register" role={role ?? undefined} nextPath="/dashboard" />
+          <Field label="Email address" required>
+            <Input
+              type="email"
+              required
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              placeholder="you@cropdirect.ph"
+              autoComplete="email"
+            />
+          </Field>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Password" hint="At least 6 characters" required>
               <Input
-                value={documentReference}
-                onChange={(event) => setDocumentReference(event.target.value)}
-                placeholder="DTI No. 1234567"
+                type="password"
+                required
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                placeholder="••••••••"
+                autoComplete="new-password"
+              />
+            </Field>
+            <Field label="Confirm password" required>
+              <Input
+                type="password"
+                required
+                value={confirm}
+                onChange={(event) => setConfirm(event.target.value)}
+                placeholder="••••••••"
+                autoComplete="new-password"
               />
             </Field>
           </div>
         </div>
       ) : null}
 
-      <Button type="submit" size="lg" className="w-full" loading={loading}>
-        Create account
-        {!loading ? <ArrowRight size={16} /> : null}
-      </Button>
+      {step === 3 ? (
+        <div className="space-y-4">
+          <div>
+            <h2 className="text-base font-semibold text-stone-900">Tell us about yourself</h2>
+            <p className="mt-1 text-xs text-stone-500">Use the name that matches your valid ID.</p>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field label="First name" required>
+              <Input
+                required
+                value={firstName}
+                onChange={(event) => setFirstName(event.target.value)}
+                placeholder="Maria"
+                autoComplete="given-name"
+              />
+            </Field>
+            <Field label="Middle name" hint="Optional">
+              <Input
+                value={middleName}
+                onChange={(event) => setMiddleName(event.target.value)}
+                placeholder="Clara"
+                autoComplete="additional-name"
+              />
+            </Field>
+            <Field label="Last name" required>
+              <Input
+                required
+                value={lastName}
+                onChange={(event) => setLastName(event.target.value)}
+                placeholder="Santos"
+                autoComplete="family-name"
+              />
+            </Field>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Birthday" required>
+              <Input
+                type="date"
+                required
+                value={birthdate}
+                max={today || undefined}
+                onChange={(event) => setBirthdate(event.target.value)}
+                autoComplete="bday"
+              />
+            </Field>
+            <Field
+              label="Mobile number"
+              hint="Philippine mobile number, e.g. 09XX XXX XXXX. We'll text a verification code."
+              required
+            >
+              <Input
+                type="tel"
+                required
+                value={phone}
+                onChange={(event) => setPhone(event.target.value)}
+                placeholder="0917 123 4567"
+                autoComplete="tel"
+                pattern={String.raw`(?:\+?63|0)?9\d{9}`}
+                title="Enter a valid Philippine mobile number"
+              />
+            </Field>
+          </div>
+        </div>
+      ) : null}
+
+      {step === 4 ? (
+        <div className="space-y-4">
+          <div>
+            <h2 className="text-base font-semibold text-stone-900">Company address</h2>
+            <p className="mt-1 text-xs text-stone-500">
+              {needsBusinessDetails
+                ? "Required for sellers and business owners before you can list or manage branches."
+                : "Optional for buyers — you can add these details later from your profile."}
+            </p>
+          </div>
+          <div className="rounded-xl border border-stone-200 bg-stone-50/60 p-4">
+            <BusinessFields
+              values={business}
+              onChange={updateBusiness}
+              required={needsBusinessDetails}
+            />
+          </div>
+          {needsDocuments ? (
+            <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4">
+              <p className="flex items-center gap-2 text-sm font-semibold text-amber-900">
+                <ShieldCheck size={16} />
+                {role === "business_owner" ? "Business verification" : "Buyer verification"}
+              </p>
+              <p className="mt-1 text-xs leading-5 text-amber-800">
+                {role === "business_owner"
+                  ? "Tell us which business document you will present. An admin must approve it before you can create branches and assign managers. Scanned uploads are handled outside this pilot."
+                  : "Tell us which document you will present. An admin reviews buyer documents before your bidding privileges are trusted. Scanned uploads are handled outside this pilot."}
+              </p>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <Field label="Document type" required>
+                  <Select value={documentType} onChange={(event) => setDocumentType(event.target.value)}>
+                    {documentTypes.map((type) => (
+                      <option key={type} value={type}>
+                        {type}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label="Reference / notes" hint="Optional">
+                  <Input
+                    value={documentReference}
+                    onChange={(event) => setDocumentReference(event.target.value)}
+                    placeholder="DTI No. 1234567"
+                  />
+                </Field>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      <div className="flex items-center gap-3">
+        {step > 1 ? (
+          <Button type="button" variant="outline" size="lg" onClick={handleBack} disabled={loading}>
+            <ArrowLeft size={16} /> Back
+          </Button>
+        ) : null}
+        {step < 4 ? (
+          <Button type="button" size="lg" className="flex-1" onClick={handleNext}>
+            Continue
+            <ArrowRight size={16} />
+          </Button>
+        ) : (
+          <Button type="submit" size="lg" className="flex-1" loading={loading}>
+            Create account
+            {!loading ? <ArrowRight size={16} /> : null}
+          </Button>
+        )}
+      </div>
 
       <p className="text-center text-sm text-stone-500">
         Already have an account?{" "}

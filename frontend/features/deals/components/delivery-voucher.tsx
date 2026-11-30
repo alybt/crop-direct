@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import type { Deal, DeliveryDetails } from "@/shared/types";
+import type { Deal, DeliveryDetails, DeliveryRouteMode } from "@/shared/types";
 import { useDeliveryDetails } from "@/shared/hooks/use-local-storage";
 import { useToast } from "@/shared/providers/toast-provider";
+import { calculateDeliveryRoute } from "@/shared/api/geoapify";
 import { createAdjustment, updateAdjustment } from "@/shared/api/resources";
 import { getErrorMessage } from "@/shared/api/client";
 import { dealQuantity, haversineKm, isTransportAdjustment } from "@/shared/lib/finance";
@@ -11,13 +12,30 @@ import { num, peso, round } from "@/shared/lib/format";
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
-import { Checkbox, Field, Input, Textarea } from "@/shared/ui/input";
+import { Checkbox, Field, Input, Select, Textarea } from "@/shared/ui/input";
 import { Alert } from "@/shared/ui/alert";
-import { CheckCircle, ExternalLink, MapPin, Truck } from "@/shared/ui/icons";
+import { CheckCircle, Clock, ExternalLink, MapPin, Truck } from "@/shared/ui/icons";
+
+const ROUTE_MODES: { value: DeliveryRouteMode; label: string }[] = [
+  { value: "drive", label: "Car" },
+  { value: "light_truck", label: "Light truck" },
+  { value: "truck", label: "Truck" },
+];
+
+const COORDINATE_KEYS = new Set<keyof DeliveryDetails>([
+  "pickupLat",
+  "pickupLng",
+  "dropoffLat",
+  "dropoffLng",
+]);
 
 function coordinate(value: string): number | null {
   const parsed = Number(value);
   return Number.isFinite(parsed) && value.trim() !== "" ? parsed : null;
+}
+
+function durationLabel(minutes: number): string {
+  return minutes < 1 ? "under 1 min" : `${Math.round(minutes)} min`;
 }
 
 export function DeliveryVoucher({ deal, onSaved }: { deal: Deal; onSaved?: () => void }) {
@@ -25,38 +43,86 @@ export function DeliveryVoucher({ deal, onSaved }: { deal: Deal; onSaved?: () =>
   const { toast } = useToast();
   const [form, setForm] = useState<DeliveryDetails>(value);
   const [saving, setSaving] = useState(false);
+  const [routeMode, setRouteMode] = useState<DeliveryRouteMode>(form.route?.mode ?? "drive");
+  const [calculatingRoute, setCalculatingRoute] = useState(false);
+  const [routeError, setRouteError] = useState("");
   const quantity = dealQuantity(deal);
   const transportAdjustment = (deal.adjustments ?? []).find(isTransportAdjustment);
 
   useEffect(() => {
-    if (ready) setForm(value);
+    if (ready) {
+      setForm(value);
+      setRouteMode(value.route?.mode ?? "drive");
+      setRouteError("");
+    }
   }, [ready, value]);
 
   const pickupLat = coordinate(form.pickupLat);
   const pickupLng = coordinate(form.pickupLng);
   const dropoffLat = coordinate(form.dropoffLat);
   const dropoffLng = coordinate(form.dropoffLng);
+  const hasCoordinates =
+    pickupLat !== null && pickupLng !== null && dropoffLat !== null && dropoffLng !== null;
+  const route = form.route ?? null;
 
   const distance = useMemo(() => {
-    if (pickupLat === null || pickupLng === null || dropoffLat === null || dropoffLng === null) {
-      return null;
-    }
+    if (!hasCoordinates) return null;
     return haversineKm(
-      { lat: pickupLat, lng: pickupLng },
-      { lat: dropoffLat, lng: dropoffLng },
+      { lat: pickupLat as number, lng: pickupLng as number },
+      { lat: dropoffLat as number, lng: dropoffLng as number },
     );
-  }, [pickupLat, pickupLng, dropoffLat, dropoffLng]);
+  }, [hasCoordinates, pickupLat, pickupLng, dropoffLat, dropoffLng]);
 
-  const mapsUrl =
-    pickupLat !== null && pickupLng !== null && dropoffLat !== null && dropoffLng !== null
-      ? `https://www.google.com/maps/dir/?api=1&origin=${pickupLat},${pickupLng}&destination=${dropoffLat},${dropoffLng}&travelmode=driving`
-      : null;
+  const mapsUrl = hasCoordinates
+    ? `https://www.google.com/maps/dir/?api=1&origin=${pickupLat},${pickupLng}&destination=${dropoffLat},${dropoffLng}&travelmode=driving`
+    : null;
 
   const transportCost = num(form.transportCost);
   const costPerKg = quantity > 0 ? round(transportCost / quantity) : 0;
 
   function set<K extends keyof DeliveryDetails>(key: K, next: DeliveryDetails[K]) {
-    setForm((current) => ({ ...current, [key]: next }));
+    setForm((current) => {
+      const updated: DeliveryDetails = { ...current, [key]: next };
+      if (COORDINATE_KEYS.has(key)) updated.route = null;
+      return updated;
+    });
+    if (COORDINATE_KEYS.has(key)) setRouteError("");
+  }
+
+  async function handleCalculateRoute() {
+    if (!hasCoordinates) {
+      setRouteError("Set both pickup and drop-off coordinates first.");
+      return;
+    }
+
+    setCalculatingRoute(true);
+    setRouteError("");
+    try {
+      const result = await calculateDeliveryRoute({
+        from: { lat: pickupLat as number, lng: pickupLng as number },
+        to: { lat: dropoffLat as number, lng: dropoffLng as number },
+        mode: routeMode,
+      });
+      const next: DeliveryDetails = { ...form, route: result };
+      setForm(next);
+      update(next);
+      toast({
+        title: "Delivery distance calculated",
+        description: `${result.distanceKm.toFixed(2)} km by road via Geoapify · about ${durationLabel(result.durationMinutes)}.`,
+        variant: "success",
+      });
+    } catch (reason: unknown) {
+      const message =
+        reason instanceof Error ? reason.message : "Could not calculate the delivery distance.";
+      setRouteError(message);
+      toast({
+        title: "Could not calculate delivery distance",
+        description: message,
+        variant: "error",
+      });
+    } finally {
+      setCalculatingRoute(false);
+    }
   }
 
   async function handleSave() {
@@ -104,7 +170,7 @@ export function DeliveryVoucher({ deal, onSaved }: { deal: Deal; onSaved?: () =>
             <Truck size={17} className="text-brand-700" /> Delivery voucher
           </CardTitle>
           <p className="mt-1 text-sm text-stone-500">
-            Optional pickup and drop-off route with Haversine distance and a Google Maps link.
+            Optional pickup and drop-off route with Geoapify road distance and a Google Maps link.
           </p>
         </div>
         <Badge tone={form.enabled ? "emerald" : "stone"} dot>
@@ -177,6 +243,36 @@ export function DeliveryVoucher({ deal, onSaved }: { deal: Deal; onSaved?: () =>
               </div>
             </div>
 
+            <div className="grid items-end gap-4 sm:grid-cols-[minmax(0,1fr)_auto]">
+              <Field label="Routing mode" hint="Used when Geoapify calculates the road distance.">
+                <Select
+                  value={routeMode}
+                  onChange={(event) => setRouteMode(event.target.value as DeliveryRouteMode)}
+                >
+                  {ROUTE_MODES.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={handleCalculateRoute}
+                loading={calculatingRoute}
+                disabled={!hasCoordinates}
+              >
+                <Truck size={14} /> {route ? "Recalculate distance" : "Calculate distance"}
+              </Button>
+            </div>
+
+            {routeError ? (
+              <Alert tone="error" title="Geoapify distance unavailable">
+                {routeError}
+              </Alert>
+            ) : null}
+
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Transport cost (₱)" hint="Recorded on the voucher, not charged by CropDirect.">
                 <Input
@@ -199,14 +295,29 @@ export function DeliveryVoucher({ deal, onSaved }: { deal: Deal; onSaved?: () =>
             <div className="grid gap-3 sm:grid-cols-3">
               <div className="rounded-xl bg-brand-50 p-3.5 ring-1 ring-brand-100">
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-brand-700">
-                  Straight-line distance
+                  Delivery distance
                 </p>
                 <p className="mt-1 text-lg font-semibold text-brand-900">
-                  {distance === null ? "Set coordinates" : `${distance.toFixed(2)} km`}
+                  {route
+                    ? `${route.distanceKm.toFixed(2)} km`
+                    : distance === null
+                      ? "Set coordinates"
+                      : `${distance.toFixed(2)} km`}
                 </p>
                 <p className="mt-0.5 text-[11px] text-brand-700/70">
-                  Haversine formula · not road distance
+                  {route ? (
+                    <span className="inline-flex items-center gap-1">
+                      <Clock size={11} /> Geoapify road route · ~{durationLabel(route.durationMinutes)}
+                    </span>
+                  ) : (
+                    "Straight-line estimate · not road distance"
+                  )}
                 </p>
+                {route && distance !== null ? (
+                  <p className="mt-1 text-[10px] text-brand-700/60">
+                    Straight line: {distance.toFixed(2)} km
+                  </p>
+                ) : null}
               </div>
               <div className="rounded-xl bg-stone-50 p-3.5 ring-1 ring-stone-200">
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-stone-500">
@@ -240,8 +351,8 @@ export function DeliveryVoucher({ deal, onSaved }: { deal: Deal; onSaved?: () =>
             </div>
 
             <Alert tone="info">
-              Route details stay in this browser. Transport cost is saved on the deal and deducted
-              from True Net Profit.
+              Route details and the calculated distance stay in this browser. Transport cost is
+              saved on the deal and deducted from True Net Profit.
             </Alert>
 
             <div className="flex items-center justify-between gap-3">

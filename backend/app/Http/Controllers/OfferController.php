@@ -3,10 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Models\Offer;
-use Illuminate\Database\QueryException;
+use App\Models\Listing;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class OfferController extends Controller
 {
@@ -47,24 +48,31 @@ class OfferController extends Controller
 
     public function store(Request $request): JsonResponse
     {
+        $buyer = $request->user();
+        abort_unless($buyer->activeRole() === 'buyer', 403);
+
         $validated = $request->validate([
-            'buyer_id' => 'required|exists:users,id',
             'listing_id' => 'required|exists:listings,id',
             'offered_price_per_kg' => 'required|numeric|min:0',
             'valid_until' => 'nullable|date',
-            'password' => 'nullable|string|max:255',
-            'role' => 'nullable|in:admin,manager,buyer',
-            'status' => 'nullable|string|max:50',
-            'verification' => 'nullable|string|max:50',
+            'status' => 'sometimes|in:pending',
         ]);
 
-        if ($this->hasActiveOffer($validated['buyer_id'], $validated['listing_id'])) {
-            return response()->json([
-                'message' => 'You already have an active offer on this lot. Update or withdraw it before bidding again.',
-            ], 422);
-        }
+        $offer = DB::transaction(function () use ($buyer, $validated) {
+            $listing = Listing::lockForUpdate()->findOrFail($validated['listing_id']);
+            abort_unless($listing->stock?->cycle, 409, 'Bidding is closed for this listing.');
+            abort_if($listing->stock?->cycle?->farmer_id === $buyer->id, 403, 'You cannot bid on your own listing.');
+            abort_if($this->hasActiveOffer($buyer->id, $listing->id), 422,
+                'You already have an active offer on this lot. Update or withdraw it before bidding again.');
+            abort_if(($listing->status ?? 'available') !== 'available' || $listing->hasAwardedOffer(), 409, 'Bidding is closed for this listing.');
 
-        $offer = Offer::create($validated);
+            return $listing->offers()->create([
+                ...$validated,
+                'buyer_id' => $buyer->id,
+                'status' => Offer::PENDING,
+                'verification' => $buyer->verification,
+            ]);
+        });
 
         $offer->load([
             'buyer',
@@ -93,18 +101,26 @@ class OfferController extends Controller
 
     public function update(Request $request, Offer $offer): JsonResponse
     {
-        $validated = $request->validate([
-            'buyer_id' => 'sometimes|required|exists:users,id',
-            'listing_id' => 'sometimes|required|exists:listings,id',
-            'offered_price_per_kg' => 'sometimes|required|numeric|min:0',
-            'valid_until' => 'nullable|date',
-            'password' => 'nullable|string|max:255',
-            'role' => 'nullable|in:admin,manager,buyer',
-            'status' => 'nullable|string|max:50',
-            'verification' => 'nullable|string|max:50',
-        ]);
+        $user = $request->user();
+        abort_unless($user->activeRole() === 'buyer' || $user->actingAsSeller(), 403);
+        abort_unless(Offer::visibleTo($user)->whereKey($offer->id)->exists(), 404);
 
-        $offer->update($validated);
+        $validated = $user->actingAsSeller()
+            ? $request->validate(['status' => 'required|in:rejected'])
+            : $request->validate([
+                'offered_price_per_kg' => 'sometimes|required|numeric|min:0',
+                'valid_until' => 'nullable|date',
+                'status' => 'sometimes|in:pending,withdrawn',
+            ]);
+
+        $offer = DB::transaction(function () use ($offer, $user, $validated) {
+            $listing = Listing::lockForUpdate()->findOrFail($offer->listing_id);
+            $current = $listing->offers()->visibleTo($user)->findOrFail($offer->id);
+            abort_if($current->status !== Offer::PENDING || $listing->hasAwardedOffer(), 409, 'This offer is no longer open.');
+            $current->update($validated);
+
+            return $current;
+        });
 
         $offer->load([
             'buyer',
@@ -117,17 +133,20 @@ class OfferController extends Controller
         return response()->json($offer);
     }
 
-    public function destroy(Offer $offer): JsonResponse
+    public function destroy(Request $request, Offer $offer): JsonResponse
     {
-        try {
-            $offer->delete();
-            return response()->json(null, 204);
-        } catch (QueryException $e) {
-            return response()->json([
-                'message' => 'Cannot delete offer because active deals reference it.',
-                'error' => $e->getMessage()
-            ], 409);
-        }
+        $user = $request->user();
+        abort_unless($user->activeRole() === 'buyer', 403);
+        abort_unless(Offer::visibleTo($user)->whereKey($offer->id)->exists(), 404);
+
+        DB::transaction(function () use ($offer, $user) {
+            $listing = Listing::lockForUpdate()->findOrFail($offer->listing_id);
+            $current = $listing->offers()->visibleTo($user)->findOrFail($offer->id);
+            abort_if($current->status !== Offer::PENDING || $listing->hasAwardedOffer(), 409, 'This offer is no longer open.');
+            $current->delete();
+        });
+
+        return response()->json(null, 204);
     }
 
     /**

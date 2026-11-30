@@ -99,6 +99,11 @@ class ListingController extends Controller
                 'offers.buyer'
             ])->exposePuhunanTo($request->user('sanctum'))
         );
+        $listing->load(['stock.cycle.crop', 'stock.cycle.crops', 'stock.cycle.farmer']);
+        $listing->hideFinancialsFor($request->user('sanctum'));
+        $listing->setAttribute('bidding_closed', $listing->hasAwardedOffer());
+
+        return response()->json($listing);
     }
 
     public function update(Request $request, Listing $listing): JsonResponse

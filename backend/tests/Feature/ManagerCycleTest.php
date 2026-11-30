@@ -22,6 +22,9 @@ class ManagerCycleTest extends TestCase
     {
         parent::setUp();
         $this->seed(DatabaseSeeder::class);
+        $actor = \App\Models\User::where('email', 'manager@cropdirect.ph')->firstOrFail();
+        $actor->sellerApplication()->updateOrCreate([], ['status' => 'approved']);
+        \Laravel\Sanctum\Sanctum::actingAs($actor);
     }
 
     public function test_manager_can_create_mango_cycle_with_tree_count_and_expected_yield_without_upfront_profit(): void

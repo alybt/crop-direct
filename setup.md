@@ -216,7 +216,13 @@ NEXT_PUBLIC_API_URL=http://localhost:8000
 # Optional — social sign-in (see 3f). Leave blank to hide the Google buttons.
 NEXT_PUBLIC_SUPABASE_URL=
 NEXT_PUBLIC_SUPABASE_ANON_KEY=
+
+# Optional — server-only Geoapify key for delivery road distance.
+# Leave blank to keep the offline straight-line estimate.
+GEOAPIFY_API_KEY=
 ```
+
+To enable Geoapify distance, create a free key at <https://myprojects.geoapify.com/>, put it in `GEOAPIFY_API_KEY`, and restart `next dev`. The delivery voucher then calls `/api/geoapify/distance`, which keeps the key on the server. Without a key, the voucher still shows the Haversine straight-line estimate.
 
 Start the dev server:
 

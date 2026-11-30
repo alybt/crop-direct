@@ -75,9 +75,10 @@ Daily-wage sprayers are recorded as production costs and do not receive a profit
 | Payments | Deal detail | Records manual payments with an optional receipt/photo upload, starts PayRex hosted checkout, and flags balances that pass their seller-set due date |
 | Balance / installments (utang) | Deal detail | Records unpaid money as a balance, splits it into dated installments, tracks partial settlement, and can make the balance due when delivery is accepted |
 | PayRex integration | Deal detail and webhook | Creates checkout sessions, confirms returns, verifies webhooks, and marks payments as paid or expired |
-| Inspection and resolution | Deal detail | Records passed/failed inspections; failed goods can be repriced, cancelled, or rejected and returned as a whole lot |
+| Inspection and resolution | Deal detail | Records passed/partial/failed inspections; deducts sira (damaged) and kulang (missing) kg, recomputes the bill, and lets a shortfall be covered by another delivery |
+| Sira / kulang deductions | Deal detail | Accepts a partially damaged or short delivery, subtracts the lost kg from the billable quantity, or schedules a replacement trip for the shortage |
 | Refunds | Deal detail | Buyer requests a refund; seller/admin records the refund, including PayRex refunds |
-| Delivery voucher | Deal detail | Generates route/location details and records transport cost as a deal adjustment |
+| Delivery voucher | Deal detail | Generates route/location details, calculates road distance with Geoapify, and records transport cost as a deal adjustment |
 | Messaging | `/messages` | Chat between buyers, managers, and admins |
 | Analytics and profit sharing | `/analytics` | Reviews farm/platform economics, deal status mix, verification counts, and profit-share distribution |
 
@@ -145,6 +146,8 @@ Offline payments can include a JPG, PNG, WebP, or PDF receipt (up to 5 MB), and 
 When the buyer cannot pay cash in full, the outstanding amount is recorded as **Balance** rather than treated as a received payment. For example, a ₱50,000 deal with ₱30,000 recorded leaves ₱20,000 of balance. The seller can set payment terms, record that balance, and split it into installments with their own due dates. Each installment tracks partial payments until it is fully settled; scheduled balance cannot exceed the deal's outstanding amount. If the terms say **collect on delivery**, pending installments without a deadline get today's due date as soon as all delivery trips are accepted (or the legacy whole-lot inspection passes). A passed installment deadline flags the deal as overdue just like the deal-wide due date.
 
 When one vehicle cannot carry an order, the manager can split it into **delivery trips**. Each trip stores its own quantity, vehicle, driver, departure/arrival dates, and inspection result; the scheduled total cannot exceed the deal quantity. Partially delivered trips keep the deal open, full acceptance of every trip moves it to `inspected`, and an unresolved trip leaves it in `checking` for resolution. Deals without trips keep the original single-delivery buttons.
+
+At inspection the buyer can accept a trip or the whole lot with **sira** (damaged kg) and **kulang** (missing kg) deductions. The agreed price per kg does not change; instead the bill is recomputed from `billable kg = ordered kg − deductions` (returned or rejected trips contribute zero). A shortfall also frees capacity so the manager can schedule another delivery for the lost kg, which restores the original bill when that replacement is accepted. Both the API and the UI expose the derived `billable_kg`, `deducted_kg`, and `bill_total`, and unpaid balances are capped at the recomputed total.
 
 ---
 
@@ -296,7 +299,7 @@ Side paths:
 
 `planned` → `in_transit` → `arrived` → `inspected` or `returned`
 
-Trip quantities are capped at the deal quantity. Partial trips keep the deal in transit; once all trips are resolved and fully accepted the deal becomes `inspected`, while any unresolved trip keeps it in `checking`. Deals with no delivery trips keep the legacy single-delivery flow.
+Trip quantities are capped at the deal quantity. Partial trips keep the deal in transit; once all trips are resolved and at least one is accepted the deal becomes `inspected` (even if sira/kulang reduced the billable quantity), while an unresolved trip keeps it in `checking`. Deals with no delivery trips keep the legacy single-delivery flow. A trip can be accepted with `sira`/`kulang` kg deducted, returned, or covered by a linked replacement trip.
 
 ### Payments
 
@@ -330,3 +333,17 @@ An installment starts as a recorded **Balance**. Payments linked to it increase 
 - Unpaid balance is persisted in `deal_installments`; the deal detail API includes `installments` and `payment_terms`/`collect_on_delivery`. Installment payments are recorded manually and linked to the `payments` ledger; PayRex checkout remains for general deal payments.
 - Delivery route details are stored in browser `localStorage`; only the transport cost is persisted as a deal adjustment.
 - `discount_approved` and `discount_rejected` exist as recognized deal statuses, but the current lower-price flow applies the revised price directly.
+
+## Production stage dates
+
+In the Manager workspace, open **Puhunan Tracker**, select a crop cycle, and use **Production timeline & expense records**. Cycle-level `starting_date`, `end_date`, `date_from`, `date_to`, and `length_days` continue to describe the whole-cycle plan. Stage records are stored separately in `production_stages`, with one row per cycle and stage.
+
+New cycles require both planned dates. The planned length counts the start and end dates, so a same-day cycle lasts one day. Schedule edits recalculate the planned length. Existing lengths are retained until the schedule is edited, and actual harvest completion can occur after the planned cycle end.
+
+- **Start Stage** records the actual start and a crop-appropriate estimate in whole days. For Planning, the cycle's planned start is suggested when it is on or before today. Each following stage suggests the preceding stage's actual completion date. Maintenance can start once Bagging has started and can overlap it. Other recorded predecessors must finish by the following stage's start. Same-day transitions are allowed.
+- **Edit Schedule** updates the start date or estimate. The expected end date is the start plus the estimate minus one day. A stage without a recorded start is **Not Started**. A started stage becomes **Overdue** the day after its expected end if it still has no actual end.
+- **Mark as Completed** defaults to today in Philippine time. The actual end must be between the start date and today. Actual duration counts both endpoints, and schedule variance is the signed difference between actual and expected end dates. Completion retains the estimate. **Correct Dates** validates the revised dates against adjacent and other recorded stages. Changed dates and estimates are retained with the editor and edit timestamp in the stage's revision history.
+- **Harvest** records the first actual harvest day and the final harvest day, even when harvesting spans multiple days. Enter the yield and grades through **Harvest & Stock**. Completion requires at least one stock record for that cycle, including a zero-yield record where applicable. The cycle becomes **Ended** after all six stages have actual ends and harvest has been recorded. An archived cycle retains its archived status.
+- Existing cycles begin with empty stage histories. Managers can explicitly enter known dates at or before the legacy stage marker if the preceding stage has no record. To close a tracked cycle through the timeline, record the actual dates for each required stage. Historical dates are never inferred from the whole-cycle plan.
+
+The stage API uses the existing Seller workspace access rules. Cycle details include `production_stages`, with expected dates, durations, variance, and overdue status calculated from the stored dates. Stage actions post to `/api/cycles/{cycle}/production-stages/{stage}` using `start`, `schedule`, `complete`, or `correct`. Stock, expenses, calculations, and whole-cycle dates retain their existing data and API fields.

@@ -86,13 +86,16 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
 
   const { data, loading, error, refetch } = useAsync<ListingDetailData>(async () => {
     const listing = await getListing(listingId);
-    const cycleId = listing.stock?.cycle_id;
+    const ownsListing = listing.stock?.cycle?.farmer_id === user?.id;
+    const cycleId = user?.role === "admin" || (ownsListing && user?.role === "manager" && user.seller_status === "approved")
+      ? listing.stock?.cycle_id
+      : undefined;
     const [offers, cycle] = await Promise.all([
-      listOffers({ listing_id: listingId }),
+      user ? listOffers({ listing_id: listingId }) : Promise.resolve([]),
       cycleId ? getCycle(cycleId) : Promise.resolve(null),
     ]);
     return { listing, offers, cycle };
-  }, [listingId]);
+  }, [listingId, user?.id, user?.role, user?.seller_status]);
 
   if (loading && !data) {
     return <PageLoading label="Loading listing details…" />;
@@ -115,7 +118,8 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
   }
 
   const { listing, offers, cycle } = data;
-  const isOwner = user?.role === "manager" && listing.stock?.cycle?.farmer_id === user.id;
+  const ownsListing = listing.stock?.cycle?.farmer_id === user?.id;
+  const isOwner = ownsListing && user?.role === "manager" && user.seller_status === "approved";
   const isAdmin = user?.role === "admin";
   const isBuyer = user?.role === "buyer";
   const available = listingAvailable(listing);
@@ -284,7 +288,9 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
             </CardContent>
           </Card>
 
-          {isBuyer ? (
+          {isBuyer && ownsListing ? (
+            <Alert tone="info" title="Your listing">You cannot bid on your own listing.</Alert>
+          ) : isBuyer ? (
             <BuyerOfferCard
               listing={listing}
               available={available}
@@ -292,7 +298,6 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
               myOffer={myOffer}
               canSubmitNewOffer={canSubmitNewOffer}
               verification={user?.verification ?? "unverified"}
-              buyerId={user?.id ?? 0}
               onSaved={(message) => {
                 toast({ title: message, variant: "success" });
                 refetch();
@@ -469,7 +474,6 @@ function BuyerOfferCard({
   myOffer,
   canSubmitNewOffer,
   verification,
-  buyerId,
   onSaved,
 }: {
   listing: Listing;
@@ -478,13 +482,13 @@ function BuyerOfferCard({
   myOffer: Offer | undefined;
   canSubmitNewOffer: boolean;
   verification: string;
-  buyerId: number;
   onSaved: (message: string) => void;
 }) {
   const pending = myOffer?.status === "pending";
   const verified = verification === "verified";
-  const canEdit = pending;
-  const canCreateNew = canSubmitNewOffer && !pending;
+  const biddingOpen = (listing.status ?? "available") === "available" && !listing.bidding_closed;
+  const canEdit = biddingOpen && pending;
+  const canCreateNew = biddingOpen && canSubmitNewOffer && !pending;
   const showForm = verified && (canEdit || canCreateNew);
   const [price, setPrice] = useState(
     String(num(myOffer?.offered_price_per_kg ?? listing.asking_price_per_kg)),
@@ -519,12 +523,9 @@ function BuyerOfferCard({
         onSaved("Private offer updated");
       } else {
         await createOffer({
-          buyer_id: buyerId,
           listing_id: listing.id,
           offered_price_per_kg: priceValue,
           valid_until: validUntil || null,
-          status: "pending",
-          verification,
         });
         onSaved("Private offer submitted");
       }
@@ -579,14 +580,15 @@ function BuyerOfferCard({
               {offerClosedMessage(myOffer)}
             </Alert>
           ) : (
-            <Alert tone="info" title="This offer is still active">
-              The seller accepted your offer and a deal is in progress. Check your deals page for the
-              next steps.
-              <div className="mt-2">
+            <Alert tone="info" title={OFFER_STATUS_LABELS[myOffer.status ?? ""] ?? "Offer closed"}>
+              {myOffer.status === "accepted"
+                ? "The seller awarded your offer. Open Deals for the next steps."
+                : myOffer.status === "lost" ? "The seller selected another offer." : "This offer is closed."}
+              {myOffer.status === "accepted" ? <div className="mt-2">
                 <LinkButton href="/deals" size="sm">
                   Open deals
                 </LinkButton>
-              </div>
+              </div> : null}
             </Alert>
           )
         ) : null}

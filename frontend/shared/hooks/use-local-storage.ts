@@ -47,6 +47,7 @@ const emptyDelivery: DeliveryDetails = {
   transportCost: "0",
   notes: "",
   updatedAt: "",
+  route: null,
 };
 
 export function useDeliveryDetails(dealId: number) {
