@@ -1,6 +1,6 @@
 import type { Cycle } from "@/shared/types";
 import { CYCLE_STATUS_LABELS, CYCLE_STATUS_TONES } from "@/shared/constants";
-import { dateLabel, titleCase } from "@/shared/lib/format";
+import { dateLabel, num, plainNumber, titleCase } from "@/shared/lib/format";
 
 export type CycleStatusTone = "emerald" | "amber" | "stone" | "red" | "blue" | "violet";
 
@@ -57,6 +57,68 @@ export function cropName(cycle: Cycle): string {
   return cycle.crop?.crop_name ?? "Unassigned crop";
 }
 
+export interface CycleCropQuantity {
+  cropId: number;
+  name: string;
+  quantity: number | null;
+}
+
+/**
+ * Prefer the pivot rows so a cycle with several crops shows each quantity.
+ * Cycles created before the pivot exists still fall back to the legacy
+ * `crop_id`/`tree_count` pair.
+ */
+export function cycleCropQuantities(cycle: Cycle): CycleCropQuantity[] {
+  const rows = cycle.crops ?? [];
+  if (rows.length === 0) {
+    if (!cycle.crop_id && !cycle.crop) return [];
+    return [
+      {
+        cropId: cycle.crop_id || cycle.crop?.id || 0,
+        name: cropName(cycle),
+        quantity: cycle.tree_count == null ? null : num(cycle.tree_count),
+      },
+    ];
+  }
+
+  return rows.map((row) => ({
+    cropId: row.pivot?.crop_id ?? row.id,
+    name: row.crop_name ?? cropName(cycle),
+    quantity: row.pivot?.quantity == null ? null : num(row.pivot.quantity),
+  }));
+}
+
+/** Every crop that should see this cycle in crop-scoped dropdowns. */
+export function cycleCropIds(cycle: Cycle): number[] {
+  return [...new Set(cycleCropQuantities(cycle).map((row) => row.cropId))].filter(Boolean);
+}
+
+/** Total tree/plant count across every crop in the cycle. */
+export function cycleTotalQuantity(cycle: Cycle): number | null {
+  const quantities = cycleCropQuantities(cycle)
+    .map((row) => row.quantity)
+    .filter((quantity): quantity is number => quantity !== null);
+  if (quantities.length === 0) return null;
+  return quantities.reduce((total, quantity) => total + quantity, 0);
+}
+
+/** Short labels suitable for badges: "Mango Tree · 80 plants". */
+export function cycleCropQuantityLabels(cycle: Cycle): string[] {
+  return cycleCropQuantities(cycle).flatMap((row) =>
+    row.quantity === null ? [] : [`${row.name} · ${plainNumber(row.quantity, 0)} plants`],
+  );
+}
+
+/** Badge label for a cycle: the single crop name, or "Mixed crops". */
+export function cycleCropNamesLabel(cycle: Cycle): string {
+  return cycleCropIds(cycle).length > 1 ? "Mixed crops" : cropName(cycle);
+}
+
+export function cycleCropSummary(cycle: Cycle): string {
+  const labels = cycleCropQuantityLabels(cycle);
+  return labels.length > 0 ? labels.join(" · ") : "Plant count not set";
+}
+
 export interface CropCycleGroup {
   id: number;
   name: string;
@@ -67,10 +129,15 @@ export interface CropCycleGroup {
 export function groupCyclesByCrop(cycles: Cycle[]): CropCycleGroup[] {
   const groups = new Map<number, CropCycleGroup>();
   for (const cycle of cycles) {
-    const id = cycle.crop_id;
-    const group = groups.get(id) ?? { id, name: cropName(cycle), cycles: [] };
-    group.cycles.push(cycle);
-    groups.set(id, group);
+    const quantities = cycleCropQuantities(cycle);
+    for (const id of cycleCropIds(cycle)) {
+      const name = quantities.find((row) => row.cropId === id)?.name ?? cropName(cycle);
+      const group = groups.get(id) ?? { id, name, cycles: [] };
+      if (!group.cycles.includes(cycle)) {
+        group.cycles.push(cycle);
+      }
+      groups.set(id, group);
+    }
   }
   return [...groups.values()]
     .map((group) => ({

@@ -44,6 +44,7 @@ import {
   peso,
   titleCase,
 } from "@/shared/lib/format";
+import { cycleCropSummary } from "@/shared/lib/cycles";
 import { PageHeader } from "@/shared/ui/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
 import { Badge } from "@/shared/ui/badge";
@@ -230,7 +231,7 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
                     <p className="text-xs font-semibold text-stone-800">Transportation</p>
                     <p className="mt-0.5 text-[11px] text-stone-500">
                       {listing.is_transportation_avail
-                        ? "Seller can arrange delivery. A delivery voucher can record GPS distance and transport cost."
+                        ? "Seller can arrange delivery. Deliver trips can record GPS distance and delivery cost."
                         : "Buyer arranges pickup from the farm."}
                     </p>
                   </div>
@@ -297,7 +298,7 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
                 <Badge tone={VERIFICATION_TONES[verification] ?? "stone"} dot>
                   {VERIFICATION_LABELS[verification] ?? "Not submitted"}
                 </Badge>
-                {cycle ? <Badge tone="stone">{cycle.tree_count ?? "—"} trees</Badge> : null}
+                {cycle ? <Badge tone="stone">{cycleCropSummary(cycle)}</Badge> : null}
               </div>
               <div className="mt-4 space-y-2 border-t border-stone-100 pt-3 text-xs">
                 <div className="flex justify-between gap-2">
@@ -385,7 +386,7 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
             <CardContent className="space-y-2 text-xs text-stone-600">
               <p className="flex items-center gap-2">
                 <Truck size={14} className="text-brand-700" />
-                Optional delivery voucher after deal lock-in
+                Deliver trips with route details after deal lock-in
               </p>
               <p className="flex items-center gap-2">
                 <MapPin size={14} className="text-brand-700" />

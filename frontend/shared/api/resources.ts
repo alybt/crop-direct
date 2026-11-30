@@ -198,7 +198,9 @@ export function getCycle(id: number): Promise<Cycle> {
 export function createCycle(payload: {
   crop_id: number;
   farmer_id: number;
+  /** Legacy single-crop count; use `crops` for per-crop quantities. */
   tree_count?: number | null;
+  crops?: Array<{ crop_id: number; quantity?: number | null }>;
   total_puhunan?: number | null;
   status?: string;
   target_profit?: number | null;
@@ -488,6 +490,11 @@ export function updateDeal(id: number, payload: Partial<Deal>): Promise<Deal> {
   return patchOne<Deal>(`/api/deals/${id}`, payload);
 }
 
+/** Reconcile due Interest rows without creating future-dated entries. */
+export function syncDealInterest(id: number): Promise<Deal> {
+  return postOne<Deal>(`/api/deals/${id}/sync-interest`, {});
+}
+
 export function resolveDeal(
   id: number,
   payload: {
@@ -520,7 +527,13 @@ export function createDealDelivery(payload: {
   departure_date?: string | null;
   arrival_date?: string | null;
   status?: "planned" | "in_transit" | "arrived" | "inspected" | "returned";
+  inspection_status?: string | null;
+  accepted?: boolean | null;
   notes?: string | null;
+  damaged_kg?: number | null;
+  missing_kg?: number | null;
+  deduction_reason?: string | null;
+  replaces_delivery_id?: number | null;
 }): Promise<DealDelivery> {
   return postOne<DealDelivery>("/api/deal-deliveries", payload);
 }
@@ -589,6 +602,9 @@ export function createInspection(payload: {
   accepted?: boolean;
   status?: string;
   reason?: string | null;
+  damaged_kg?: number | null;
+  missing_kg?: number | null;
+  deduction_reason?: string | null;
 }): Promise<DealInspection> {
   return postOne<DealInspection>("/api/deal-inspections", payload);
 }
@@ -652,16 +668,9 @@ export function confirmPayrexCheckout(paymentId: number): Promise<Deal> {
   return postOne<Deal>(`/api/payrex/checkout/${paymentId}/confirm`, {});
 }
 
-export type RefundOption = "full" | "percentage" | "custom";
-
-export interface RefundOptionPayload {
-  refund_type?: RefundOption;
-  refund_percentage?: number | null;
-}
-
 export function requestRefund(
   id: number,
-  payload: { amount?: number; reason?: string } & RefundOptionPayload = {},
+  payload: { amount?: number; reason?: string } = {},
 ): Promise<Refund> {
   return postOne<Refund>(`/api/deals/${id}/request-refund`, payload);
 }
@@ -669,11 +678,11 @@ export function requestRefund(
 export function recordRefund(
   id: number,
   payload: {
-    amount?: number;
+    amount: number;
     refunded_at?: string | null;
     refund_note?: string | null;
     via_payrex?: boolean;
-  } & RefundOptionPayload,
+  },
 ): Promise<Refund> {
   return postOne<Refund>(`/api/deals/${id}/refund`, payload);
 }

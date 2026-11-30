@@ -38,6 +38,8 @@ class DealDeliveryController extends Controller
         $validated = $request->validate($this->rules());
 
         $deal = Deal::findOrFail($validated['deal_id']);
+        $this->ensureDeductionsFit($validated, null);
+        $this->ensureReplacementBelongsToDeal($validated, $deal);
         $this->ensureCapacity($deal, (float) $validated['quantity_kg']);
 
         $validated['trip_number'] = $validated['trip_number'] ?? ((int) $deal->deliveries()->max('trip_number') + 1);
@@ -63,6 +65,9 @@ class DealDeliveryController extends Controller
         $targetDeal = array_key_exists('deal_id', $validated)
             ? Deal::findOrFail($validated['deal_id'])
             : $previousDeal;
+
+        $this->ensureDeductionsFit($validated, $dealDelivery);
+        $this->ensureReplacementBelongsToDeal($validated, $targetDeal, $dealDelivery->id);
 
         if (array_key_exists('quantity_kg', $validated) || $targetDeal->id !== $previousDeal->id) {
             $quantity = array_key_exists('quantity_kg', $validated)
@@ -130,13 +135,65 @@ class DealDeliveryController extends Controller
             'accepted' => $prefix('nullable|boolean'),
             'reason' => $prefix('nullable|string|max:2000'),
             'notes' => $prefix('nullable|string|max:2000'),
+            'damaged_kg' => $prefix('nullable|numeric|min:0'),
+            'missing_kg' => $prefix('nullable|numeric|min:0'),
+            'deduction_reason' => $prefix('nullable|string|max:2000'),
+            'replaces_delivery_id' => $prefix('nullable|exists:deal_deliveries,id'),
         ];
     }
 
-    /** A deal's trips may cover the order, but never schedule more than it. */
+    /** Sira + kulang can never be more than the quantity that actually arrived. */
+    private function ensureDeductionsFit(array $validated, ?DealDelivery $delivery): void
+    {
+        $quantity = array_key_exists('quantity_kg', $validated)
+            ? (float) $validated['quantity_kg']
+            : (float) ($delivery?->quantity_kg ?? 0);
+        $damaged = array_key_exists('damaged_kg', $validated)
+            ? (float) $validated['damaged_kg']
+            : (float) ($delivery?->damaged_kg ?? 0);
+        $missing = array_key_exists('missing_kg', $validated)
+            ? (float) $validated['missing_kg']
+            : (float) ($delivery?->missing_kg ?? 0);
+
+        if ($damaged + $missing > $quantity + 0.01) {
+            throw ValidationException::withMessages([
+                'damaged_kg' => ['Sira and kulang cannot exceed the quantity of this trip.'],
+            ]);
+        }
+    }
+
+    private function ensureReplacementBelongsToDeal(array $validated, Deal $deal, ?int $exceptId = null): void
+    {
+        if (! array_key_exists('replaces_delivery_id', $validated) || ! $validated['replaces_delivery_id']) {
+            return;
+        }
+
+        $replaced = DealDelivery::findOrFail($validated['replaces_delivery_id']);
+        if ((int) $replaced->deal_id !== (int) $deal->id || (int) $replaced->id === $exceptId) {
+            throw ValidationException::withMessages([
+                'replaces_delivery_id' => ['The replacement must point to another trip in this deal.'],
+            ]);
+        }
+    }
+
+    /** Kilograms this trip still consumes from the ordered quantity. */
+    private function contributionKg(DealDelivery $delivery): float
+    {
+        $status = strtolower((string) $delivery->status);
+        if ($status === 'returned' || ($status === 'inspected' && $delivery->accepted === false)) {
+            return 0.0;
+        }
+
+        return $delivery->billableKg();
+    }
+
+    /**
+     * Trips may cover the order, but never schedule more than it. Deducted and
+     * returned kilograms free up capacity for a replacement delivery.
+     */
     private function ensureCapacity(Deal $deal, float $quantity, ?int $exceptId = null): void
     {
-        $order = (float) ($deal->offer?->listing?->quantity_kg ?? 0);
+        $order = $deal->orderQuantity();
         if ($order <= 0) {
             return;
         }
@@ -146,7 +203,7 @@ class DealDeliveryController extends Controller
             $query->where('id', '!=', $exceptId);
         }
 
-        $used = (float) $query->sum('quantity_kg');
+        $used = (float) $query->get()->sum(fn (DealDelivery $delivery) => $this->contributionKg($delivery));
         if ($used + $quantity <= $order + 0.01) {
             return;
         }
@@ -158,8 +215,9 @@ class DealDeliveryController extends Controller
     }
 
     /**
-     * Keep the deal status useful while trips move independently:
-     * partial trips keep it in transit, full acceptance moves it to inspected.
+     * Keep the deal status useful while trips move independently: partial trips
+     * keep it in transit and a fully inspected, accepted lot moves to inspected
+     * even when sira/kulang reduced the billable quantity.
      */
     private function syncDealStatus(Deal $deal): void
     {
@@ -175,14 +233,13 @@ class DealDeliveryController extends Controller
         $resolved = $deliveries->filter(
             fn (DealDelivery $delivery) => in_array($delivery->status, ['inspected', 'returned'], true)
         );
-        $accepted = (float) $resolved->where('accepted', true)->sum('quantity_kg');
-        $order = (float) ($deal->offer?->listing?->quantity_kg ?? 0);
+        $hasAccepted = $resolved->contains(fn (DealDelivery $delivery) => $delivery->accepted === true);
         $allResolved = $resolved->count() === $deliveries->count();
         $anyStarted = $deliveries->contains(
             fn (DealDelivery $delivery) => $delivery->status !== 'planned'
         );
 
-        if ($allResolved && $accepted > 0 && ($order <= 0 || $accepted >= $order - 0.01)) {
+        if ($allResolved && $hasAccepted) {
             $status = 'inspected';
         } elseif ($allResolved) {
             $status = 'checking';

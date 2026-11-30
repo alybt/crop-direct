@@ -1,5 +1,6 @@
 "use client";
 
+import { cycleCropIds } from "@/shared/lib/cycles";
 import { Field, Select } from "@/shared/ui/input";
 import type { Crop, Cycle } from "@/shared/types";
 
@@ -7,7 +8,9 @@ export const ALL_CROPS = "all";
 export type CropSelection = number | typeof ALL_CROPS;
 
 export function cyclesForCrop(cycles: Cycle[], cropId: CropSelection): Cycle[] {
-  return cropId === ALL_CROPS ? cycles : cycles.filter((cycle) => cycle.crop_id === cropId);
+  return cropId === ALL_CROPS
+    ? cycles
+    : cycles.filter((cycle) => cycleCropIds(cycle).includes(cropId));
 }
 
 export function CropScopeSelect({
@@ -23,7 +26,9 @@ export function CropScopeSelect({
 }) {
   const counts = new Map<number, number>();
   for (const cycle of cycles) {
-    counts.set(cycle.crop_id, (counts.get(cycle.crop_id) ?? 0) + 1);
+    for (const id of cycleCropIds(cycle)) {
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
   }
 
   return (

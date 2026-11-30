@@ -37,6 +37,8 @@ import {
 import { addDaysInput, dateLabel, kg, num, peso, titleCase, todayInput } from "@/shared/lib/format";
 import {
   cropName,
+  cycleCropNamesLabel,
+  cycleCropQuantityLabels,
   currentCycle,
   cycleOptionLabel,
   cycleStatusLabel,
@@ -319,7 +321,7 @@ export function PuhunanView() {
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <Badge tone="emerald" dot>
-                  {cropName(selectedCycle)}
+                  {cycleCropNamesLabel(selectedCycle)}
                 </Badge>
                 <Badge tone={cycleStatusTone(selectedCycle.status)} dot>
                   {cycleStatusLabel(selectedCycle.status)}
@@ -328,11 +330,11 @@ export function PuhunanView() {
                   <Calendar size={12} /> {dateLabel(selectedCycle.date_from)} –{" "}
                   {dateLabel(selectedCycle.date_to)}
                 </Badge>
-                {selectedCycle.tree_count ? (
-                  <Badge tone="stone">
-                    <Leaf size={12} /> {selectedCycle.tree_count} plants
+                {cycleCropQuantityLabels(selectedCycle).map((label, index) => (
+                  <Badge tone="stone" key={`${selectedCycle.id}-${index}`}>
+                    <Leaf size={12} /> {label}
                   </Badge>
-                ) : null}
+                ))}
               </div>
             </CardContent>
           </Card>
@@ -1234,11 +1236,10 @@ function CycleModal({
   onCropCreated: (crop: Crop) => void;
   onSaved: (cycle: Cycle) => void;
 }) {
-  const [cropId, setCropId] = useState("");
+  const [cropRows, setCropRows] = useState<Array<{ cropId: string; quantity: string }>>([]);
   const [newCropName, setNewCropName] = useState("");
   const [creatingCrop, setCreatingCrop] = useState(false);
   const [cropError, setCropError] = useState<string | null>(null);
-  const [treeCount, setTreeCount] = useState("");
   const [totalPuhunan, setTotalPuhunan] = useState("");
   const [startingDate, setStartingDate] = useState(todayInput());
   const [endDate, setEndDate] = useState(addDaysInput(105));
@@ -1249,12 +1250,14 @@ function CycleModal({
 
   useEffect(() => {
     if (open) {
-      setCropId(
-        initialCropId ? String(initialCropId) : crops[0] ? String(crops[0].id) : "",
-      );
+      setCropRows([
+        {
+          cropId: initialCropId ? String(initialCropId) : crops[0] ? String(crops[0].id) : "",
+          quantity: "",
+        },
+      ]);
       setNewCropName("");
       setCropError(null);
-      setTreeCount("");
       setTotalPuhunan("");
       setStartingDate(todayInput());
       setEndDate(addDaysInput(105));
@@ -1270,13 +1273,27 @@ function CycleModal({
       ? Math.max(0, Math.round((new Date(endDate).getTime() - new Date(startingDate).getTime()) / 86_400_000))
       : null;
 
+  function updateCropRow(index: number, patch: { cropId?: string; quantity?: string }) {
+    setCropRows((rows) => rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  }
+
   async function handleCreateCrop() {
     const name = newCropName.trim();
     if (!name) return;
     setCreatingCrop(true);
     setCropError(null);
     try {
-      onCropCreated(await createCrop({ crop_name: name }));
+      const created = await createCrop({ crop_name: name });
+      onCropCreated(created);
+      setCropRows((rows) => {
+        const emptyIndex = rows.findIndex((row) => !row.cropId);
+        if (emptyIndex === -1) {
+          return [...rows, { cropId: String(created.id), quantity: "" }];
+        }
+        return rows.map((row, index) =>
+          index === emptyIndex ? { ...row, cropId: String(created.id) } : row,
+        );
+      });
       setNewCropName("");
     } catch (reason: unknown) {
       setCropError(getErrorMessage(reason));
@@ -1289,11 +1306,26 @@ function CycleModal({
     event.preventDefault();
     setSaving(true);
     setError(null);
+    const selectedRows = cropRows.filter((row) => row.cropId);
+    if (selectedRows.length === 0) {
+      setError("Select at least one crop.");
+      setSaving(false);
+      return;
+    }
+
+    const crops = selectedRows.map((row) => ({
+      crop_id: Number(row.cropId),
+      quantity: row.quantity ? Number(row.quantity) : null,
+    }));
+    const totalQuantity = crops.reduce((total, row) => total + (row.quantity ?? 0), 0);
+
     try {
       const cycle = await createCycle({
-        crop_id: Number(cropId),
+        crop_id: crops[0].crop_id,
         farmer_id: managerId,
-        tree_count: treeCount ? Number(treeCount) : null,
+        // Legacy consumers still read tree_count; keep it as the cycle total.
+        tree_count: totalQuantity > 0 ? totalQuantity : null,
+        crops,
         total_puhunan: totalPuhunan ? Number(totalPuhunan) : null,
         status,
         stage,
@@ -1316,13 +1348,18 @@ function CycleModal({
       open={open}
       onClose={onClose}
       title="New production cycle"
-      description="Keep one crop's expenses, harvest, and listings together in its own cycle."
+      description="Group one or more crops under a single cycle; each keeps its own tree/plant count."
       footer={
         <>
           <Button variant="outline" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
-          <Button type="submit" form="cycle-form" loading={saving} disabled={!cropId}>
+          <Button
+            type="submit"
+            form="cycle-form"
+            loading={saving}
+            disabled={!cropRows.some((row) => row.cropId)}
+          >
             Create cycle
           </Button>
         </>
@@ -1330,19 +1367,67 @@ function CycleModal({
     >
       <form id="cycle-form" onSubmit={handleSubmit} className="space-y-4">
         {error ? <Alert tone="error">{error}</Alert> : null}
-        <Field label="Crop" required hint="Pick an existing crop or add a new one below.">
-          <Select
-            required
-            value={cropId}
-            onChange={(event) => setCropId(event.target.value)}
-          >
-            <option value="">Select a crop</option>
-            {crops.map((crop) => (
-              <option key={crop.id} value={crop.id}>
-                {crop.crop_name}
-              </option>
+        <Field
+          label="Crops in this cycle"
+          required
+          hint="Pick one or more crops, then set each tree/plant count."
+        >
+          <div className="space-y-2">
+            {cropRows.map((row, index) => (
+              <div
+                key={index}
+                className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_120px_auto] sm:items-end"
+              >
+                <Select
+                  required
+                  value={row.cropId}
+                  onChange={(event) => updateCropRow(index, { cropId: event.target.value })}
+                  aria-label={`Crop ${index + 1}`}
+                >
+                  <option value="">Select a crop</option>
+                  {crops.map((crop) => (
+                    <option
+                      key={crop.id}
+                      value={crop.id}
+                      disabled={cropRows.some(
+                        (other, otherIndex) =>
+                          otherIndex !== index && other.cropId === String(crop.id),
+                      )}
+                    >
+                      {crop.crop_name}
+                    </option>
+                  ))}
+                </Select>
+                <Input
+                  type="number"
+                  min="0"
+                  value={row.quantity}
+                  onChange={(event) => updateCropRow(index, { quantity: event.target.value })}
+                  placeholder="Quantity"
+                  aria-label={`Quantity for crop ${index + 1}`}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() =>
+                    setCropRows((rows) => rows.filter((_, rowIndex) => rowIndex !== index))
+                  }
+                  disabled={cropRows.length === 1}
+                  aria-label={`Remove crop ${index + 1}`}
+                >
+                  <Trash size={14} />
+                </Button>
+              </div>
             ))}
-          </Select>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setCropRows((rows) => [...rows, { cropId: "", quantity: "" }])}
+              disabled={cropRows.length >= crops.length}
+            >
+              <Plus size={14} /> Add another crop
+            </Button>
+          </div>
         </Field>
         <div className="rounded-xl border border-stone-200 bg-stone-50/70 p-3">
           <p className="text-xs font-semibold uppercase tracking-wide text-stone-400">
@@ -1368,15 +1453,6 @@ function CycleModal({
           {cropError ? <p className="mt-2 text-xs text-red-600">{cropError}</p> : null}
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Plant count" hint="Optional — trees, hills, or plants for this crop">
-            <Input
-              type="number"
-              min="1"
-              value={treeCount}
-              onChange={(event) => setTreeCount(event.target.value)}
-              placeholder="80"
-            />
-          </Field>
           <Field label="Starting puhunan (₱)" hint="Optional — expenses will override.">
             <Input
               type="number"

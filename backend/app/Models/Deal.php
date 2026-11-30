@@ -27,11 +27,14 @@ class Deal extends Model
         'return_reason',
         'due_date',
         'payment_terms',
+        'installment_start_date',
+        'installment_months',
+        'interest_rate',
         'collect_on_delivery',
     ];
 
-    /** Overdue is derived so every API response carries the current flag. */
-    protected $appends = ['is_overdue'];
+    /** Derived values are appended so every consumer sees the same bill. */
+    protected $appends = ['is_overdue', 'billable_kg', 'deducted_kg', 'bill_total'];
 
     protected function casts(): array
     {
@@ -40,13 +43,16 @@ class Deal extends Model
             'agree_price_per_kg' => 'decimal:2',
             'delivery_date' => 'date',
             'due_date' => 'date',
+            'installment_start_date' => 'date',
+            'installment_months' => 'integer',
+            'interest_rate' => 'decimal:2',
             'collect_on_delivery' => 'boolean',
         ];
     }
 
     /**
      * A balance is overdue when a deal-wide or installment deadline has passed
-     * and countable payments still fall short of the agreed lot value.
+     * and countable payments still fall short of the agreed billable value.
      */
     protected function isOverdue(): Attribute
     {
@@ -66,19 +72,95 @@ class Deal extends Model
                 return false;
             }
 
-            $price = (float) (
-                $this->agreed_price_per_kg
-                ?: $this->agree_price_per_kg
-                ?: ($this->offer?->offered_price_per_kg ?? 0)
-            );
-            $quantity = (float) ($this->offer?->listing?->quantity_kg ?? 0);
-            $gross = $price * $quantity;
-
-            if ($gross <= 0) {
+            if ($this->bill_total <= 0) {
                 return false;
             }
 
-            return $this->countablePaidAmount() < $gross - 0.01;
+            return $this->countablePaidAmount() < $this->bill_total - 0.01;
+        });
+    }
+
+    /** Ordered kilograms before any inspection shortfall. */
+    public function orderQuantity(): float
+    {
+        return (float) ($this->offer?->listing?->quantity_kg ?? 0);
+    }
+
+    /** Agreed price per kilo, using the same fallback as the payment flows. */
+    public function agreedPrice(): float
+    {
+        return (float) (
+            $this->agreed_price_per_kg
+            ?: $this->agree_price_per_kg
+            ?: ($this->offer?->offered_price_per_kg ?? 0)
+        );
+    }
+
+    /**
+     * Kilograms eligible for billing. Split trips contribute their received
+     * quantity minus sira/kulang; rejected and returned trips contribute zero
+     * so a replacement trip can cover the shortfall. Whole-lot deals use the
+     * latest accepted inspection instead.
+     */
+    protected function billableKg(): Attribute
+    {
+        return Attribute::get(function (): float {
+            $order = $this->orderQuantity();
+            if ($order <= 0) {
+                return 0.0;
+            }
+
+            $deliveries = $this->deliveries()->get();
+            if ($deliveries->isEmpty()) {
+                $inspection = $this->dealInspections()
+                    ->where('accepted', true)
+                    ->orderByDesc('id')
+                    ->first();
+
+                if (! $inspection) {
+                    return $order;
+                }
+
+                return round(max(0, $order - $inspection->deductedKg()), 2);
+            }
+
+            $billable = 0.0;
+            foreach ($deliveries as $delivery) {
+                $status = strtolower((string) $delivery->status);
+                if ($status === 'returned' || ($status === 'inspected' && $delivery->accepted === false)) {
+                    continue;
+                }
+
+                $billable += $delivery->billableKg();
+            }
+
+            return round(min($order, $billable), 2);
+        });
+    }
+
+    /** Total sira + kulang deducted from this deal's billable quantity. */
+    protected function deductedKg(): Attribute
+    {
+        return Attribute::get(function (): float {
+            $deliveries = $this->deliveries()->get();
+            if ($deliveries->isNotEmpty()) {
+                return round($deliveries->sum(fn (DealDelivery $delivery) => $delivery->deductedKg()), 2);
+            }
+
+            $inspection = $this->dealInspections()
+                ->where('accepted', true)
+                ->orderByDesc('id')
+                ->first();
+
+            return $inspection ? $inspection->deductedKg() : 0.0;
+        });
+    }
+
+    /** The bill is always recomputed from the billable kilograms. */
+    protected function billTotal(): Attribute
+    {
+        return Attribute::get(function (): float {
+            return round($this->agreedPrice() * $this->billable_kg, 2);
         });
     }
 
@@ -90,19 +172,17 @@ class Deal extends Model
                 $query->whereNull('payment_status')
                     ->orWhereIn('payment_status', ['recorded', 'succeeded']);
             })
+            ->where(function ($query) {
+                $query->whereNull('payment_type')
+                    ->orWhereRaw('LOWER(payment_type) <> ?', ['interest']);
+            })
             ->sum('amount');
     }
 
-    /** Gross lot value using the same price source as the payment flows. */
+    /** Gross bill after inspection deductions, using the price source as payment flows. */
     public function grossValue(): float
     {
-        $price = (float) (
-            $this->agreed_price_per_kg
-            ?: $this->agree_price_per_kg
-            ?: ($this->offer?->offered_price_per_kg ?? 0)
-        );
-
-        return $price * (float) ($this->offer?->listing?->quantity_kg ?? 0);
+        return $this->bill_total;
     }
 
     /** A balance collected on delivery becomes due as soon as delivery is accepted. */

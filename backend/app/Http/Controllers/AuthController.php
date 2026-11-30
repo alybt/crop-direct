@@ -6,6 +6,7 @@ use App\Http\Controllers\Concerns\IssuesAuthTokens;
 use App\Models\User;
 use App\Services\SmsService;
 use App\Services\SupabaseAuthService;
+use App\Services\TrustedDeviceService;
 use App\Services\VerificationService;
 use App\Support\BusinessProfile;
 use Illuminate\Http\JsonResponse;
@@ -18,7 +19,10 @@ class AuthController extends Controller
 {
     use IssuesAuthTokens;
 
-    public function __construct(private VerificationService $verification) {}
+    public function __construct(
+        private VerificationService $verification,
+        private TrustedDeviceService $trustedDevices,
+    ) {}
 
     public function register(Request $request): JsonResponse
     {
@@ -68,6 +72,11 @@ class AuthController extends Controller
 
         /** @var User $user */
         $user = User::where('email', $credentials['email'])->firstOrFail();
+
+        if ($this->trustedDevices->resolve($request, $user)) {
+            return $this->authenticatedResponse($request, $user, 'Logged in successfully');
+        }
+
         $result = $this->verification->createChallenge($user, ['email', 'phone'], 'login_2fa');
 
         return response()->json(array_merge(
@@ -163,6 +172,8 @@ class AuthController extends Controller
             $token->delete();
         }
 
+        $this->trustedDevices->forget($request);
+
         if ($request->hasSession()) {
             Auth::guard('web')->logout();
             $request->session()->invalidate();
@@ -171,7 +182,7 @@ class AuthController extends Controller
 
         return response()->json([
             'message' => 'Logged out successfully',
-        ]);
+        ])->withCookie($this->trustedDevices->forgetCookie());
     }
 
     public function me(Request $request): JsonResponse

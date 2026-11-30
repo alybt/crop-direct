@@ -17,11 +17,14 @@ import {
   dealAcceptedDeliveryKg,
   dealAgreedPrice,
   dealArrivedDeliveryKg,
+  dealBillableKg,
   dealDaysOverdue,
+  dealDeductedKg,
   dealDeliveries,
   dealDownpayment,
   dealGrossValue,
   dealHasSplitDeliveries,
+  dealInterest,
   dealInstallments,
   dealIsOverdue,
   dealNetProfit,
@@ -29,11 +32,10 @@ import {
   dealPuhunan,
   dealQuantity,
   dealRemainingDeliveryKg,
-  dealScheduledBalance,
   dealScheduledDeliveryKg,
   dealTotalPaid,
   dealTransport,
-  dealUnscheduledBalance,
+  deliveryDeductedKg,
   discountImpact,
   installmentIsOverdue,
   installmentRemaining,
@@ -64,7 +66,6 @@ import {
   PAYMENT_STATUS_TONES,
   REFUND_STATUS_LABELS,
   REFUND_STATUS_TONES,
-  REFUND_TYPE_LABELS,
   VERIFICATION_LABELS,
   VERIFICATION_TONES,
 } from "@/shared/constants";
@@ -77,7 +78,7 @@ import { Avatar } from "@/shared/ui/avatar";
 import { Alert } from "@/shared/ui/alert";
 import { PageLoading } from "@/shared/ui/spinner";
 import { Progress } from "@/shared/ui/progress";
-import { TBody, TD, TFoot, TH, THead, TR, TableWrap } from "@/shared/ui/table";
+import { TBody, TD, TH, THead, TR, TableWrap } from "@/shared/ui/table";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -120,7 +121,6 @@ import {
   RefundModal,
   ResolutionModal,
 } from "@/features/deals/components/deal-actions";
-import { DeliveryVoucher } from "@/features/deals/components/delivery-voucher";
 
 export function DealDetailView({ dealId }: { dealId: number }) {
   const { user } = useAuth();
@@ -141,6 +141,7 @@ export function DealDetailView({ dealId }: { dealId: number }) {
   const [dueDateOpen, setDueDateOpen] = useState(false);
   const [deliveryOpen, setDeliveryOpen] = useState(false);
   const [editingDelivery, setEditingDelivery] = useState<DealDelivery | null>(null);
+  const [replacingDelivery, setReplacingDelivery] = useState<DealDelivery | null>(null);
   const [tripInspection, setTripInspection] = useState<{
     delivery: DealDelivery;
     mode: "inspect" | "return";
@@ -231,10 +232,9 @@ export function DealDetailView({ dealId }: { dealId: number }) {
 
   const gross = dealGrossValue(deal);
   const paid = dealTotalPaid(deal);
+  const interest = dealInterest(deal);
   const outstanding = dealOutstanding(deal);
   const installments = dealInstallments(deal);
-  const scheduledBalance = dealScheduledBalance(deal);
-  const unscheduledBalance = dealUnscheduledBalance(deal);
   const canManageBalance =
     (isSeller || isAdmin) && !["completed", "cancelled", "returned"].includes(status);
   const overdue = dealIsOverdue(deal);
@@ -247,6 +247,8 @@ export function DealDetailView({ dealId }: { dealId: number }) {
   const hasSplitDeliveries = dealHasSplitDeliveries(deal);
   const scheduledDeliveryKg = dealScheduledDeliveryKg(deal);
   const remainingDeliveryKg = dealRemainingDeliveryKg(deal);
+  const billableKg = dealBillableKg(deal);
+  const deductedKg = dealDeductedKg(deal);
   const workflowOpen = !["completed", "cancelled", "returned"].includes(status);
   const canManageDeliveries = (isSeller || isAdmin) && workflowOpen;
   const canAddDelivery = canManageDeliveries && remainingDeliveryKg > 0.01;
@@ -294,7 +296,7 @@ export function DealDetailView({ dealId }: { dealId: number }) {
               : `All ${resolvedTripCount} trip${resolvedTripCount === 1 ? "" : "s"} are resolved.`;
   const adjustment = latestAdjustment(deal);
   const adjustmentImpact = adjustment
-    ? discountImpact(adjustment.original_price, adjustment.revised_price, quantity)
+    ? discountImpact(adjustment.original_price, adjustment.revised_price, billableKg)
     : null;
   const currentDealPrice = adjustment ? num(adjustment.original_price) : dealAgreedPrice(deal);
   const discountPrice = adjustment ? num(adjustment.revised_price) : null;
@@ -336,7 +338,6 @@ export function DealDetailView({ dealId }: { dealId: number }) {
     (isSeller || isAdmin) && !["completed", "cancelled", "returned"].includes(status);
   const refund = deal.refund ?? null;
   const downpayment = dealDownpayment(deal);
-  const totalPaid = dealTotalPaid(deal);
   const hasPayrexPayment = (deal.payments ?? []).some(
     (payment) => payment.payment_status === "succeeded" && payment.payrex_payment_id,
   );
@@ -571,9 +572,20 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                   </Badge>
                 </CardHeader>
                 <CardContent className="space-y-3">
-                  <Row label="Gross deal value" value={peso(gross)} hint={`${kg(quantity)} × ${peso(dealAgreedPrice(deal))}/kg`} />
+                  <Row
+                    label="Gross deal value"
+                    value={peso(gross)}
+                    hint={`${kg(billableKg)} billable × ${peso(dealAgreedPrice(deal))}/kg`}
+                  />
+                  {deductedKg > 0.01 ? (
+                    <Row
+                      label="Sira / kulang deducted"
+                      value={kg(deductedKg)}
+                      hint={`${peso(deductedKg * dealAgreedPrice(deal))} already excluded from the bill above`}
+                    />
+                  ) : null}
                   <Row label="Allocated puhunan" value={`− ${peso(dealPuhunan(deal))}`} hint="Share of cycle expenses" />
-                  <Row label="Transport cost" value={`− ${peso(dealTransport(deal))}`} hint="From the delivery voucher" />
+                  <Row label="Transport cost" value={`− ${peso(dealTransport(deal))}`} hint="From Deliver trips" />
                   <div className="border-t border-stone-200 pt-3">
                     <Row
                       label="True net profit"
@@ -604,7 +616,7 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                             {peso(currentDealPrice)}/kg
                           </p>
                           <p className="text-[11px] text-stone-500">
-                            {kg(quantity)} · {peso(currentDealPrice * quantity)} lot total
+                            {kg(billableKg)} · {peso(currentDealPrice * billableKg)} billable lot
                           </p>
                         </div>
                         <div className="rounded-lg bg-white/70 p-2.5 ring-1 ring-inset ring-violet-100">
@@ -615,7 +627,7 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                             {peso(discountPrice)}/kg
                           </p>
                           <p className="text-[11px] text-stone-500">
-                            {kg(quantity)} · {peso((discountPrice ?? 0) * quantity)} lot total
+                            {kg(billableKg)} · {peso((discountPrice ?? 0) * billableKg)} billable lot
                           </p>
                         </div>
                       </div>
@@ -636,14 +648,14 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                 </CardContent>
               </Card>
 
-              {canManageDeliveries || hasSplitDeliveries ? (
+              {isParticipant || hasSplitDeliveries ? (
                 <Card>
                   <CardHeader>
                     <div>
-                      <CardTitle>Delivery trips</CardTitle>
+                      <CardTitle>Deliver trips</CardTitle>
                       <p className="mt-1 text-sm text-stone-500">
-                        Split the {kg(quantity)} order across vehicles or trips. Each trip is tracked
-                        and inspected separately.
+                        Split the {kg(quantity)} order across vehicles, set each route and delivery
+                        cost, then track every trip to inspection.
                       </p>
                     </div>
                     {canAddDelivery ? (
@@ -651,19 +663,21 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                         size="sm"
                         onClick={() => {
                           setEditingDelivery(null);
+                          setReplacingDelivery(null);
                           setDeliveryOpen(true);
                         }}
                       >
-                        <Plus size={14} /> Add trip
+                        <Plus size={14} /> {hasSplitDeliveries ? "Schedule another delivery" : "Add trip"}
                       </Button>
                     ) : null}
                   </CardHeader>
                   <CardContent className="space-y-4">
-                    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
                       <Stat label="Order" value={kg(quantity)} />
                       <Stat label="Scheduled" value={kg(scheduledDeliveryKg)} />
                       <Stat label="Arrived" value={kg(dealArrivedDeliveryKg(deal))} />
                       <Stat label="Accepted" value={kg(dealAcceptedDeliveryKg(deal))} />
+                      <Stat label="Sira / kulang" value={kg(deductedKg)} />
                     </div>
                     <Progress
                       value={quantity > 0 ? (scheduledDeliveryKg / quantity) * 100 : 0}
@@ -671,6 +685,10 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                       label={`${kg(scheduledDeliveryKg)} of ${kg(quantity)} scheduled`}
                       showValue
                     />
+                    <p className="text-xs text-stone-500">
+                      Billable quantity <span className="font-semibold text-stone-900">{kg(billableKg)}</span> at{" "}
+                      {peso(dealAgreedPrice(deal))}/kg · <span className="font-semibold text-stone-900">{peso(gross)}</span> total
+                    </p>
                     <div className="rounded-xl border border-stone-200 bg-white p-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <p className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
@@ -729,6 +747,11 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                             (isBuyer || isAdmin) && tripStatus === "arrived" && workflowOpen;
                           const canManageTrip =
                             canManageDeliveries && ["planned", "in_transit"].includes(tripStatus);
+                          const tripDeducted = deliveryDeductedKg(trip);
+                          const canReplaceTrip =
+                            canManageDeliveries &&
+                            ["inspected", "returned"].includes(tripStatus) &&
+                            remainingDeliveryKg > 0.01;
                           return (
                             <div
                               key={trip.id}
@@ -751,6 +774,12 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                                     {[trip.vehicle, trip.driver].filter(Boolean).join(" · ") ||
                                       "Vehicle not specified"}
                                   </p>
+                                  {tripDeducted > 0.01 ? (
+                                    <p className="mt-1 text-xs font-medium text-amber-700">
+                                      Sira {kg(trip.damaged_kg)} · Kulang {kg(trip.missing_kg)} ·
+                                      billable {kg(num(trip.quantity_kg) - tripDeducted)}
+                                    </p>
+                                  ) : null}
                                 </div>
                                 <div className="flex flex-wrap gap-1.5">
                                   {canManageTrip && tripStatus === "planned" ? (
@@ -803,6 +832,19 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                                       </Button>
                                     </>
                                   ) : null}
+                                  {canReplaceTrip ? (
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={() => {
+                                        setEditingDelivery(null);
+                                        setReplacingDelivery(trip);
+                                        setDeliveryOpen(true);
+                                      }}
+                                    >
+                                      <Truck size={13} /> Another delivery
+                                    </Button>
+                                  ) : null}
                                   {canManageTrip && tripStatus === "planned" ? (
                                     <>
                                       <Button
@@ -811,6 +853,7 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                                         className="px-2"
                                         onClick={() => {
                                           setEditingDelivery(trip);
+                                          setReplacingDelivery(null);
                                           setDeliveryOpen(true);
                                         }}
                                       >
@@ -846,7 +889,18 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                                       ? "Not accepted"
                                       : "Pending"}
                                 </span>
+                                {tripDeducted > 0.01 ? (
+                                  <span>Billable: {kg(num(trip.quantity_kg) - tripDeducted)}</span>
+                                ) : null}
+                                {trip.replaces_delivery_id ? (
+                                  <span>Replacement for trip #{trip.replaces_delivery_id}</span>
+                                ) : null}
                               </div>
+                              {trip.deduction_reason ? (
+                                <p className="mt-2 border-t border-stone-200 pt-2 text-xs leading-5 text-amber-700">
+                                  Deduction: {trip.deduction_reason}
+                                </p>
+                              ) : null}
                               {trip.reason ? (
                                 <p className="mt-2 border-t border-stone-200 pt-2 text-xs leading-5 text-red-700">
                                   {trip.reason}
@@ -864,8 +918,8 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                     )}
                     {hasSplitDeliveries && remainingDeliveryKg > 0.01 ? (
                       <Alert tone="info" title="Part of the order is still unscheduled">
-                        {kg(remainingDeliveryKg)} remains outside the listed trips. Add another trip
-                        to finish this order.
+                        {kg(remainingDeliveryKg)} remains outside the listed trips, including any
+                        sira/kulang shortfall. Schedule another delivery to cover it.
                       </Alert>
                     ) : null}
                   </CardContent>
@@ -875,27 +929,26 @@ export function DealDetailView({ dealId }: { dealId: number }) {
               <Card>
                 <CardHeader>
                   <div>
-                    <CardTitle>Payments &amp; refund</CardTitle>
+                    <CardTitle>Ledger</CardTitle>
                     <p className="mt-1 text-sm text-stone-500">
-                      Deal #{deal.id}. Payments are listed and totaled below, with any refund shown
-                      underneath. PayRex payments are processed securely; other channels are logged
-                      for reference only.
+                      Interest, recorded payments, unpaid balance, and installments for Deal #
+                      {deal.id}.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     {canSetDueDate ? (
-                      <Button size="sm" variant="outline" onClick={() => setDueDateOpen(true)}>
+                      <Button size="sm" variant="primary" onClick={() => setDueDateOpen(true)}>
                         <Calendar size={14} /> {deal.due_date ? "Edit due date" : "Set due date"}
                       </Button>
                     ) : null}
-                    {canPay ? (
-                      <Button size="sm" onClick={() => setPaymentOpen(true)}>
-                        <Wallet size={14} /> Record payment
+                    {canManageBalance ? (
+                      <Button size="sm" variant="primary" onClick={() => setTermsOpen(true)}>
+                        <Percent size={14} /> Payment terms
                       </Button>
                     ) : null}
                   </div>
                 </CardHeader>
-                <CardContent className="px-0 pb-0 pt-3">
+                <CardContent className="px-0 pb-5 pt-3">
                   {hasPendingPayrexPayment ? (
                     <p className="mx-5 mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs leading-5 text-amber-800 sm:mx-6">
                       A PayRex checkout is still pending. The ledger will update automatically when
@@ -909,264 +962,97 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                       appear in this ledger.
                     </p>
                   ) : null}
-                  {(deal.payments ?? []).length === 0 && !refundEligible ? (
-                    <p className="px-5 pb-5 text-sm text-stone-500 sm:px-6">
-                      No payments recorded yet.{" "}
-                      {status === "pending_downpayment"
-                        ? `A ${peso(suggestedDownpayment(deal))} downpayment is suggested.`
-                        : ""}
+                  {interest > 0 ? (
+                    <p className="mx-5 mb-3 rounded-xl border border-violet-200 bg-violet-50 px-3.5 py-2.5 text-xs leading-5 text-violet-800 sm:mx-6">
+                      {peso(interest)} of interest has been added to this deal. Interest rows increase
+                      the balance; they are charges, not payments received.
                     </p>
-                  ) : (
-                    <TableWrap>
-                      <THead>
-                        <TR>
-                          <TH>Date</TH>
-                          <TH>Type</TH>
-                          <TH>Channel</TH>
-                          <TH>Status</TH>
-                          <TH>Proof</TH>
-                          <TH className="text-right">Amount</TH>
-                        </TR>
-                      </THead>
-                      {(deal.payments ?? []).length > 0 ? (
-                        <TBody>
-                          {(deal.payments ?? []).map((payment) => (
-                            <TR key={payment.id}>
-                              <TD>{dateTimeLabel(payment.paid_at)}</TD>
-                              <TD>
-                                <Badge tone="blue">{payment.payment_type ?? "Payment"}</Badge>
-                              </TD>
-                              <TD>{payment.paid_in ?? "—"}</TD>
-                              <TD>
-                                <Badge
-                                  tone={
-                                    PAYMENT_STATUS_TONES[payment.payment_status ?? "recorded"] ??
-                                    "stone"
-                                  }
-                                  dot
-                                >
-                                  {PAYMENT_STATUS_LABELS[payment.payment_status ?? "recorded"] ??
-                                    titleCase(payment.payment_status ?? "")}
-                                </Badge>
-                              </TD>
-                              <TD>
-                                {payment.proof_url ? (
-                                  <a
-                                    href={payment.proof_url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1 font-medium text-brand-700 hover:underline"
-                                  >
-                                    <FileText size={12} /> View
-                                  </a>
-                                ) : isBuyer || isAdmin ? (
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    className="px-2 py-1 text-xs"
-                                    onClick={() => setProofPayment(payment)}
-                                  >
-                                    Add proof
-                                  </Button>
-                                ) : (
-                                  <span className="text-stone-400">—</span>
-                                )}
-                              </TD>
-                              <TD className="text-right font-semibold">{peso(payment.amount)}</TD>
-                            </TR>
-                          ))}
-                        </TBody>
-                      ) : null}
-                      <TFoot>
-                        <TR className="hover:bg-transparent">
-                          <TD colSpan={5} className="py-3 text-right font-semibold text-stone-600">
-                            Total paid
-                          </TD>
-                          <TD className="py-3 text-right font-semibold text-stone-900">
-                            {peso(totalPaid)}
-                          </TD>
-                        </TR>
-                        {refundEligible ? (
-                          <TR className="hover:bg-transparent">
-                            <TD colSpan={6} className="border-t border-stone-200 bg-white px-4 py-4">
-                              <div className="space-y-3">
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <div className="flex items-center gap-2">
-                                    <span className="text-sm font-semibold text-stone-800">
-                                      Refund
-                                    </span>
-                                    <Badge
-                                      tone={
-                                        refund
-                                          ? (REFUND_STATUS_TONES[refund.status ?? ""] ?? "stone")
-                                          : "stone"
-                                      }
-                                      dot
-                                    >
-                                      {refund
-                                        ? (REFUND_STATUS_LABELS[refund.status ?? ""] ??
-                                          titleCase(refund.status ?? ""))
-                                        : "Not requested"}
-                                    </Badge>
-                                  </div>
-                                  {refund ? (
-                                    <span className="text-sm font-semibold text-stone-900">
-                                      {peso(refund.amount)}
-                                    </span>
-                                  ) : null}
-                                </div>
-
-                                {refund ? (
-                                  <div className="grid gap-2 rounded-xl border border-stone-200 bg-stone-50/60 p-3 text-xs sm:grid-cols-2">
-                                    {refund.refund_type ? (
-                                      <p className="flex flex-wrap justify-between gap-2">
-                                        <span className="text-stone-500">Basis</span>
-                                        <span className="font-medium text-stone-800">
-                                          {REFUND_TYPE_LABELS[refund.refund_type] ??
-                                            titleCase(refund.refund_type)}
-                                          {refund.refund_type === "percentage" &&
-                                          refund.refund_percentage != null
-                                            ? ` (${num(refund.refund_percentage)}%)`
-                                            : ""}
-                                        </span>
-                                      </p>
-                                    ) : null}
-                                    {refund.requested_at ? (
-                                      <p className="flex flex-wrap justify-between gap-2">
-                                        <span className="text-stone-500">Requested</span>
-                                        <span className="font-medium text-stone-800">
-                                          {dateTimeLabel(refund.requested_at)}
-                                        </span>
-                                      </p>
-                                    ) : null}
-                                    {refund.refunded_at ? (
-                                      <p className="flex flex-wrap justify-between gap-2">
-                                        <span className="text-stone-500">Refunded</span>
-                                        <span className="font-medium text-red-600">
-                                          {dateTimeLabel(refund.refunded_at)}
-                                        </span>
-                                      </p>
-                                    ) : null}
-                                    {refund.payrex_refund_id ? (
-                                      <p className="flex flex-wrap justify-between gap-2">
-                                        <span className="text-stone-500">PayRex</span>
-                                        <span className="font-medium text-violet-700">
-                                          {titleCase(refund.payrex_status ?? "pending")}
-                                        </span>
-                                      </p>
-                                    ) : null}
-                                    {refund.reason ? (
-                                      <p className="sm:col-span-2">
-                                        <span className="font-semibold text-stone-700">Buyer reason: </span>
-                                        <span className="text-stone-600">{refund.reason}</span>
-                                      </p>
-                                    ) : null}
-                                    {refund.refund_note ? (
-                                      <p className="sm:col-span-2">
-                                        <span className="font-semibold text-stone-700">Note: </span>
-                                        <span className="text-stone-600">{refund.refund_note}</span>
-                                      </p>
-                                    ) : null}
-                                  </div>
-                                ) : (
-                                  <p className="text-xs text-stone-500">No refund requested yet.</p>
-                                )}
-
-                                <div className="flex flex-wrap gap-2">
-                                  {canRequestRefund ? (
-                                    <Button size="sm" onClick={() => setRefundMode("request")}>
-                                      <Wallet size={14} /> Request refund
-                                    </Button>
-                                  ) : null}
-                                  {canRecordRefund && hasPayrexPayment ? (
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      onClick={() => {
-                                        setRefundViaPayrex(true);
-                                        setRefundMode("refund");
-                                      }}
-                                    >
-                                      <ExternalLink size={14} /> Refund via PayRex
-                                    </Button>
-                                  ) : null}
-                                  {canRecordRefund ? (
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      onClick={() => {
-                                        setRefundViaPayrex(false);
-                                        setRefundMode("refund");
-                                      }}
-                                    >
-                                      <Wallet size={14} /> Record refund
-                                    </Button>
-                                  ) : null}
-                                </div>
-                              </div>
-                            </TD>
-                          </TR>
-                        ) : null}
-                      </TFoot>
-                    </TableWrap>
-                  )}
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader>
-                  <div>
-                    <CardTitle>Balance & installments</CardTitle>
-                    <p className="mt-1 text-sm text-stone-500">
-                      Record unpaid money as balance, then split or settle it in installments.
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {canManageBalance ? (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setTermsOpen(true)}
-                      >
-                        <Percent size={14} /> Payment terms
-                      </Button>
-                    ) : null}
-                    {canManageBalance ? (
-                      <Button
-                        size="sm"
-                        onClick={() => {
-                          setEditingInstallment(null);
-                          setBalanceOpen(true);
-                        }}
-                      >
-                        <Plus size={14} /> {installments.length ? "Add installment" : "Record balance"}
-                      </Button>
-                    ) : null}
-                  </div>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  {deal.payment_terms || deal.collect_on_delivery ? (
-                    <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
-                          Agreed terms
-                        </p>
-                        {deal.collect_on_delivery ? (
-                          <Badge tone="violet">Collect on delivery</Badge>
-                        ) : null}
-                      </div>
-                      <p className="mt-1 text-sm leading-6 text-stone-700">
-                        {deal.payment_terms ?? "The balance is collected when delivery is accepted."}
-                      </p>
-                    </div>
                   ) : null}
-
-                  <div className="grid gap-2 sm:grid-cols-3">
-                    <Stat label="Outstanding" value={peso(outstanding)} />
-                    <Stat label="Scheduled balance" value={peso(scheduledBalance)} />
-                    <Stat label="Not yet scheduled" value={peso(unscheduledBalance)} />
-                  </div>
-
+                  <TableWrap>
+                    <THead>
+                      <TR>
+                        <TH>Date</TH>
+                        <TH>Type</TH>
+                        <TH>Channel</TH>
+                        <TH>Status</TH>
+                        <TH>Proof</TH>
+                        <TH className="text-right">Amount</TH>
+                      </TR>
+                    </THead>
+                    <TBody>
+                      {(deal.payments ?? []).map((payment) => (
+                        <TR key={payment.id}>
+                          <TD>{dateTimeLabel(payment.paid_at)}</TD>
+                          <TD>
+                            <Badge
+                              tone={
+                                (payment.payment_type ?? "").toLowerCase() === "interest"
+                                  ? "violet"
+                                  : "blue"
+                              }
+                            >
+                              {payment.payment_type ?? "Payment"}
+                            </Badge>
+                          </TD>
+                          <TD>{payment.paid_in ?? "—"}</TD>
+                          <TD>
+                            <Badge
+                              tone={
+                                PAYMENT_STATUS_TONES[payment.payment_status ?? "recorded"] ?? "stone"
+                              }
+                              dot
+                            >
+                              {PAYMENT_STATUS_LABELS[payment.payment_status ?? "recorded"] ??
+                                titleCase(payment.payment_status ?? "")}
+                            </Badge>
+                          </TD>
+                          <TD>
+                            {payment.proof_url ? (
+                              <a
+                                href={payment.proof_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 font-medium text-brand-700 hover:underline"
+                              >
+                                <FileText size={12} /> View
+                              </a>
+                            ) : isBuyer || isAdmin ? (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="px-2 py-1 text-xs"
+                                onClick={() => setProofPayment(payment)}
+                              >
+                                Add proof
+                              </Button>
+                            ) : (
+                              <span className="text-stone-400">—</span>
+                            )}
+                          </TD>
+                          <TD
+                            className={`text-right font-semibold ${
+                              (payment.payment_type ?? "").toLowerCase() === "interest"
+                                ? "text-amber-700"
+                                : ""
+                            }`}
+                          >
+                            {(payment.payment_type ?? "").toLowerCase() === "interest"
+                              ? `+${peso(payment.amount)}`
+                              : peso(payment.amount)}
+                          </TD>
+                        </TR>
+                      ))}
+                      <TR className="bg-stone-50 font-semibold">
+                        <TD colSpan={5} className="font-semibold text-stone-900">
+                          Balance
+                        </TD>
+                        <TD className="text-right font-semibold text-brand-700">
+                          {peso(outstanding)}
+                        </TD>
+                      </TR>
+                    </TBody>
+                  </TableWrap>
+                  <div className="mt-5 space-y-3 border-t border-stone-200 px-5 pt-5 sm:px-6">
                   {installments.length === 0 ? (
                     <p className="text-sm text-stone-500">
                       No balance has been scheduled yet. Record the unpaid amount, or split it into
@@ -1265,8 +1151,109 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                       Settle the outstanding balance or agree on a new due date with the seller.
                     </Alert>
                   ) : null}
+                  </div>
                 </CardContent>
               </Card>
+
+              {refundEligible ? (
+                <Card>
+                  <CardHeader>
+                    <div>
+                      <CardTitle>Downpayment refund</CardTitle>
+                      <p className="mt-1 text-sm text-stone-500">
+                        {status === "returned"
+                          ? "The refused lot is eligible for a downpayment refund. Refunds are tracked separately from the payment ledger."
+                          : "Refunds are tracked separately, so the payment ledger stays accurate."}
+                      </p>
+                    </div>
+                    <Badge
+                      tone={
+                        refund ? (REFUND_STATUS_TONES[refund.status ?? ""] ?? "stone") : "stone"
+                      }
+                      dot
+                    >
+                      {refund
+                        ? (REFUND_STATUS_LABELS[refund.status ?? ""] ?? titleCase(refund.status ?? ""))
+                        : "Not requested"}
+                    </Badge>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    <div className="flex items-center justify-between rounded-xl bg-stone-50 p-3 text-sm">
+                      <span className="text-stone-500">Recorded downpayment</span>
+                      <span className="font-semibold text-stone-900">{peso(downpayment)}</span>
+                    </div>
+
+                    {refund ? (
+                      <div className="space-y-2 rounded-xl border border-stone-200 p-3 text-sm">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-stone-500">Refund amount</span>
+                          <span className="font-semibold text-stone-900">{peso(refund.amount)}</span>
+                        </div>
+                        {refund.reason ? (
+                          <p className="border-t border-stone-100 pt-2 text-xs leading-5 text-stone-600">
+                            <span className="font-semibold text-stone-700">Buyer reason: </span>
+                            {refund.reason}
+                          </p>
+                        ) : null}
+                        {refund.requested_at ? (
+                          <p className="text-xs text-stone-500">
+                            Requested {dateTimeLabel(refund.requested_at)}
+                          </p>
+                        ) : null}
+                        {refund.refunded_at ? (
+                          <p className="text-xs font-medium text-emerald-700">
+                            Refunded {dateTimeLabel(refund.refunded_at)}
+                          </p>
+                        ) : null}
+                        {refund.payrex_refund_id ? (
+                          <p className="text-xs text-violet-700">
+                            PayRex refund · {titleCase(refund.payrex_status ?? "pending")}
+                          </p>
+                        ) : null}
+                        {refund.refund_note ? (
+                          <p className="border-t border-stone-100 pt-2 text-xs leading-5 text-stone-600">
+                            {refund.refund_note}
+                          </p>
+                        ) : null}
+                      </div>
+                    ) : (
+                      <p className="text-sm text-stone-500">No refund requested yet.</p>
+                    )}
+
+                    <div className="flex flex-wrap gap-2">
+                      {canRequestRefund ? (
+                        <Button size="sm" onClick={() => setRefundMode("request")}>
+                          <Wallet size={14} /> Request refund
+                        </Button>
+                      ) : null}
+                      {canRecordRefund && hasPayrexPayment ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            setRefundViaPayrex(true);
+                            setRefundMode("refund");
+                          }}
+                        >
+                          <ExternalLink size={14} /> Refund via PayRex
+                        </Button>
+                      ) : null}
+                      {canRecordRefund ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            setRefundViaPayrex(false);
+                            setRefundMode("refund");
+                          }}
+                        >
+                          <Wallet size={14} /> Record refund
+                        </Button>
+                      ) : null}
+                    </div>
+                  </CardContent>
+                </Card>
+              ) : null}
 
               <Card>
                 <CardHeader>
@@ -1299,6 +1286,16 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                             {titleCase(inspection.inspection_status)} ·{" "}
                             {inspection.accepted ? "accepted by buyer" : "not accepted"}
                           </p>
+                          {num(inspection.damaged_kg) + num(inspection.missing_kg) > 0 ? (
+                            <p className="mt-1 text-xs font-medium text-amber-700">
+                              Sira {kg(inspection.damaged_kg)} · Kulang {kg(inspection.missing_kg)}
+                            </p>
+                          ) : null}
+                          {inspection.deduction_reason ? (
+                            <p className="mt-1 text-xs leading-5 text-amber-700">
+                              Deduction: {inspection.deduction_reason}
+                            </p>
+                          ) : null}
                           {inspection.reason ? (
                             <p className="mt-1.5 border-t border-stone-200 pt-1.5 text-xs leading-5 text-stone-600">
                               {inspection.reason}
@@ -1318,7 +1315,9 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                           {inspection.status === "returned"
                             ? "Returned"
                             : inspection.accepted
-                              ? "Passed"
+                              ? inspection.inspection_status === "partial"
+                                ? "Partial"
+                                : "Passed"
                               : "Failed"}
                         </Badge>
                       </div>
@@ -1364,7 +1363,7 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-stone-500">New lot value</span>
                           <span className="font-semibold text-stone-900">
-                            {peso((discountPrice ?? 0) * quantity)}
+                            {peso((discountPrice ?? 0) * billableKg)}
                           </span>
                         </div>
                       </div>
@@ -1574,22 +1573,26 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                   />
                 </CardContent>
               </Card>
-
-              <DeliveryVoucher deal={deal} onSaved={refetch} />
             </div>
           </div>
 
           <DeliveryModal
             deal={deal}
             delivery={editingDelivery}
+            replacesDelivery={replacingDelivery}
             open={deliveryOpen}
             onClose={() => {
               setDeliveryOpen(false);
               setEditingDelivery(null);
+              setReplacingDelivery(null);
             }}
             onSaved={() => {
               toast({
-                title: editingDelivery ? "Delivery trip updated" : "Delivery trip added",
+                title: replacingDelivery
+                  ? "Replacement delivery scheduled"
+                  : editingDelivery
+                    ? "Delivery trip updated"
+                    : "Delivery trip added",
                 variant: "success",
               });
               refetch();
@@ -1606,8 +1609,8 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                 toast({
                   title:
                     tripInspection.mode === "return"
-                      ? "Trip returned"
-                      : "Trip inspection recorded",
+                      ? "Trip returned · bill updated"
+                      : "Trip inspection recorded · bill updated",
                   variant: "success",
                 });
                 refetch();
@@ -1640,7 +1643,10 @@ export function DealDetailView({ dealId }: { dealId: number }) {
               setEditingInstallment(null);
             }}
             onSaved={() => {
-              toast({ title: "Balance schedule saved", variant: "success" });
+              toast({
+                title: editingInstallment ? "Balance installment updated" : "Installment added",
+                variant: "success",
+              });
               refetch();
             }}
           />
@@ -1648,6 +1654,11 @@ export function DealDetailView({ dealId }: { dealId: number }) {
             deal={deal}
             open={termsOpen}
             onClose={() => setTermsOpen(false)}
+            onAddInstallment={() => {
+              setTermsOpen(false);
+              setEditingInstallment(null);
+              setBalanceOpen(true);
+            }}
             onSaved={() => {
               toast({ title: "Payment terms saved", variant: "success" });
               refetch();
@@ -1665,7 +1676,6 @@ export function DealDetailView({ dealId }: { dealId: number }) {
               }}
             />
           ) : null}
-<<<<<<< HEAD
           <DueDateModal
             deal={deal}
             open={dueDateOpen}
@@ -1681,7 +1691,7 @@ export function DealDetailView({ dealId }: { dealId: number }) {
             onClose={() => setInspectionOpen(false)}
             onReject={(arrivalDate) => openResolution("reject", arrivalDate)}
             onSaved={() => {
-              toast({ title: "Inspection recorded", variant: "success" });
+              toast({ title: "Inspection recorded · bill updated", variant: "success" });
               refetch();
             }}
           />
@@ -1737,89 +1747,6 @@ export function DealDetailView({ dealId }: { dealId: number }) {
               setRefundMode(null);
             }}
           />
-=======
-          {dueDateOpen ? (
-            <DueDateModal
-              deal={deal}
-              open={dueDateOpen}
-              onClose={() => setDueDateOpen(false)}
-              onSaved={() => {
-                toast({ title: "Balance due date saved", variant: "success" });
-                refetch();
-              }}
-            />
-          ) : null}
-          {inspectionOpen ? (
-            <InspectionModal
-              deal={deal}
-              open={inspectionOpen}
-              onClose={() => setInspectionOpen(false)}
-              onReject={(arrivalDate) => openResolution("reject", arrivalDate)}
-              onSaved={() => {
-                toast({ title: "Inspection recorded", variant: "success" });
-                refetch();
-              }}
-            />
-          ) : null}
-          {discountOpen ? (
-            <DiscountModal
-              deal={deal}
-              open={discountOpen}
-              showFloor={isSeller || isAdmin}
-              onClose={() => setDiscountOpen(false)}
-              onSaved={() => {
-                toast({
-                  title: "Deal price updated",
-                  description: "The new price applies immediately for both sides.",
-                  variant: "success",
-                });
-                refetch();
-              }}
-            />
-          ) : null}
-          {resolutionMode !== null ? (
-            <ResolutionModal
-              deal={deal}
-              open={resolutionMode !== null}
-              mode={resolutionMode ?? "cancel"}
-              arrivalDate={rejectArrivalDate}
-              showFloor={isSeller || isAdmin}
-              onClose={() => setResolutionMode(null)}
-              onSaved={() => {
-                toast({
-                  title:
-                    resolutionMode === "return"
-                      ? "Lot returned"
-                      : resolutionMode === "reject"
-                        ? "Decision recorded"
-                        : "Deal updated",
-                  variant: "success",
-                });
-                refetch();
-                setResolutionMode(null);
-              }}
-            />
-          ) : null}
-          {refundMode !== null ? (
-            <RefundModal
-              deal={deal}
-              open={refundMode !== null}
-              mode={refundMode ?? "request"}
-              refund={refund}
-              suggestedAmount={totalPaid}
-              defaultViaPayrex={refundViaPayrex}
-              onClose={() => setRefundMode(null)}
-              onSaved={() => {
-                toast({
-                  title: refundMode === "request" ? "Refund requested" : "Refund recorded",
-                  variant: "success",
-                });
-                refetch();
-                setRefundMode(null);
-              }}
-            />
-          ) : null}
->>>>>>> 60efc79 (update: refund and payment section was in the same table)
         </>
       )}
     </div>

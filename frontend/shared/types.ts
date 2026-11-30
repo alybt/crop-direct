@@ -108,6 +108,17 @@ export interface CycleCalculator {
   cycle?: Cycle;
 }
 
+/** A crop attached to a cycle through the cycle_crop pivot. */
+export interface CycleCropEntry extends Crop {
+  pivot?: {
+    cycle_id: number;
+    crop_id: number;
+    quantity?: Numeric | null;
+    created_at?: string | null;
+    updated_at?: string | null;
+  };
+}
+
 export interface Cycle {
   id: number;
   crop_id: number;
@@ -124,6 +135,8 @@ export interface Cycle {
   date_to?: string | null;
   duration_days?: number | null;
   crop?: Crop;
+  /** Crops attached through the cycle_crop pivot, each with its own quantity. */
+  crops?: CycleCropEntry[];
   farmer?: User;
   calculator?: CycleCalculator | null;
   expenses?: Expense[];
@@ -266,6 +279,11 @@ export interface DealInspection {
   accepted?: boolean | null;
   status?: string | null;
   reason?: string | null;
+  /** Damaged (sira) kilograms found at inspection. */
+  damaged_kg?: Numeric;
+  /** Missing (kulang) kilograms found at inspection. */
+  missing_kg?: Numeric;
+  deduction_reason?: string | null;
   deal?: Deal;
 }
 
@@ -284,6 +302,12 @@ export interface DealDelivery {
   accepted?: boolean | null;
   reason?: string | null;
   notes?: string | null;
+  /** Sira (damaged) and kulang (missing) kilograms recorded at inspection. */
+  damaged_kg?: Numeric;
+  missing_kg?: Numeric;
+  deduction_reason?: string | null;
+  /** Trip scheduled to cover the shortfall of an earlier trip. */
+  replaces_delivery_id?: number | null;
   created_at?: string | null;
   updated_at?: string | null;
   deal?: Deal;
@@ -336,8 +360,6 @@ export interface Refund {
   id: number;
   deal_id: number;
   amount?: Numeric;
-  refund_type?: string | null;
-  refund_percentage?: Numeric | null;
   status?: string | null;
   reason?: string | null;
   requested_at?: string | null;
@@ -364,8 +386,18 @@ export interface Deal {
   due_date?: string | null;
   /** Computed by the API when a balance is still open past a deadline. */
   is_overdue?: boolean;
-  /** Agreed terms for the outstanding balance (e.g. 30% down, 70% on delivery). */
+  /** Derived from delivered kg minus sira/kulang deductions. */
+  billable_kg?: Numeric;
+  deducted_kg?: Numeric;
+  /** Agreed price × billable kg; the bill always follows inspection deductions. */
+  bill_total?: Numeric;
+  /** One or more agreed payment scenarios, stored one per line. */
   payment_terms?: string | null;
+  /** Day used to generate monthly interest entries for installment terms. */
+  installment_start_date?: string | null;
+  /** Persisted installment plan inputs. */
+  installment_months?: number | null;
+  interest_rate?: Numeric | null;
   /** Collect the balance when delivery is accepted; deadlines start at that point. */
   collect_on_delivery?: boolean | null;
   status?: string | null;
@@ -398,6 +430,38 @@ export interface ChatMessage {
   receiver?: User;
 }
 
+export type DeliveryRouteMode = "drive" | "light_truck" | "truck";
+
+/** How the driver's delivery fee is quoted in the voucher. */
+export type DeliveryFeeType = "per_kg" | "flat";
+
+export interface DeliveryPoint {
+  lat: number;
+  lng: number;
+}
+
+/** A Geoapify autocomplete result selected in the delivery voucher. */
+export interface GeoapifyPlace {
+  id: string;
+  label: string;
+  detail?: string;
+  lat: number;
+  lng: number;
+}
+
+/** Road distance returned by Geoapify for a delivery voucher. */
+export interface DeliveryRouteResult {
+  provider: "geoapify";
+  distanceMeters: number;
+  distanceKm: number;
+  durationSeconds: number;
+  durationMinutes: number;
+  mode: DeliveryRouteMode;
+  calculatedAt: string;
+  /** Simplified road geometry used to draw the voucher map. */
+  geometry?: DeliveryPoint[];
+}
+
 export interface DeliveryDetails {
   enabled: boolean;
   pickupLocation: string;
@@ -406,9 +470,20 @@ export interface DeliveryDetails {
   pickupLng: string;
   dropoffLat: string;
   dropoffLng: string;
+  /** Kilograms assigned to this delivery voucher. */
+  deliveryKg: string;
+  feeType: DeliveryFeeType;
+  /** Used when `feeType` is `per_kg`. */
+  perKgFee: string;
+  /** Used when `feeType` is `flat`. */
+  flatFee: string;
+  /** Fuel/gas cost added on top of the delivery fee. */
+  gasFee: string;
+  /** Derived total saved on the deal as the transport adjustment. */
   transportCost: string;
   notes: string;
   updatedAt: string;
+  route?: DeliveryRouteResult | null;
 }
 
 export interface RankedOffer {

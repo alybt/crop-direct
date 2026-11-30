@@ -4,6 +4,7 @@ import type {
   Deal,
   DealDelivery,
   DealInstallment,
+  DeliveryDetails,
   Listing,
   Numeric,
   Offer,
@@ -148,8 +149,27 @@ export function dealHasSplitDeliveries(deal: Deal): boolean {
   return dealDeliveries(deal).length > 0;
 }
 
+/** Sira (damaged) + kulang (missing) kilograms for one trip. */
+export function deliveryDeductedKg(delivery: DealDelivery): number {
+  return round(num(delivery.damaged_kg) + num(delivery.missing_kg));
+}
+
+/** Quantity from one trip that can be billed after inspection deductions. */
+export function deliveryBillableKg(delivery: DealDelivery): number {
+  return round(Math.max(0, num(delivery.quantity_kg) - deliveryDeductedKg(delivery)));
+}
+
+/** Returned and rejected trips free up capacity for a replacement delivery. */
+function deliveryContributionKg(delivery: DealDelivery): number {
+  const status = (delivery.status ?? "").toLowerCase();
+  if (status === "returned" || (status === "inspected" && delivery.accepted === false)) {
+    return 0;
+  }
+  return deliveryBillableKg(delivery);
+}
+
 export function dealScheduledDeliveryKg(deal: Deal): number {
-  return round(dealDeliveries(deal).reduce((total, trip) => total + num(trip.quantity_kg), 0));
+  return round(dealDeliveries(deal).reduce((total, trip) => total + deliveryContributionKg(trip), 0));
 }
 
 export function dealArrivedDeliveryKg(deal: Deal): number {
@@ -164,8 +184,42 @@ export function dealAcceptedDeliveryKg(deal: Deal): number {
   return round(
     dealDeliveries(deal)
       .filter((trip) => trip.accepted === true)
-      .reduce((total, trip) => total + num(trip.quantity_kg), 0),
+      .reduce((total, trip) => total + deliveryBillableKg(trip), 0),
   );
+}
+
+/** Latest accepted whole-lot inspection, used when a deal has no trips. */
+function latestAcceptedInspection(deal: Deal) {
+  const inspections = deal.dealInspections ?? deal.deal_inspections ?? [];
+  const accepted = inspections.filter((inspection) => inspection.accepted === true);
+  return accepted.length > 0 ? accepted[accepted.length - 1] : null;
+}
+
+/** Total sira + kulang deducted from the deal's billable quantity. */
+export function dealDeductedKg(deal: Deal): number {
+  const deliveries = dealDeliveries(deal);
+  if (deliveries.length > 0) {
+    return round(deliveries.reduce((total, trip) => total + deliveryDeductedKg(trip), 0));
+  }
+  const inspection = latestAcceptedInspection(deal);
+  return inspection ? round(num(inspection.damaged_kg) + num(inspection.missing_kg)) : 0;
+}
+
+/**
+ * Billable kilograms: split trips contribute what actually arrived minus
+ * sira/kulang; a whole lot uses its latest accepted inspection. Returned or
+ * rejected trips contribute nothing so a replacement can cover the shortfall.
+ */
+export function dealBillableKg(deal: Deal): number {
+  const quantity = dealQuantity(deal);
+  if (quantity <= 0) return 0;
+  if (!dealHasSplitDeliveries(deal)) {
+    const inspection = latestAcceptedInspection(deal);
+    if (!inspection) return quantity;
+    const deduction = round(num(inspection.damaged_kg) + num(inspection.missing_kg));
+    return round(Math.max(0, quantity - deduction));
+  }
+  return round(Math.min(quantity, dealScheduledDeliveryKg(deal)));
 }
 
 export function dealRemainingDeliveryKg(deal: Deal): number {
@@ -176,8 +230,9 @@ export function dealAgreedPrice(deal: Deal): number {
   return num(deal.agreed_price_per_kg ?? deal.agree_price_per_kg ?? deal.offer?.offered_price_per_kg);
 }
 
+/** The bill always follows the received quantity, not just the ordered one. */
 export function dealGrossValue(deal: Deal): number {
-  return grossPayout(dealAgreedPrice(deal), dealQuantity(deal));
+  return grossPayout(dealAgreedPrice(deal), dealBillableKg(deal));
 }
 
 export function dealCycle(deal: Deal): Cycle | undefined {
@@ -218,12 +273,28 @@ export function dealDownpayment(deal: Deal): number {
   );
 }
 
+/** Interest rows are charges, not money received, so they never count as paid. */
+function countedReceipts(deal: Deal) {
+  return countedPayments(deal).filter(
+    (payment) => (payment.payment_type ?? "").toLowerCase() !== "interest",
+  );
+}
+
+/** Monthly interest entries added to the buyer's payable balance. */
+export function dealInterest(deal: Deal): number {
+  return round(
+    (deal.payments ?? [])
+      .filter((payment) => (payment.payment_type ?? "").toLowerCase() === "interest")
+      .reduce((total, payment) => total + num(payment.amount), 0),
+  );
+}
+
 export function dealTotalPaid(deal: Deal): number {
-  return round(countedPayments(deal).reduce((total, payment) => total + num(payment.amount), 0));
+  return round(countedReceipts(deal).reduce((total, payment) => total + num(payment.amount), 0));
 }
 
 export function dealOutstanding(deal: Deal): number {
-  return round(Math.max(0, dealGrossValue(deal) - dealTotalPaid(deal)));
+  return round(Math.max(0, dealGrossValue(deal) + dealInterest(deal) - dealTotalPaid(deal)));
 }
 
 export function dealInstallments(deal: Deal): DealInstallment[] {
@@ -345,6 +416,35 @@ export function haversineKm(from: Coordinate, to: Coordinate): number {
       Math.cos(toRadians(to.lat)) *
       Math.sin(deltaLng / 2) ** 2;
   return round(earthRadiusKm * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)), 2);
+}
+
+export interface DeliveryCostBreakdown {
+  deliveryKg: number;
+  deliveryFee: number;
+  gasFee: number;
+  total: number;
+  /** Effective cost per delivered kg, including gas. */
+  perKg: number;
+}
+
+export function deliveryCostBreakdown(
+  details: Pick<DeliveryDetails, "deliveryKg" | "feeType" | "perKgFee" | "flatFee" | "gasFee">,
+): DeliveryCostBreakdown {
+  const deliveryKg = round(Math.max(0, num(details.deliveryKg)));
+  const gasFee = round(Math.max(0, num(details.gasFee)));
+  const deliveryFee =
+    details.feeType === "flat"
+      ? round(Math.max(0, num(details.flatFee)))
+      : round(Math.max(0, num(details.perKgFee)) * deliveryKg);
+  const total = round(deliveryFee + gasFee);
+
+  return {
+    deliveryKg,
+    deliveryFee,
+    gasFee,
+    total,
+    perKg: deliveryKg > 0 ? round(total / deliveryKg) : 0,
+  };
 }
 
 export function sumBy<T>(items: T[], selector: (item: T) => number): number {

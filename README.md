@@ -75,9 +75,10 @@ Daily-wage sprayers are recorded as production costs and do not receive a profit
 | Payments | Deal detail | Records manual payments with an optional receipt/photo upload, starts PayRex hosted checkout, and flags balances that pass their seller-set due date |
 | Balance / installments (utang) | Deal detail | Records unpaid money as a balance, splits it into dated installments, tracks partial settlement, and can make the balance due when delivery is accepted |
 | PayRex integration | Deal detail and webhook | Creates checkout sessions, confirms returns, verifies webhooks, and marks payments as paid or expired |
-| Inspection and resolution | Deal detail | Records passed/failed inspections; failed goods can be repriced, cancelled, or rejected and returned as a whole lot |
+| Inspection and resolution | Deal detail | Records passed/partial/failed inspections; deducts sira (damaged) and kulang (missing) kg, recomputes the bill, and lets a shortfall be covered by another delivery |
+| Sira / kulang deductions | Deal detail | Accepts a partially damaged or short delivery, subtracts the lost kg from the billable quantity, or schedules a replacement trip for the shortage |
 | Refunds | Deal detail | Buyer requests a refund; seller/admin records the refund, including PayRex refunds |
-| Delivery voucher | Deal detail | Generates route/location details and records transport cost as a deal adjustment |
+| Deliver trips | Deal detail | Guided flow: Add location → Details → Calculate route; kg, fees, vehicle, driver, date, and notes are together in one Details step |
 | Messaging | `/messages` | Chat between buyers, managers, and admins |
 | Analytics and profit sharing | `/analytics` | Reviews farm/platform economics, deal status mix, verification counts, and profit-share distribution |
 
@@ -146,6 +147,8 @@ When the buyer cannot pay cash in full, the outstanding amount is recorded as **
 
 When one vehicle cannot carry an order, the manager can split it into **delivery trips**. Each trip stores its own quantity, vehicle, driver, departure/arrival dates, and inspection result; the scheduled total cannot exceed the deal quantity. Partially delivered trips keep the deal open, full acceptance of every trip moves it to `inspected`, and an unresolved trip leaves it in `checking` for resolution. Deals without trips keep the original single-delivery buttons.
 
+At inspection the buyer can accept a trip or the whole lot with **sira** (damaged kg) and **kulang** (missing kg) deductions. The agreed price per kg does not change; instead the bill is recomputed from `billable kg = ordered kg − deductions` (returned or rejected trips contribute zero). A shortfall also frees capacity so the manager can schedule another delivery for the lost kg, which restores the original bill when that replacement is accepted. Both the API and the UI expose the derived `billable_kg`, `deducted_kg`, and `bill_total`, and unpaid balances are capped at the recomputed total.
+
 ---
 
 ## Flow per user
@@ -212,7 +215,7 @@ When one vehicle cannot carry an order, the manager can split it into **delivery
    - Record the unpaid amount as balance, then split it into installments with their own deadlines if needed.
    - Once the deal is `locked`, mark the goods `in_transit`, or add separate delivery trips when one vehicle cannot carry the order.
    - For split deliveries, set each trip's kg, vehicle, and driver; mark each trip in transit and arrived as it moves.
-   - Generate/save the delivery voucher and transport cost.
+   - Use the Deliver trips guided flow: Add location → Details → Calculate route; the Details step holds the delivery kg, fees, vehicle, driver, date, and notes.
    - If inspection fails, cancel the deal, record a lower price, or reject and return the whole lot.
    - After cancellation or a returned lot, record the refund.
 8. **Analyze results** at `/analytics`.
@@ -296,7 +299,7 @@ Side paths:
 
 `planned` → `in_transit` → `arrived` → `inspected` or `returned`
 
-Trip quantities are capped at the deal quantity. Partial trips keep the deal in transit; once all trips are resolved and fully accepted the deal becomes `inspected`, while any unresolved trip keeps it in `checking`. Deals with no delivery trips keep the legacy single-delivery flow.
+Trip quantities are capped at the deal quantity. Partial trips keep the deal in transit; once all trips are resolved and at least one is accepted the deal becomes `inspected` (even if sira/kulang reduced the billable quantity), while an unresolved trip keeps it in `checking`. Deals with no delivery trips keep the legacy single-delivery flow. A trip can be accepted with `sira`/`kulang` kg deducted, returned, or covered by a linked replacement trip.
 
 ### Payments
 

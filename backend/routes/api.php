@@ -4,6 +4,7 @@ use Illuminate\Support\Facades\Route;
 
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BranchController;
+use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\VerificationController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\DocumentController;
@@ -49,6 +50,9 @@ Route::post('/otp/verify', [VerificationController::class, 'verifyOtpLogin'])->m
 Route::post('/verification/login', [VerificationController::class, 'verifyLogin'])->middleware('throttle:10,1');
 Route::post('/verification/resend', [VerificationController::class, 'resend'])->middleware('throttle:10,1');
 
+Route::post('/password/forgot', [PasswordResetController::class, 'forgot'])->middleware('throttle:5,1');
+Route::post('/password/reset', [PasswordResetController::class, 'reset'])->middleware('throttle:10,1');
+
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/user', [AuthController::class, 'me']);
     Route::post('/logout', [AuthController::class, 'logout']);
@@ -91,6 +95,7 @@ Route::post('cycle-profit-shares/initialize/{cycle}', [CycleProfitShareControlle
 |--------------------------------------------------------------------------
 */
 Route::post('deals/{deal}/resolve', [DealController::class, 'resolve']);
+Route::post('deals/{deal}/sync-interest', [DealController::class, 'syncInterest']);
 Route::post('deals/{deal}/request-refund', [RefundController::class, 'requestRefund']);
 Route::post('deals/{deal}/refund', [RefundController::class, 'refund']);
 

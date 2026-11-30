@@ -9,10 +9,11 @@ use Illuminate\Http\Request;
 
 class CycleController extends Controller
 {
-    private const RELATIONS = ['crop', 'farmer', 'calculator'];
+    private const RELATIONS = ['crop', 'crops', 'farmer', 'calculator'];
 
     private const DETAIL_RELATIONS = [
         'crop',
+        'crops',
         'farmer',
         'calculator',
         'expenses.worker',
@@ -30,6 +31,10 @@ class CycleController extends Controller
             'crop_id' => $creating ? 'required|exists:crops,id' : 'sometimes|required|exists:crops,id',
             'farmer_id' => $creating ? 'required|exists:users,id' : 'sometimes|required|exists:users,id',
             'tree_count' => 'nullable|integer|min:1',
+            'crops' => 'nullable|array',
+            'crops.*' => 'array',
+            'crops.*.crop_id' => 'required|integer|exists:crops,id',
+            'crops.*.quantity' => 'nullable|integer|min:0',
             'total_puhunan' => 'nullable|numeric|min:0',
             'status' => 'nullable|string|max:50',
             'target_profit' => 'nullable|numeric|min:0',
@@ -74,6 +79,35 @@ class CycleController extends Controller
         return $data;
     }
 
+    /**
+     * Store the per-crop quantities when the client sends them. Legacy clients
+     * only send crop_id/tree_count, so keep their single pivot row in sync
+     * without dropping crops that were added through the pivot API.
+     */
+    private function syncCrops(Cycle $cycle, array $validated, bool $creating): void
+    {
+        if (array_key_exists('crops', $validated)) {
+            $crops = [];
+            foreach ($validated['crops'] as $row) {
+                $crops[$row['crop_id']] = ['quantity' => $row['quantity'] ?? null];
+            }
+            $cycle->crops()->sync($crops);
+
+            return;
+        }
+
+        if (
+            $cycle->crop_id
+            && ($creating
+                || array_key_exists('crop_id', $validated)
+                || array_key_exists('tree_count', $validated))
+        ) {
+            $cycle->crops()->syncWithoutDetaching([
+                $cycle->crop_id => ['quantity' => $cycle->tree_count],
+            ]);
+        }
+    }
+
     public function index(Request $request): JsonResponse
     {
         $query = Cycle::with(self::RELATIONS);
@@ -105,6 +139,7 @@ class CycleController extends Controller
     {
         $validated = $this->normalize($request->validate($this->rules(true)));
         $cycle = Cycle::create($validated);
+        $this->syncCrops($cycle, $validated, true);
 
         return response()->json($cycle->load(self::RELATIONS), 201);
     }
@@ -125,6 +160,7 @@ class CycleController extends Controller
         }
 
         $cycle->update($validated);
+        $this->syncCrops($cycle, $validated, false);
 
         return response()->json($cycle->load(self::RELATIONS));
     }

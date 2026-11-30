@@ -97,4 +97,9 @@ class User extends Authenticatable
     {
         return $this->hasMany(Chat::class, 'to_id');
     }
+
+    public function trustedDevices(): HasMany
+    {
+        return $this->hasMany(TrustedDevice::class);
+    }
 }
