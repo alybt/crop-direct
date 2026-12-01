@@ -40,6 +40,7 @@ import { BarChart } from "@/shared/ui/charts";
 import { TBody, TD, TH, THead, TR, TableWrap } from "@/shared/ui/table";
 import {
   Calculator,
+  ChevronDown,
   Info,
   Leaf,
   Percent,
@@ -246,16 +247,22 @@ export function BreakEvenView() {
             <CardContent className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
               <div className="w-full sm:max-w-sm">
                 <Field label="Cycle">
-                  <Select
-                    value={selectedId ?? ""}
-                    onChange={(event) => setSelectedId(Number(event.target.value))}
-                  >
-                    {(cycles ?? []).map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {cycleCropNamesLabel(item)} · {dateLabel(item.date_from)}
-                      </option>
-                    ))}
-                  </Select>
+                  <div className="relative">
+                    <Select
+                      value={selectedId ?? ""}
+                      onChange={(event) => setSelectedId(Number(event.target.value))}
+                    >
+                      {(cycles ?? []).map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {cycleCropNamesLabel(item)} · {dateLabel(item.date_from)}
+                        </option>
+                      ))}
+                    </Select>
+                    <ChevronDown
+                      className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-stone-500"
+                      size={16}
+                    />
+                  </div>
                 </Field>
               </div>
               <div className="flex flex-wrap gap-2">
