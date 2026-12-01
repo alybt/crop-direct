@@ -59,6 +59,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Field, Input, Select } from "@/shared/ui/input";
+import { PersonalNameFields } from "@/shared/ui/personal-name-fields";
 import { Modal } from "@/shared/ui/modal";
 import { Alert } from "@/shared/ui/alert";
 import { PageLoading } from "@/shared/ui/spinner";
@@ -1064,12 +1065,14 @@ function ExpenseModal({
   );
 }
 
-function workerNameParts(worker?: Worker): [string, string] {
-  if (!worker) return ["", ""];
-  if (worker.first_name != null) return [worker.first_name, worker.last_name ?? ""];
+function workerNameParts(worker?: Worker): [string, string, string] {
+  if (!worker) return ["", "", ""];
+  if (worker.first_name != null) {
+    return [worker.first_name, worker.middle_name ?? "", worker.last_name ?? ""];
+  }
 
   const [first, ...rest] = worker.name.trim().split(/\s+/);
-  return [first, rest.join(" ")];
+  return [first, "", rest.join(" ")];
 }
 
 function WorkerModal({
@@ -1083,8 +1086,9 @@ function WorkerModal({
   onSaved: (worker: Worker) => void;
   onError: (message: string) => void;
 }) {
-  const [initialFirstName, initialLastName] = workerNameParts(worker);
+  const [initialFirstName, initialMiddleName, initialLastName] = workerNameParts(worker);
   const [firstName, setFirstName] = useState(initialFirstName);
+  const [middleName, setMiddleName] = useState(initialMiddleName);
   const [lastName, setLastName] = useState(initialLastName);
   const [salary, setSalary] = useState(worker?.salary?.toString() ?? "");
   const [saving, setSaving] = useState(false);
@@ -1095,17 +1099,19 @@ function WorkerModal({
     if (saving) return;
 
     const first = firstName.trim();
+    const middle = middleName.trim();
     const last = lastName.trim();
     if (!first || !last) {
       setError("First name and last name are required.");
       return;
     }
-    if (Array.from(first).length > 100 || Array.from(last).length > 100) {
-      setError("First name and last name must each be 100 characters or fewer.");
+    if ([first, middle, last].some((part) => Array.from(part).length > 100)) {
+      setError("Each name field must be 100 characters or fewer.");
       return;
     }
-    if (Array.from(`${first} ${last}`).length > 150) {
-      setError("First and last name together may not exceed 150 characters.");
+    const fullName = [first, middle, last].filter(Boolean).join(" ").replace(/\s+/gu, " ");
+    if (Array.from(fullName).length > 150) {
+      setError("The full name may not exceed 150 characters.");
       return;
     }
     const amount = salary === "" ? null : Number(salary);
@@ -1117,7 +1123,7 @@ function WorkerModal({
     setSaving(true);
     setError(null);
     try {
-      const payload = { first_name: first, last_name: last, salary: amount };
+      const payload = { first_name: first, middle_name: middle || null, last_name: last, salary: amount };
       onSaved(worker ? await updateWorker(worker.id, payload) : await createWorker(payload));
     } catch (reason: unknown) {
       const message = getErrorMessage(reason);
@@ -1149,26 +1155,15 @@ function WorkerModal({
     >
       <form id="worker-form" onSubmit={handleSubmit} className="space-y-4">
         {error ? <Alert tone="error">{error}</Alert> : null}
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="First name" required>
-            <Input
-              required
-              autoComplete="given-name"
-              disabled={saving}
-              value={firstName}
-              onChange={(event) => setFirstName(event.target.value)}
-            />
-          </Field>
-          <Field label="Last name" required>
-            <Input
-              required
-              autoComplete="family-name"
-              disabled={saving}
-              value={lastName}
-              onChange={(event) => setLastName(event.target.value)}
-            />
-          </Field>
-        </div>
+        <PersonalNameFields
+          firstName={firstName}
+          middleName={middleName}
+          lastName={lastName}
+          setFirstName={setFirstName}
+          setMiddleName={setMiddleName}
+          setLastName={setLastName}
+          disabled={saving}
+        />
         <Field label="Salary (₱)" hint="Optional reference amount.">
           <Input
             type="number"

@@ -29,6 +29,7 @@ import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { BusinessFields, type BusinessFieldKey } from "@/shared/ui/business-fields";
 import { Field, Input, Select } from "@/shared/ui/input";
+import { PersonalNameFields } from "@/shared/ui/personal-name-fields";
 import { Modal } from "@/shared/ui/modal";
 import { Alert } from "@/shared/ui/alert";
 import { PageLoading } from "@/shared/ui/spinner";
@@ -484,17 +485,14 @@ function UserFormModal({
     >
       <div className="space-y-4">
         {error ? <Alert tone="error">{error}</Alert> : null}
-        <div className="grid gap-4 sm:grid-cols-3">
-          <Field label="First name" required>
-            <Input value={firstName} onChange={(event) => setFirstName(event.target.value)} />
-          </Field>
-          <Field label="Middle name">
-            <Input value={middleName} onChange={(event) => setMiddleName(event.target.value)} />
-          </Field>
-          <Field label="Last name" required>
-            <Input value={lastName} onChange={(event) => setLastName(event.target.value)} />
-          </Field>
-        </div>
+        <PersonalNameFields
+          firstName={firstName}
+          middleName={middleName}
+          lastName={lastName}
+          setFirstName={setFirstName}
+          setMiddleName={setMiddleName}
+          setLastName={setLastName}
+        />
         <Field label="Birthdate">
           <Input
             type="date"

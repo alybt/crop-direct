@@ -7,6 +7,7 @@ use App\Models\CropCategory;
 use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 class CropDirectApiTest extends TestCase
@@ -59,6 +60,29 @@ class CropDirectApiTest extends TestCase
         $userResponse->assertStatus(200)
             ->assertJsonPath('email', 'admin@cropdirect.ph')
             ->assertJsonPath('phone', '639171234567');
+    }
+
+    public function test_admin_can_save_and_find_a_middle_name_and_the_user_can_remove_it(): void
+    {
+        Sanctum::actingAs(User::where('email', 'admin@cropdirect.ph')->firstOrFail());
+
+        $id = $this->postJson('/api/users', [
+            'first_name' => 'Maria',
+            'middle_name' => '  Clarabelle  ',
+            'last_name' => 'Santos',
+            'email' => 'middle-name@example.test',
+            'password' => 'test-password',
+            'role' => 'buyer',
+        ])->assertCreated()->assertJsonPath('middle_name', 'Clarabelle')->json('id');
+        $this->getJson('/api/users?search=Clarabelle')
+            ->assertOk()->assertJsonCount(1)->assertJsonPath('0.id', $id);
+
+        $user = User::findOrFail($id);
+        $this->assertSame('Maria Clarabelle Santos', $user->full_name);
+        Sanctum::actingAs($user);
+        $this->patchJson("/api/users/{$id}", ['middle_name' => null])
+            ->assertOk()->assertJsonPath('middle_name', null);
+        $this->assertSame('Maria Santos', $user->fresh()->full_name);
     }
 
     public function test_crops_crud_api(): void

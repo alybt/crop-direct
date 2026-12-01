@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\PersonalName;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
@@ -61,7 +62,7 @@ class User extends Authenticatable
 
     public function getFullNameAttribute(): string
     {
-        return trim("{$this->first_name} " . ($this->middle_name ? "{$this->middle_name} " : "") . "{$this->last_name}");
+        return PersonalName::join($this->first_name, $this->middle_name, $this->last_name);
     }
 
     public function documents(): HasMany

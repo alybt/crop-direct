@@ -16,6 +16,7 @@ import { Alert } from "@/shared/ui/alert";
 import { Button } from "@/shared/ui/button";
 import { BusinessFields, type BusinessFieldKey } from "@/shared/ui/business-fields";
 import { Field, Input, Select } from "@/shared/ui/input";
+import { PersonalNameFields } from "@/shared/ui/personal-name-fields";
 import { cn } from "@/shared/lib/cn";
 import { ArrowLeft, ArrowRight, Building, Check, CheckCircle, Leaf, ShieldCheck, Store } from "@/shared/ui/icons";
 import type { BusinessProfileFields, Role } from "@/shared/types";
@@ -350,34 +351,14 @@ export function RegisterForm() {
             <h2 className="text-base font-semibold text-stone-900">Tell us about yourself</h2>
             <p className="mt-1 text-xs text-stone-500">Use the name that matches your valid ID.</p>
           </div>
-          <div className="grid gap-4 sm:grid-cols-3">
-            <Field label="First name" required>
-              <Input
-                required
-                value={firstName}
-                onChange={(event) => setFirstName(event.target.value)}
-                placeholder="Maria"
-                autoComplete="given-name"
-              />
-            </Field>
-            <Field label="Middle name" hint="Optional">
-              <Input
-                value={middleName}
-                onChange={(event) => setMiddleName(event.target.value)}
-                placeholder="Clara"
-                autoComplete="additional-name"
-              />
-            </Field>
-            <Field label="Last name" required>
-              <Input
-                required
-                value={lastName}
-                onChange={(event) => setLastName(event.target.value)}
-                placeholder="Santos"
-                autoComplete="family-name"
-              />
-            </Field>
-          </div>
+          <PersonalNameFields
+            firstName={firstName}
+            middleName={middleName}
+            lastName={lastName}
+            setFirstName={setFirstName}
+            setMiddleName={setMiddleName}
+            setLastName={setLastName}
+          />
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Birthday" required>
               <Input
