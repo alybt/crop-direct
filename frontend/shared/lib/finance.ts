@@ -229,6 +229,16 @@ export function dealDeductedKg(deal: Deal): number {
   return inspection ? round(num(inspection.damaged_kg) + num(inspection.missing_kg)) : 0;
 }
 
+/** Value of the ordered lot before any sira/kulang deduction. */
+export function dealOriginalValue(deal: Deal): number {
+  return grossPayout(dealAgreedPrice(deal), dealQuantity(deal));
+}
+
+/** Pesos removed from the bill because of sira/kulang. */
+export function dealDeductedValue(deal: Deal): number {
+  return round(dealDeductedKg(deal) * dealAgreedPrice(deal));
+}
+
 /**
  * Billable kilograms: split trips contribute what actually arrived minus
  * sira/kulang; a whole lot uses its latest accepted inspection. Returned or

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { cn } from "@/shared/lib/cn";
 
 const tones = {
@@ -9,20 +10,38 @@ const tones = {
   violet: "bg-violet-500",
 };
 
+export type ProgressTone = keyof typeof tones;
+
+export type ProgressSegment = {
+  /** Width of this slice, in percent of the whole bar. */
+  value: number;
+  tone: ProgressTone;
+};
+
 export function Progress({
   value,
   tone = "brand",
   className,
   label,
   showValue = false,
+  segments,
 }: {
   value: number;
-  tone?: keyof typeof tones;
+  tone?: ProgressTone;
   className?: string;
-  label?: string;
+  label?: ReactNode;
   showValue?: boolean;
+  /** Optional stacked slices; replaces the single value bar when provided. */
+  segments?: ProgressSegment[];
 }) {
   const clamped = Math.max(0, Math.min(100, value));
+  const parts = segments?.length
+    ? segments.map((segment) => ({
+        value: Math.max(0, Math.min(100, segment.value)),
+        tone: segment.tone,
+      }))
+    : [{ value: clamped, tone }];
+
   return (
     <div className={className}>
       {label || showValue ? (
@@ -31,11 +50,14 @@ export function Progress({
           {showValue ? <span className="font-semibold text-stone-800">{Math.round(clamped)}%</span> : null}
         </div>
       ) : null}
-      <div className="h-2 w-full overflow-hidden rounded-full bg-stone-100">
-        <div
-          className={cn("h-full rounded-full transition-all duration-500", tones[tone])}
-          style={{ width: `${clamped}%` }}
-        />
+      <div className="flex h-2 w-full overflow-hidden rounded-full bg-stone-100">
+        {parts.map((part, index) => (
+          <div
+            key={index}
+            className={cn("h-full transition-all duration-500", tones[part.tone])}
+            style={{ width: `${part.value}%` }}
+          />
+        ))}
       </div>
     </div>
   );

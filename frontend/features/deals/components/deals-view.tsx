@@ -6,9 +6,12 @@ import { useAsync } from "@/shared/hooks/use-async";
 import type { Deal } from "@/shared/types";
 import {
   dealAgreedPrice,
+  dealDeductedKg,
+  dealDeductedValue,
   dealGrossValue,
   dealIsOverdue,
   dealNetProfit,
+  dealOriginalValue,
   dealOutstanding,
   dealPuhunan,
   dealQuantity,
@@ -230,7 +233,15 @@ function DealCard({ deal, role }: { deal: Deal; role?: string }) {
   const buyer = deal.offer?.buyer;
   const seller = cycle?.farmer;
   const counterpart = role === "buyer" ? seller : buyer;
-  const paymentProgress = gross > 0 ? Math.min(100, (paid / gross) * 100) : 0;
+  const original = dealOriginalValue(deal);
+  const deductedValue = dealDeductedValue(deal);
+  const paidProgress = original > 0 ? Math.min(100, (paid / original) * 100) : 0;
+  const spoiledProgress = original > 0
+    ? Math.min(100 - paidProgress, (deductedValue / original) * 100)
+    : 0;
+  // Spoiled kg are excluded from the bill, but still fill the bar in red so a
+  // fully settled deal with sira reads 100% of the original lot.
+  const paymentProgress = paidProgress + spoiledProgress;
   const tripCount = deal.deliveries?.length ?? 0;
 
   return (
@@ -262,6 +273,11 @@ function DealCard({ deal, role }: { deal: Deal; role?: string }) {
                 <AlertTriangle size={11} /> Overdue
               </Badge>
             ) : null}
+            {deductedValue > 0 ? (
+              <Badge tone="red" dot>
+                <AlertTriangle size={11} /> Sira {kg(dealDeductedKg(deal))}
+              </Badge>
+            ) : null}
             <Badge tone={DEAL_STATUS_TONES[status] ?? "stone"} dot>
               {DEAL_STATUS_LABELS[status] ?? titleCase(status)}
             </Badge>
@@ -269,7 +285,12 @@ function DealCard({ deal, role }: { deal: Deal; role?: string }) {
         </div>
 
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <Metric label="Deal value" value={peso(gross)} />
+          <Metric
+            label="Deal value"
+            value={peso(gross)}
+            hint={deductedValue > 0 ? `− ${peso(deductedValue)} sira` : undefined}
+            hintTone="text-red-600"
+          />
           <Metric label="Puhunan share" value={peso(dealPuhunan(deal))} />
           <Metric
             label="Net profit"
@@ -283,7 +304,24 @@ function DealCard({ deal, role }: { deal: Deal; role?: string }) {
           <Progress
             value={paymentProgress}
             tone={outstanding <= 0 ? "emerald" : "brand"}
-            label={`${peso(paid)} of ${peso(gross)} recorded`}
+            segments={
+              deductedValue > 0
+                ? [
+                    { value: paidProgress, tone: outstanding <= 0 ? "emerald" : "brand" },
+                    { value: spoiledProgress, tone: "red" },
+                  ]
+                : undefined
+            }
+            label={
+              deductedValue > 0 ? (
+                <>
+                  {peso(paid)} paid + <span className="font-semibold text-red-600">{peso(deductedValue)} sira</span> of{" "}
+                  {peso(original)}
+                </>
+              ) : (
+                `${peso(paid)} of ${peso(gross)} recorded`
+              )
+            }
             showValue
           />
           <div className="flex items-center justify-between text-[11px] text-stone-400">
@@ -355,8 +393,11 @@ function DealCard({ deal, role }: { deal: Deal; role?: string }) {
               Refund available
             </Badge>
           ) : null}
-          <span className="ml-auto text-[11px] text-stone-400">
-            {percent(paymentProgress, 0)} paid
+          <span className="ml-auto inline-flex items-center gap-1 text-[11px] text-stone-400">
+            {percent(paidProgress, 0)} paid
+            {spoiledProgress > 0 ? (
+              <span className="font-semibold text-red-600">· {percent(spoiledProgress, 0)} sira</span>
+            ) : null}
           </span>
         </div>
       </CardContent>
@@ -368,15 +409,24 @@ function Metric({
   label,
   value,
   tone,
+  hint,
+  hintTone,
 }: {
   label: string;
   value: string;
   tone?: string;
+  hint?: string;
+  hintTone?: string;
 }) {
   return (
     <div className="rounded-xl bg-stone-50 p-2.5">
       <p className="text-[10px] uppercase tracking-wide text-stone-400">{label}</p>
       <p className={`mt-0.5 truncate text-sm font-semibold ${tone ?? "text-stone-900"}`}>{value}</p>
+      {hint ? (
+        <p className={`mt-0.5 truncate text-[10px] font-medium ${hintTone ?? "text-stone-400"}`}>
+          {hint}
+        </p>
+      ) : null}
     </div>
   );
 }

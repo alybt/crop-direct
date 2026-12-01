@@ -21,6 +21,7 @@ import {
   dealBillableKg,
   dealDaysOverdue,
   dealDeductedKg,
+  dealDeductedValue,
   dealDeliveries,
   dealDownpayment,
   dealGrossValue,
@@ -29,6 +30,7 @@ import {
   dealInstallments,
   dealIsOverdue,
   dealNetProfit,
+  dealOriginalValue,
   dealOutstanding,
   dealPuhunan,
   dealQuantity,
@@ -232,6 +234,13 @@ export function DealDetailView({ dealId }: { dealId: number }) {
 
   const gross = dealGrossValue(deal);
   const paid = dealTotalPaid(deal);
+  const original = dealOriginalValue(deal);
+  const deductedValue = dealDeductedValue(deal);
+  const paidProgress = original > 0 ? Math.min(100, (paid / original) * 100) : 0;
+  const spoiledProgress = original > 0
+    ? Math.min(100 - paidProgress, (deductedValue / original) * 100)
+    : 0;
+  const paymentProgress = paidProgress + spoiledProgress;
   const interest = dealInterest(deal);
   const outstanding = dealOutstanding(deal);
   const installments = dealInstallments(deal);
@@ -638,9 +647,27 @@ export function DealDetailView({ dealId }: { dealId: number }) {
               ) : null}
 
               <Progress
-                value={gross > 0 ? (paid / gross) * 100 : 0}
+                value={paymentProgress}
                 tone={outstanding <= 0 ? "emerald" : overdue ? "red" : "brand"}
-                label={`${peso(paid)} of ${peso(gross)} recorded`}
+                segments={
+                  deductedValue > 0
+                    ? [
+                        { value: paidProgress, tone: outstanding <= 0 ? "emerald" : "brand" },
+                        { value: spoiledProgress, tone: "red" },
+                      ]
+                    : undefined
+                }
+                label={
+                  deductedValue > 0 ? (
+                    <>
+                      {peso(paid)} paid +{" "}
+                      <span className="font-semibold text-red-600">{peso(deductedValue)} sira</span> of{" "}
+                      {peso(original)}
+                    </>
+                  ) : (
+                    `${peso(paid)} of ${peso(gross)} recorded`
+                  )
+                }
                 showValue
               />
 
