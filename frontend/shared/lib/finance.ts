@@ -329,7 +329,12 @@ export function dealTotalPaid(deal: Deal): number {
 }
 
 export function dealOutstanding(deal: Deal): number {
-  return round(Math.max(0, dealGrossValue(deal) + dealInterest(deal) - dealTotalPaid(deal)));
+  return round(
+    Math.max(
+      0,
+      dealGrossValue(deal) + dealInterest(deal) + dealTransport(deal) - dealTotalPaid(deal),
+    ),
+  );
 }
 
 export function dealInstallments(deal: Deal): DealInstallment[] {

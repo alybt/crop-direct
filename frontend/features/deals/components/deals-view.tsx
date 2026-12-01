@@ -9,12 +9,14 @@ import {
   dealDeductedKg,
   dealDeductedValue,
   dealGrossValue,
+  dealInterest,
   dealIsOverdue,
   dealNetProfit,
   dealOriginalValue,
   dealOutstanding,
   dealPuhunan,
   dealQuantity,
+  dealTransport,
   dealTotalPaid,
 } from "@/shared/lib/finance";
 import {
@@ -55,6 +57,7 @@ import {
   Wallet,
 } from "@/shared/ui/icons";
 import { DEAL_STEPS, dealStatus, loadDealsForUser, stepIndex } from "@/features/deals/lib";
+import { listingCropLabel } from "@/shared/lib/listings";
 
 type DealTab = "all" | "action" | "locked" | "transit" | "closed";
 
@@ -235,9 +238,11 @@ function DealCard({ deal, role }: { deal: Deal; role?: string }) {
   const counterpart = role === "buyer" ? seller : buyer;
   const original = dealOriginalValue(deal);
   const deductedValue = dealDeductedValue(deal);
-  const paidProgress = original > 0 ? Math.min(100, (paid / original) * 100) : 0;
-  const spoiledProgress = original > 0
-    ? Math.min(100 - paidProgress, (deductedValue / original) * 100)
+  const amountDue = gross + dealTransport(deal) + dealInterest(deal);
+  const paymentBasis = original + dealTransport(deal) + dealInterest(deal);
+  const paidProgress = paymentBasis > 0 ? Math.min(100, (paid / paymentBasis) * 100) : 0;
+  const spoiledProgress = paymentBasis > 0
+    ? Math.min(100 - paidProgress, (deductedValue / paymentBasis) * 100)
     : 0;
   // Spoiled kg are excluded from the bill, but still fill the bar in red so a
   // fully settled deal with sira reads 100% of the original lot.
@@ -261,7 +266,7 @@ function DealCard({ deal, role }: { deal: Deal; role?: string }) {
               ) : null}
             </div>
             <h3 className="mt-2 text-base font-semibold text-stone-900">
-              {cycle?.crop?.crop_name ?? "Mango lot"} · {kg(quantity)}
+              {listingCropLabel(deal.offer?.listing)} · {kg(quantity)}
             </h3>
             <p className="mt-0.5 text-xs text-stone-500">
               {peso(dealAgreedPrice(deal))}/kg · {counterpart ? displayName(counterpart) : "Counterparty"}
@@ -316,10 +321,10 @@ function DealCard({ deal, role }: { deal: Deal; role?: string }) {
               deductedValue > 0 ? (
                 <>
                   {peso(paid)} paid + <span className="font-semibold text-red-600">{peso(deductedValue)} sira</span> of{" "}
-                  {peso(original)}
+                  {peso(paymentBasis)}
                 </>
               ) : (
-                `${peso(paid)} of ${peso(gross)} recorded`
+                `${peso(paid)} of ${peso(amountDue)} recorded`
               )
             }
             showValue

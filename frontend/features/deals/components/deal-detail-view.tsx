@@ -14,6 +14,7 @@ import {
 } from "@/shared/api/resources";
 import { getErrorMessage } from "@/shared/api/client";
 import type { Deal, DealDelivery, DealInstallment, Payment } from "@/shared/types";
+import { listingCropLabel } from "@/shared/lib/listings";
 import {
   dealAcceptedDeliveryKg,
   dealAgreedPrice,
@@ -233,15 +234,18 @@ export function DealDetailView({ dealId }: { dealId: number }) {
   const isParticipant = ownsBuyerSide || ownsSellerSide || isAdmin;
 
   const gross = dealGrossValue(deal);
+  const deliveryFee = dealTransport(deal);
   const paid = dealTotalPaid(deal);
   const original = dealOriginalValue(deal);
   const deductedValue = dealDeductedValue(deal);
-  const paidProgress = original > 0 ? Math.min(100, (paid / original) * 100) : 0;
-  const spoiledProgress = original > 0
-    ? Math.min(100 - paidProgress, (deductedValue / original) * 100)
+  const interest = dealInterest(deal);
+  const paymentBasis = original + deliveryFee + interest;
+  const paidProgress = paymentBasis > 0 ? Math.min(100, (paid / paymentBasis) * 100) : 0;
+  const spoiledProgress = paymentBasis > 0
+    ? Math.min(100 - paidProgress, (deductedValue / paymentBasis) * 100)
     : 0;
   const paymentProgress = paidProgress + spoiledProgress;
-  const interest = dealInterest(deal);
+  const amountDue = gross + deliveryFee + interest;
   const outstanding = dealOutstanding(deal);
   const installments = dealInstallments(deal);
   const canManageBalance =
@@ -426,7 +430,7 @@ export function DealDetailView({ dealId }: { dealId: number }) {
       </Link>
 
       <PageHeader
-        eyebrow={`Deal #${deal.id} · ${titleCase(cycle?.crop?.crop_name ?? "Mango")}`}
+        eyebrow={`Deal #${deal.id} · ${listingCropLabel(deal.offer?.listing)}`}
         title={`${kg(quantity)} at ${peso(dealAgreedPrice(deal))}/kg`}
         description={`${displayName(buyer)} and ${displayName(seller)} · delivery target ${dateLabel(
           deal.delivery_date,
@@ -587,22 +591,28 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                                             : "Keep the payment ledger and inspection record up to date."}
                   </p>
                 </div>
-                <div className="grid grid-cols-3 gap-4 rounded-xl bg-stone-50 px-4 py-2.5 text-right sm:gap-6">
+                <div className="grid grid-cols-2 gap-4 rounded-xl bg-stone-50 px-4 py-2.5 text-right sm:grid-cols-4 sm:gap-6">
                   <div>
                     <p className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
-                      Bill total
+                      Agreed deal total
                     </p>
                     <p className="mt-0.5 text-sm font-semibold text-stone-900">{peso(gross)}</p>
                   </div>
                   <div>
                     <p className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
-                      Recorded
+                      Recorded downpayment
                     </p>
-                    <p className="mt-0.5 text-sm font-semibold text-emerald-700">{peso(paid)}</p>
+                    <p className="mt-0.5 text-sm font-semibold text-emerald-700">{peso(downpayment)}</p>
                   </div>
                   <div>
                     <p className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
-                      Outstanding
+                      Delivery fee
+                    </p>
+                    <p className="mt-0.5 text-sm font-semibold text-stone-900">{peso(deliveryFee)}</p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
+                      Balance due
                     </p>
                     <p
                       className={`mt-0.5 text-sm font-semibold ${overdue ? "text-red-600" : "text-stone-900"}`}
@@ -662,10 +672,10 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                     <>
                       {peso(paid)} paid +{" "}
                       <span className="font-semibold text-red-600">{peso(deductedValue)} sira</span> of{" "}
-                      {peso(original)}
+                      {peso(paymentBasis)}
                     </>
                   ) : (
-                    `${peso(paid)} of ${peso(gross)} recorded`
+                    `${peso(paid)} of ${peso(amountDue)} recorded`
                   )
                 }
                 showValue
@@ -1049,7 +1059,7 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                     the payment completes.
                   </p>
                 ) : null}
-                {gross > 0 && paid > gross ? (
+                {amountDue > 0 && paid > amountDue ? (
                   <p className="mx-5 mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs leading-5 text-amber-800 sm:mx-6">
                     Recorded payments exceed the deal value. The payments table shares one
                     identifier between deals and local buys, so an unrelated local-buy payment can
@@ -1136,9 +1146,43 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                         </TD>
                       </TR>
                     ))}
+                    <TR className="bg-stone-50/60">
+                      <TD colSpan={5} className="text-stone-600">
+                        Agreed deal total
+                      </TD>
+                      <TD className="text-right">{peso(gross)}</TD>
+                    </TR>
+                    <TR className="bg-stone-50/60">
+                      <TD colSpan={5} className="text-stone-600">
+                        Recorded downpayment
+                      </TD>
+                      <TD className="text-right">− {peso(downpayment)}</TD>
+                    </TR>
+                    <TR className="bg-stone-50/60">
+                      <TD colSpan={5} className="text-stone-600">
+                        Other recorded payments
+                      </TD>
+                      <TD className="text-right">
+                        − {peso(Math.max(0, paid - downpayment))}
+                      </TD>
+                    </TR>
+                    <TR className="bg-stone-50/60">
+                      <TD colSpan={5} className="text-stone-600">
+                        Delivery fee
+                      </TD>
+                      <TD className="text-right">+ {peso(deliveryFee)}</TD>
+                    </TR>
+                    {interest > 0 ? (
+                      <TR className="bg-stone-50/60">
+                        <TD colSpan={5} className="text-stone-600">
+                          Interest charges
+                        </TD>
+                        <TD className="text-right">+ {peso(interest)}</TD>
+                      </TR>
+                    ) : null}
                     <TR className="bg-stone-50 font-semibold">
                       <TD colSpan={5} className="font-semibold text-stone-900">
-                        Balance
+                        Balance due
                       </TD>
                       <TD className="text-right font-semibold text-brand-700">
                         {peso(outstanding)}

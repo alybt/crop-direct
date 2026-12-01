@@ -34,6 +34,7 @@ import {
   dealAgreedPrice,
   dealBillableKg,
   dealGrossValue,
+  dealInterest,
   dealOutstanding,
   dealPuhunan,
   dealQuantity,
@@ -241,9 +242,10 @@ export function PaymentModal({
 
       const total = dealTotalPaid(deal) + value;
       const gross = dealGrossValue(deal);
+      const amountDue = gross + dealTransport(deal) + dealInterest(deal);
       const current = dealStatus(deal);
       const isInterest = type === "Interest";
-      const fullyPaid = total >= gross && type !== "Downpayment" && !isInterest;
+      const fullyPaid = total >= amountDue && type !== "Downpayment" && !isInterest;
       const nextStatus = isInterest
         ? current
         : fullyPaid
@@ -631,7 +633,7 @@ export function PaymentTermsModal({
     terms.some((term) => INSTALLMENT_TERM_LABELS.includes(term)) ||
     (scenario === CUSTOM_TERM_VALUE && /installment/i.test(customTerm));
 
-  const installmentBalance = round(Math.max(0, dealGrossValue(deal) - dealTotalPaid(deal)));
+  const installmentBalance = dealOutstanding(deal);
   const installmentMonths = Math.max(1, Math.floor(num(months) || 0));
   const installmentInterestRate = Math.max(0, num(interest) || 0);
   const installmentInterest = round((installmentBalance * installmentInterestRate) / 100);

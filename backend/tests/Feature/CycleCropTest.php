@@ -63,6 +63,27 @@ class CycleCropTest extends TestCase
         $this->assertSame(2, CycleCrop::where('cycle_id', $cycle->id)->count());
     }
 
+    public function test_crop_filter_finds_cycles_from_the_pivot_relation(): void
+    {
+        $manager = User::where('email', 'manager@cropdirect.ph')->firstOrFail();
+        $crops = Crop::limit(2)->get();
+
+        $created = $this->postJson('/api/cycles', [
+            'crop_id' => $crops[0]->id,
+            'farmer_id' => $manager->id,
+            'starting_date' => '2026-12-01',
+            'end_date' => '2026-12-31',
+            'crops' => [
+                ['crop_id' => $crops[0]->id, 'quantity' => 10],
+                ['crop_id' => $crops[1]->id, 'quantity' => 20],
+            ],
+        ])->assertCreated();
+
+        $this->getJson("/api/cycles?crop_id={$crops[1]->id}")
+            ->assertOk()
+            ->assertJsonFragment(['id' => $created->json('id')]);
+    }
+
     public function test_legacy_cycle_payload_still_creates_a_single_pivot_row(): void
     {
         $manager = User::where('email', 'manager@cropdirect.ph')->firstOrFail();

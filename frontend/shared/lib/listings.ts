@@ -32,6 +32,34 @@ export function listingStockQuantity(listing: Listing, stockId: number): number 
   return num(component?.quantity_kg ?? listing.quantity_kg);
 }
 
+/** Crop label for a listing, including crops in composed/mixed-stock listings. */
+export function listingCropLabel(listing?: Listing): string {
+  if (!listing) return "Mango lot";
+
+  const names = new Set<string>();
+  const cycles = [
+    listing.stock?.cycle,
+    ...(listing.components ?? [])
+      .map((component) => component.stock?.cycle)
+      .filter((cycle): cycle is NonNullable<typeof cycle> => Boolean(cycle)),
+  ];
+
+  for (const cycle of cycles) {
+    if (!cycle) continue;
+    const crops = cycle.crops ?? [];
+    if (crops.length > 0) {
+      crops.forEach((crop) => names.add(crop.crop_name));
+    } else if (cycle.crop?.crop_name) {
+      names.add(cycle.crop.crop_name);
+    }
+  }
+
+  const labels = [...names].filter(Boolean);
+  if (labels.length === 0) return "Mango lot";
+  if (labels.length === 1) return `${labels[0]} lot`;
+  return `${labels.join(" + ")} mixed lot`;
+}
+
 /**
  * Cancel a listing. The backend restores each source component atomically.
  */
