@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { REPORT_SECTIONS, type FinancialReportData, type ReportSection } from "@/features/analytics/lib/financial-report";
+import { financialReportTimestamp, REPORT_SECTIONS, type FinancialReportData, type ReportSection } from "@/features/analytics/lib/financial-report";
 import { kg, percent, peso, plainNumber } from "@/shared/lib/format";
 import { Button } from "@/shared/ui/button";
 import { DonutChart } from "@/shared/ui/charts";
@@ -22,7 +22,7 @@ function ReportTable({ table }: { table: FinancialReportData["cycleTable"] }) {
   return (
     <div className="mt-3 overflow-x-auto print:overflow-visible">
       <table className={`w-full table-fixed border-collapse text-left text-xs ${table.columns.length > 4 ? "min-w-[32rem] print:min-w-0" : ""}`}>
-        <thead className="bg-stone-100 text-stone-800">
+        <thead className="bg-brand-900 text-white">
           <tr>
             {table.columns.map(({ label, unit }) => (
               <th key={label} scope="col" className="border border-stone-300 p-1.5 align-top [overflow-wrap:anywhere]">
@@ -33,7 +33,7 @@ function ReportTable({ table }: { table: FinancialReportData["cycleTable"] }) {
         </thead>
         <tbody>
           {table.rows.length ? table.rows.map((row, rowIndex) => (
-            <tr key={rowIndex}>
+            <tr key={rowIndex} className="even:bg-stone-50">
               {row.map((value, index) => (
                 <td key={index} className="border border-stone-300 p-1.5 align-top tabular-nums [overflow-wrap:anywhere]">
                   {formatted(value, table.columns[index].unit)}
@@ -111,29 +111,27 @@ const printStyles = `
 function ReportArticle({ report }: { report: FinancialReportData }) {
   return (
     <article className="financial-report-preview space-y-6 p-3 sm:p-8">
-      <header className="space-y-2 border-b border-stone-300 pb-4">
+      <header className="space-y-2 rounded-lg border border-brand-200 bg-brand-50 p-4">
         <Logo />
-        <h1 className="text-2xl font-bold tracking-tight">Financial Analytics Report</h1>
+        <h1 className="text-2xl font-bold tracking-tight text-brand-900">Financial Analytics Report</h1>
         <p className="break-words text-sm font-semibold">{report.owner}</p>
         <p className="text-sm">{report.scopeLabel}</p>
         <p className="text-xs text-stone-600">
-          Generated {new Intl.DateTimeFormat("en-PH", {
-            dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Manila",
-          }).format(report.generatedAt)} (Philippine time)
+          Generated {financialReportTimestamp(report.generatedAt)}
         </p>
       </header>
       <section>
-        <h2 className="font-bold">Production cycles</h2>
+        <h2 className="font-bold text-brand-900">Production cycles</h2>
         <ReportTable table={report.cycleTable} />
       </section>
       {report.sections.map((section) => (
         <section key={section.id}>
-          <h2 className="border-b border-stone-300 pb-1 font-bold">{REPORT_SECTIONS[section.id]}</h2>
+          <h2 className="border-b border-brand-200 pb-1 font-bold text-brand-900">{REPORT_SECTIONS[section.id]}</h2>
           {section.note ? <p className="financial-report-note mt-2 text-xs text-stone-700">{section.note}</p> : null}
           {section.metrics ? (
             <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 print:grid-cols-3">
               {section.metrics.map(({ label, value, unit }) => (
-                <div key={label} className="financial-report-metric rounded-md border border-stone-300 p-2 [overflow-wrap:anywhere]">
+                  <div key={label} className="financial-report-metric rounded-md border border-brand-200 bg-brand-50 p-2 [overflow-wrap:anywhere]">
                   <dt className="text-xs text-stone-700">{label}</dt>
                   <dd className="text-sm font-bold tabular-nums">{formatted(value, unit)}</dd>
                 </div>

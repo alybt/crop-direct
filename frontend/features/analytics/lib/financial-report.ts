@@ -177,6 +177,14 @@ export function buildFinancialReport(
 
 export type FinancialReportData = ReturnType<typeof buildFinancialReport>;
 
+const REPORT_TIMEZONE = "Asia/Manila";
+
+export function financialReportTimestamp(date: Date) {
+  return new Intl.DateTimeFormat("en-PH", {
+    dateStyle: "medium", timeStyle: "short", timeZone: REPORT_TIMEZONE,
+  }).format(date) + " (Philippine time)";
+}
+
 function csvCell(value: Cell): string {
   // Only text can start a formula. Numeric cells must retain their sign and type.
   const text = typeof value === "string" && /^[\s\u0000-\u001f]*[=+\-@＝＋－＠]|^[\t\r\n]/u.test(value)
@@ -190,7 +198,7 @@ export function serializeFinancialReport(report: FinancialReportData): string {
     ["CropDirect Financial Analytics Report"],
     ["Manager or business", report.owner],
     ["Production cycle scope", report.scopeLabel],
-    ["Generated at (UTC)", report.generatedAt.toISOString()],
+    ["Generated at", financialReportTimestamp(report.generatedAt)],
   ];
   function appendTable({ columns, rows: records }: Table) {
     rows.push(columns.map(({ label, unit }) => unit ? `${label} (${unit})` : label));
@@ -204,9 +212,13 @@ export function serializeFinancialReport(report: FinancialReportData): string {
 
   rows.push([], ["Production cycles"]);
   appendTable(report.cycleTable);
+  const notes = new Set<string>();
   for (const section of report.sections) {
     rows.push([], [REPORT_SECTIONS[section.id]]);
-    if (section.note) rows.push([section.note]);
+    if (section.note && !notes.has(section.note)) {
+      rows.push([section.note]);
+      notes.add(section.note);
+    }
     if (section.metrics) {
       appendTable(table(
         ["Metric", "Value", "Unit"],
@@ -222,9 +234,9 @@ export function serializeFinancialReport(report: FinancialReportData): string {
   return "\ufeff" + rows.map((row) => row.map(csvCell).join(",")).join("\r\n") + "\r\n";
 }
 
-export function financialReportFilename(report: FinancialReportData) {
+export function financialReportFilename(report: FinancialReportData, extension: "csv" | "xlsx") {
   const date = new Intl.DateTimeFormat("sv-SE", {
-    timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit",
+    timeZone: REPORT_TIMEZONE, year: "numeric", month: "2-digit", day: "2-digit",
   }).format(report.generatedAt);
-  return `CropDirect_Financial_Report_${report.cycleId === undefined ? "All_Cycles" : `Cycle_${report.cycleId}`}_${date}.csv`;
+  return `CropDirect_Financial_Report_${report.cycleId === undefined ? "All_Cycles" : `Cycle_${report.cycleId}`}_${date}.${extension}`;
 }

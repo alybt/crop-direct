@@ -22,14 +22,17 @@ import { Alert } from "@/shared/ui/alert";
 import { Button } from "@/shared/ui/button";
 import { Download, FileText, Printer } from "@/shared/ui/icons";
 import { Field, Select } from "@/shared/ui/input";
+import { Logo } from "@/shared/ui/logo";
 import { Modal } from "@/shared/ui/modal";
 
-function downloadCsv(report: FinancialReportData) {
-  const blob = new Blob([serializeFinancialReport(report)], { type: "text/csv;charset=utf-8" });
+const outputLabels = { xlsx: "Download Excel", csv: "Download CSV", print: "Preview and Print" } as const;
+type ReportFormat = keyof typeof outputLabels;
+
+function downloadReport(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = financialReportFilename(report);
+  link.download = filename;
   document.body.append(link);
   link.click();
   link.remove();
@@ -49,13 +52,14 @@ export function FinancialReport({
 }) {
   const [open, setOpen] = useState(false);
   const [selection, setSelection] = useState<CycleSelection>(null);
-  const [format, setFormat] = useState<"csv" | "print">("csv");
+  const [format, setFormat] = useState<ReportFormat>("xlsx");
   const [custom, setCustom] = useState(false);
   const [chosen, setChosen] = useState<ReportSectionId[]>(REPORT_SECTION_IDS);
   const [preview, setPreview] = useState<FinancialReportData | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const request = useRef<AbortController | null>(null);
+  const logo = useRef<HTMLSpanElement>(null);
   useEffect(() => () => request.current?.abort(), []);
   const selectedSections = custom ? REPORT_SECTION_IDS.filter((id) => chosen.includes(id)) : REPORT_SECTION_IDS;
   const validScope = selection === ALL_CYCLES
@@ -64,7 +68,7 @@ export function FinancialReport({
 
   function showConfig() {
     setSelection(dashboardSelection);
-    setFormat("csv");
+    setFormat("xlsx");
     setCustom(false);
     setChosen(REPORT_SECTION_IDS);
     setError(null);
@@ -84,12 +88,22 @@ export function FinancialReport({
         : [];
       if (controller.signal.aborted) return;
       const report = buildFinancialReport(scope, selectedSections, shares, user.company_name?.trim() || displayName(user));
-      if (format === "csv") {
-        downloadCsv(report);
-        setOpen(false);
-      } else {
+      if (format === "print") {
         setPreview(report);
+        return;
       }
+      let blob: Blob;
+      if (format === "xlsx") {
+        const { createFinancialWorkbook, workbookLogo } = await import("@/features/analytics/lib/financial-workbook");
+        if (controller.signal.aborted) return;
+        const bytes = await createFinancialWorkbook(report, workbookLogo(logo.current));
+        blob = new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+      } else {
+        blob = new Blob([serializeFinancialReport(report)], { type: "text/csv;charset=utf-8" });
+      }
+      if (controller.signal.aborted) return;
+      downloadReport(blob, financialReportFilename(report, format));
+      setOpen(false);
     } catch (reason: unknown) {
       if (!controller.signal.aborted) setError(getErrorMessage(reason));
     } finally {
@@ -117,8 +131,8 @@ export function FinancialReport({
               loading={busy}
               disabled={disabled || !validScope || !selectedSections.length}
             >
-              {format === "csv" ? <Download size={16} /> : <Printer size={16} />}
-              {format === "csv" ? "Download CSV" : "Preview and Print"}
+              {format === "print" ? <Printer size={16} /> : <Download size={16} />}
+              {outputLabels[format]}
             </Button>
           </>
         }
@@ -126,10 +140,12 @@ export function FinancialReport({
         <div className="space-y-5">
           {error ? <Alert tone="error" title="Could not prepare the report">{error}</Alert> : null}
           <Field label="Report format">
-            <Select aria-label="Report format" value={format} disabled={busy} onChange={(event) => setFormat(event.target.value === "print" ? "print" : "csv")}>
-              <option value="csv">Export as CSV</option>
+            <Select aria-label="Report format" value={format} disabled={busy} onChange={(event) => setFormat(event.target.value as ReportFormat)}>
+              <option value="xlsx">Excel (.xlsx) — Recommended</option>
+              <option value="csv">CSV (.csv) — Raw data</option>
               <option value="print">Print Report / Save as PDF</option>
             </Select>
+            <span ref={logo} hidden aria-hidden="true"><Logo compact /></span>
           </Field>
           <Field label="Production cycle scope">
             <Select
