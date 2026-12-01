@@ -23,8 +23,10 @@ class DealController extends Controller
         $query = Deal::with([
             'offer.buyer',
             'offer.listing.stock.cycle.crop',
+            'offer.listing.stock.cycle.crops',
             'offer.listing.stock.cycle.farmer',
             'offer.listing.components.stock.cycle.crop',
+            'offer.listing.components.stock.cycle.crops',
         ]);
         if ($user) {
             $query->whereHas('offer', fn ($offers) => $offers->forParticipant($user));
@@ -104,7 +106,9 @@ class DealController extends Controller
         $deal->load([
             'offer.buyer',
             'offer.listing.stock.cycle.farmer',
+            'offer.listing.stock.cycle.crops',
             'offer.listing.components.stock.cycle.crop',
+            'offer.listing.components.stock.cycle.crops',
         ]);
         $deal->offer?->listing?->exposePuhunanTo($request->user('sanctum'));
 
@@ -120,8 +124,10 @@ class DealController extends Controller
         $deal->load([
                 'offer.buyer',
                 'offer.listing.stock.cycle.crop',
+                'offer.listing.stock.cycle.crops',
                 'offer.listing.stock.cycle.farmer',
                 'offer.listing.components.stock.cycle.crop',
+                'offer.listing.components.stock.cycle.crops',
                 'adjustments',
                 'dealInspections',
                 'deliveries',
@@ -163,7 +169,9 @@ class DealController extends Controller
         $deal->load([
             'offer.buyer',
             'offer.listing.stock.cycle.farmer',
+            'offer.listing.stock.cycle.crops',
             'offer.listing.components.stock.cycle.crop',
+            'offer.listing.components.stock.cycle.crops',
         ]);
         $deal->offer?->listing?->exposePuhunanTo($request->user('sanctum'));
 
@@ -179,6 +187,7 @@ class DealController extends Controller
             $deal->load([
                 'offer.buyer',
                 'offer.listing.stock.cycle.crop',
+                'offer.listing.stock.cycle.crops',
                 'adjustments',
                 'dealInspections',
                 'deliveries',
@@ -280,8 +289,10 @@ class DealController extends Controller
         $deal->load([
             'offer.buyer',
             'offer.listing.stock.cycle.crop',
+            'offer.listing.stock.cycle.crops',
             'offer.listing.stock.cycle.farmer',
             'offer.listing.components.stock.cycle.crop',
+            'offer.listing.components.stock.cycle.crops',
             'adjustments',
             'dealInspections',
             'payments',

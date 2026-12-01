@@ -34,6 +34,7 @@ import {
   dealAgreedPrice,
   dealBillableKg,
   dealGrossValue,
+  dealInterest,
   dealOutstanding,
   dealPuhunan,
   dealQuantity,
@@ -123,6 +124,8 @@ interface DeliveryInspectionModalProps extends ActionModalProps {
 interface PaymentModalProps extends ActionModalProps {
   /** When set, this payment also advances the chosen balance installment. */
   installment?: DealInstallment | null;
+  /** Hide checkout so the modal is only used to record an offline payment. */
+  manualOnly?: boolean;
 }
 
 interface BalanceModalProps extends ActionModalProps {
@@ -144,7 +147,14 @@ function paymentProofError(file: File): string | null {
   return null;
 }
 
-export function PaymentModal({ deal, installment, open, onClose, onSaved }: PaymentModalProps) {
+export function PaymentModal({
+  deal,
+  installment,
+  manualOnly = false,
+  open,
+  onClose,
+  onSaved,
+}: PaymentModalProps) {
   const [type, setType] = useState<string>("Downpayment");
   const [amount, setAmount] = useState("");
   const [channel, setChannel] = useState<string>("Cash");
@@ -232,9 +242,10 @@ export function PaymentModal({ deal, installment, open, onClose, onSaved }: Paym
 
       const total = dealTotalPaid(deal) + value;
       const gross = dealGrossValue(deal);
+      const amountDue = gross + dealTransport(deal) + dealInterest(deal);
       const current = dealStatus(deal);
       const isInterest = type === "Interest";
-      const fullyPaid = total >= gross && type !== "Downpayment" && !isInterest;
+      const fullyPaid = total >= amountDue && type !== "Downpayment" && !isInterest;
       const nextStatus = isInterest
         ? current
         : fullyPaid
@@ -285,27 +296,37 @@ export function PaymentModal({ deal, installment, open, onClose, onSaved }: Paym
     <Modal
       open={open}
       onClose={onClose}
-      title={installment ? `Pay installment · ${installment.label ?? "Balance"}` : "Pay or record a payment"}
+      title={
+        manualOnly
+          ? "Add payment"
+          : installment
+            ? `Pay installment · ${installment.label ?? "Balance"}`
+            : "Pay or record a payment"
+      }
       description={
-        installment
-          ? `Settling ${peso(installmentRemaining(installment))} of the recorded balance.`
-          : "Pay securely with PayRex, or record an offline payment for tracking only."
+        manualOnly
+          ? "Record money received outside CropDirect in the deal ledger."
+          : installment
+            ? `Settling ${peso(installmentRemaining(installment))} of the recorded balance.`
+            : "Pay securely with PayRex, or record an offline payment for tracking only."
       }
       footer={
         <>
           <Button variant="outline" onClick={onClose} disabled={saving || checkingOut}>
             Cancel
           </Button>
-          <Button
-            variant="outline"
-            onClick={handlePayrexCheckout}
-            loading={checkingOut}
-            disabled={saving || Boolean(installment) || type === "Interest"}
-          >
-            <ExternalLink size={15} /> Pay with PayRex
-          </Button>
+          {!manualOnly ? (
+            <Button
+              variant="outline"
+              onClick={handlePayrexCheckout}
+              loading={checkingOut}
+              disabled={saving || Boolean(installment) || type === "Interest"}
+            >
+              <ExternalLink size={15} /> Pay with PayRex
+            </Button>
+          ) : null}
           <Button onClick={handleSave} loading={saving} disabled={checkingOut}>
-            <Wallet size={15} /> Record payment
+            <Wallet size={15} /> {manualOnly ? "Add payment" : "Record payment"}
           </Button>
         </>
       }
@@ -397,11 +418,18 @@ export function PaymentModal({ deal, installment, open, onClose, onSaved }: Paym
           </Alert>
         ) : null}
 
-        <Alert tone="info" title="Two ways to pay">
-          <strong>Pay with PayRex</strong> opens a secure hosted checkout and updates the ledger
-          automatically once paid. <strong>Record payment</strong> only logs a payment made outside
-          CropDirect.
-        </Alert>
+        {manualOnly ? (
+          <Alert tone="info" title="Manual payment">
+            This records an offline payment and updates the ledger and balance immediately. Attach a
+            receipt above if you have one.
+          </Alert>
+        ) : (
+          <Alert tone="info" title="Two ways to pay">
+            <strong>Pay with PayRex</strong> opens a secure hosted checkout and updates the ledger
+            automatically once paid. <strong>Record payment</strong> only logs a payment made outside
+            CropDirect.
+          </Alert>
+        )}
 
         {type === "Downpayment" ? (
           <Alert tone="info" title={`Suggested downpayment: ${peso(suggestedDownpayment(deal))}`}>
@@ -605,7 +633,7 @@ export function PaymentTermsModal({
     terms.some((term) => INSTALLMENT_TERM_LABELS.includes(term)) ||
     (scenario === CUSTOM_TERM_VALUE && /installment/i.test(customTerm));
 
-  const installmentBalance = round(Math.max(0, dealGrossValue(deal) - dealTotalPaid(deal)));
+  const installmentBalance = dealOutstanding(deal);
   const installmentMonths = Math.max(1, Math.floor(num(months) || 0));
   const installmentInterestRate = Math.max(0, num(interest) || 0);
   const installmentInterest = round((installmentBalance * installmentInterestRate) / 100);

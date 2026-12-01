@@ -21,6 +21,7 @@ class ListingController extends Controller
             'stock.cycle.crops',
             'stock.cycle.farmer',
             'components.stock.cycle.crop',
+            'components.stock.cycle.crops',
         ]);
 
         if ($request->filled('status')) {
@@ -96,6 +97,7 @@ class ListingController extends Controller
             'stock.cycle.crops',
             'stock.cycle.farmer',
             'components.stock.cycle.crop',
+            'components.stock.cycle.crops',
             'offers.buyer',
         ]);
         $listing->setAttribute('bidding_closed', $listing->hasAwardedOffer());
@@ -158,7 +160,12 @@ class ListingController extends Controller
         $listing->update($validated);
 
         return response()->json(
-            $listing->load(['stock.cycle', 'components.stock.cycle.crop'])->exposePuhunanTo($request->user('sanctum'))
+            $listing->load([
+                'stock.cycle',
+                'stock.cycle.crops',
+                'components.stock.cycle.crop',
+                'components.stock.cycle.crops',
+            ])->exposePuhunanTo($request->user('sanctum'))
         );
     }
 

@@ -216,7 +216,12 @@ export function createCycle(payload: {
   return postOne<Cycle>("/api/cycles", payload);
 }
 
-export function updateCycle(id: number, payload: Partial<Cycle>): Promise<Cycle> {
+export function updateCycle(
+  id: number,
+  payload: Partial<Omit<Cycle, "crops">> & {
+    crops?: Array<{ crop_id: number; quantity?: number | null }>;
+  },
+): Promise<Cycle> {
   return patchOne<Cycle>(`/api/cycles/${id}`, payload);
 }
 
@@ -739,6 +744,9 @@ export function sendChat(payload: {
   return postOne<ChatMessage>("/api/chats", payload);
 }
 
-export function markChatsSeen(fromId: number, toId: number): Promise<{ message: string }> {
+export function markChatsSeen(
+  fromId: number,
+  toId: number,
+): Promise<{ message: string }> {
   return postOne<{ message: string }>(`/api/chats/seen/${fromId}/${toId}`, {});
 }
