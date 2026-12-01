@@ -9,16 +9,28 @@ use App\Models\Listing;
 use App\Models\Offer;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use App\Services\InstallmentInterestService;
 
 class DealController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $query = Deal::with(['offer.buyer', 'offer.listing.stock.cycle.crop'])
-            ->whereHas('offer', fn ($offer) => $offer->forParticipant($request->user()));
+        $user = $request->user();
+        $query = Deal::with([
+            'offer.buyer',
+            'offer.listing.stock.cycle.crop',
+            'offer.listing.stock.cycle.crops',
+            'offer.listing.stock.cycle.farmer',
+            'offer.listing.components.stock.cycle.crop',
+            'offer.listing.components.stock.cycle.crops',
+        ]);
+        if ($user) {
+            $query->whereHas('offer', fn ($offers) => $offers->forParticipant($user));
+        }
 
         if ($request->filled('offer_id')) {
             $query->where('offer_id', $request->offer_id);
@@ -29,24 +41,32 @@ class DealController extends Controller
         }
 
         if ($request->has('per_page')) {
-            $page = $query->paginate((int) $request->per_page);
-            $page->getCollection()->each(fn (Deal $deal) => $deal->offer?->hideFinancialsFor($request->user()));
-            return response()->json($page);
+            $deals = $query->paginate((int) $request->per_page);
+            $this->exposeListingPuhunan($deals, $request);
+
+            return response()->json($deals);
         }
 
-        return response()->json($query->get()->each(fn (Deal $deal) => $deal->offer?->hideFinancialsFor($request->user())));
+        $deals = $query->get();
+        $this->exposeListingPuhunan($deals, $request);
+
+        return response()->json($deals);
     }
 
     public function store(Request $request): JsonResponse
     {
         $seller = $request->user();
+        abort_unless($seller, 401);
         abort_unless($seller->actingAsSeller(), 403);
 
         $validated = $request->validate([
             'offer_id' => 'required|exists:offers,id',
             'delivery_date' => 'nullable|date',
             'due_date' => 'nullable|date',
-            'payment_terms' => 'nullable|string|max:200',
+            'payment_terms' => 'nullable|string|max:2000',
+            'installment_start_date' => 'nullable|date',
+            'installment_months' => 'nullable|integer|min:1|max:120',
+            'interest_rate' => 'nullable|numeric|min:0|max:100',
             'collect_on_delivery' => 'nullable|boolean',
         ]);
 
@@ -83,23 +103,39 @@ class DealController extends Controller
             return $deal->setRelation('offer', $offer);
         }, 3);
 
+        $deal->load([
+            'offer.buyer',
+            'offer.listing.stock.cycle.farmer',
+            'offer.listing.stock.cycle.crops',
+            'offer.listing.components.stock.cycle.crop',
+            'offer.listing.components.stock.cycle.crops',
+        ]);
+        $deal->offer?->listing?->exposePuhunanTo($request->user('sanctum'));
+
         return response()->json($deal, 201);
     }
 
     public function show(Request $request, Deal $deal): JsonResponse
     {
-        abort_unless($deal->offer()->forParticipant($request->user())->exists(), 404);
+        $user = $request->user();
+        if ($user) {
+            abort_unless($deal->offer()->forParticipant($user)->exists(), 404);
+        }
         $deal->load([
                 'offer.buyer',
                 'offer.listing.stock.cycle.crop',
+                'offer.listing.stock.cycle.crops',
+                'offer.listing.stock.cycle.farmer',
+                'offer.listing.components.stock.cycle.crop',
+                'offer.listing.components.stock.cycle.crops',
                 'adjustments',
                 'dealInspections',
                 'deliveries',
                 'payments',
                 'installments.payment',
-                'refund',
+                'refund'
             ]);
-        $deal->offer?->hideFinancialsFor($request->user());
+        $deal->offer?->listing?->exposePuhunanTo($request->user('sanctum'));
 
         return response()->json($deal);
     }
@@ -113,7 +149,10 @@ class DealController extends Controller
             'agree_price_per_kg' => 'nullable|numeric|min:0',
             'delivery_date' => 'nullable|date',
             'due_date' => 'nullable|date',
-            'payment_terms' => 'nullable|string|max:200',
+            'payment_terms' => 'nullable|string|max:2000',
+            'installment_start_date' => 'nullable|date',
+            'installment_months' => 'nullable|integer|min:1|max:120',
+            'interest_rate' => 'nullable|numeric|min:0|max:100',
             'collect_on_delivery' => 'nullable|boolean',
             'status' => 'nullable|string|max:50',
             'cancellation_reason' => 'nullable|string|max:2000',
@@ -127,7 +166,36 @@ class DealController extends Controller
             $deal->activateDeliveryBalance();
         }
 
-        return response()->json($deal->load('offer'));
+        $deal->load([
+            'offer.buyer',
+            'offer.listing.stock.cycle.farmer',
+            'offer.listing.stock.cycle.crops',
+            'offer.listing.components.stock.cycle.crop',
+            'offer.listing.components.stock.cycle.crops',
+        ]);
+        $deal->offer?->listing?->exposePuhunanTo($request->user('sanctum'));
+
+        return response()->json($deal);
+    }
+
+    /** Reconcile Interest rows after the installment plan changes. */
+    public function syncInterest(Deal $deal, InstallmentInterestService $interest): JsonResponse
+    {
+        $interest->syncDeal($deal);
+
+        return response()->json(
+            $deal->load([
+                'offer.buyer',
+                'offer.listing.stock.cycle.crop',
+                'offer.listing.stock.cycle.crops',
+                'adjustments',
+                'dealInspections',
+                'deliveries',
+                'payments',
+                'installments.payment',
+                'refund'
+            ])
+        );
     }
 
     /**
@@ -218,14 +286,21 @@ class DealController extends Controller
             ]);
         }
 
-        return response()->json($deal->load([
+        $deal->load([
             'offer.buyer',
             'offer.listing.stock.cycle.crop',
+            'offer.listing.stock.cycle.crops',
+            'offer.listing.stock.cycle.farmer',
+            'offer.listing.components.stock.cycle.crop',
+            'offer.listing.components.stock.cycle.crops',
             'adjustments',
             'dealInspections',
             'payments',
             'refund',
-        ]));
+        ]);
+        $deal->offer?->listing?->exposePuhunanTo($request->user('sanctum'));
+
+        return response()->json($deal);
     }
 
     public function destroy(Request $request, Deal $deal): JsonResponse
@@ -243,8 +318,25 @@ class DealController extends Controller
         }
     }
 
+    /**
+     * Only a deal participant may act on the deal in their current role. Buyers
+     * can confirm their own deals, sellers can manage deals on their lots, and
+     * admins retain full access.
+     */
     private function requireDealAccess(Request $request, Deal $deal): void
     {
-        abort_unless($deal->offer()->visibleTo($request->user())->exists(), 404);
+        $user = $request->user();
+        abort_unless($user, 401);
+        if ($user->activeRole() === 'admin') {
+            return;
+        }
+
+        abort_unless($deal->offer()->visibleTo($user)->exists(), 404);
+    }
+
+    private function exposeListingPuhunan($deals, Request $request): void
+    {
+        $items = $deals instanceof LengthAwarePaginator ? $deals->getCollection() : $deals;
+        $items->each(fn (Deal $deal) => $deal->offer?->listing?->exposePuhunanTo($request->user('sanctum')));
     }
 }

@@ -78,7 +78,7 @@ Daily-wage sprayers are recorded as production costs and do not receive a profit
 | Inspection and resolution | Deal detail | Records passed/partial/failed inspections; deducts sira (damaged) and kulang (missing) kg, recomputes the bill, and lets a shortfall be covered by another delivery |
 | Sira / kulang deductions | Deal detail | Accepts a partially damaged or short delivery, subtracts the lost kg from the billable quantity, or schedules a replacement trip for the shortage |
 | Refunds | Deal detail | Buyer requests a refund; seller/admin records the refund, including PayRex refunds |
-| Delivery voucher | Deal detail | Generates route/location details, calculates road distance with Geoapify, and records transport cost as a deal adjustment |
+| Deliver trips | Deal detail | Guided flow: Add location → Details → Calculate route; kg, fees, vehicle, driver, date, and notes are together in one Details step |
 | Messaging | `/messages` | Chat between buyers, managers, and admins |
 | Analytics and profit sharing | `/analytics` | Reviews farm/platform economics, deal status mix, verification counts, and profit-share distribution |
 
@@ -215,7 +215,7 @@ At inspection the buyer can accept a trip or the whole lot with **sira** (damage
    - Record the unpaid amount as balance, then split it into installments with their own deadlines if needed.
    - Once the deal is `locked`, mark the goods `in_transit`, or add separate delivery trips when one vehicle cannot carry the order.
    - For split deliveries, set each trip's kg, vehicle, and driver; mark each trip in transit and arrived as it moves.
-   - Generate/save the delivery voucher and transport cost.
+   - Use the Deliver trips guided flow: Add location → Details → Calculate route; the Details step holds the delivery kg, fees, vehicle, driver, date, and notes.
    - If inspection fails, cancel the deal, record a lower price, or reject and return the whole lot.
    - After cancellation or a returned lot, record the refund.
 8. **Analyze results** at `/analytics`.

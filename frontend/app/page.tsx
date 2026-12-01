@@ -21,7 +21,7 @@ import {
 } from "@/shared/ui/icons";
 
 export const metadata: Metadata = {
-  title: "CropDirect — Mango selling, made clear",
+  title: "CropDirect — Crop selling, made clear",
   description:
     "Track puhunan, find your break-even price, compare the true net profit of every buyer offer, and lock in fair mango deals.",
 };
@@ -158,8 +158,8 @@ export default function LandingPage() {
                 Built for Zamboanga Sibugay mango managers
               </Badge>
               <h1 className="mt-5 text-balance text-4xl font-semibold leading-[1.08] tracking-tight text-stone-900 sm:text-5xl lg:text-[3.4rem]">
-                Mango selling,
-                <span className="block text-brand-700">made clear.</span>
+                CropDirect{" "}
+                <span className="block text-brand-700">Crop selling, made clear.</span>
               </h1>
               <p className="mt-5 max-w-xl text-base leading-7 text-stone-600">
                 CropDirect connects your production costs to the price you accept. Track puhunan,
@@ -271,7 +271,7 @@ export default function LandingPage() {
 
                 <div className="mt-3 flex items-center gap-2 rounded-xl bg-mango-50 p-3 text-[11px] text-mango-900 ring-1 ring-inset ring-mango-200">
                   <Truck size={15} className="shrink-0" />
-                  Delivery voucher adds GPS distance and transport cost to the comparison.
+                  Deliver trips add GPS distance and delivery cost to the comparison.
                 </div>
               </div>
             </div>

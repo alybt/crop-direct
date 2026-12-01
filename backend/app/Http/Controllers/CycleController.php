@@ -24,7 +24,7 @@ class CycleController extends Controller
         'expenses.worker',
         'expenses.items.worker',
         'results',
-        'stocks.listings',
+        'stocks.listings.components.stock.cycle.crop',
         'stocks.localBuys',
         'metrics',
         'profitShares',
@@ -143,7 +143,11 @@ class CycleController extends Controller
         }
 
         if ($request->filled('crop_id')) {
-            $query->where('crop_id', $request->crop_id);
+            $cropId = (int) $request->crop_id;
+            $query->where(function ($cycles) use ($cropId) {
+                $cycles->where('crop_id', $cropId)
+                    ->orWhereHas('crops', fn ($crops) => $crops->whereKey($cropId));
+            });
         }
 
         if ($request->filled('status')) {

@@ -27,6 +27,7 @@ import { Alert } from "@/shared/ui/alert";
 import { PageLoading } from "@/shared/ui/spinner";
 import { EmptyState } from "@/shared/ui/empty-state";
 import {
+  ArrowRight,
   Building,
   CheckCircle,
   Pencil,
@@ -194,38 +195,49 @@ export function BranchesView() {
             const owner = branch.owner ?? owners.find((item) => item.id === branch.owner_id);
             return (
               <Card key={branch.id}>
-                <CardHeader>
-                  <div className="min-w-0">
-                    <CardTitle className="flex items-center gap-2">
-                      <Building size={16} className="text-brand-700" />
-                      {branch.name}
-                    </CardTitle>
-                    <p className="mt-1 flex items-center gap-1.5 text-sm text-stone-500">
-                      <MapPin size={13} className="shrink-0" />
-                      {branch.address || "No address recorded"}
-                    </p>
-                  </div>
-                  <Badge tone={branch.manager_id ? "emerald" : "amber"} dot>
-                    {branch.manager_id ? "Managed" : "Unassigned"}
-                  </Badge>
-                </CardHeader>
+                <Link
+                  href={`/branches/${branch.id}`}
+                  className="block rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2"
+                  aria-label={`View ${branch.name} branch details`}
+                >
+                  <CardHeader>
+                    <div className="min-w-0">
+                      <CardTitle className="flex items-center gap-2">
+                        <Building size={16} className="text-brand-700" />
+                        {branch.name}
+                      </CardTitle>
+                      <p className="mt-1 flex items-center gap-1.5 text-sm text-stone-500">
+                        <MapPin size={13} className="shrink-0" />
+                        {branch.address || "No address recorded"}
+                      </p>
+                    </div>
+                    <Badge tone={branch.manager_id ? "emerald" : "amber"} dot>
+                      {branch.manager_id ? "Managed" : "Unassigned"}
+                    </Badge>
+                  </CardHeader>
+                  <CardContent className="space-y-4 pb-3">
+                    <div className="grid gap-3 text-sm sm:grid-cols-2">
+                      <div className="rounded-xl bg-stone-50 p-3">
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
+                          Branch manager
+                        </p>
+                        <p className="mt-1 font-medium text-stone-800">{managerName(branch)}</p>
+                      </div>
+                      <div className="rounded-xl bg-stone-50 p-3">
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
+                          Owner
+                        </p>
+                        <p className="mt-1 font-medium text-stone-800">
+                          {owner ? displayName(owner) : `#${branch.owner_id}`}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700">
+                      View branch details <ArrowRight size={13} />
+                    </span>
+                  </CardContent>
+                </Link>
                 <CardContent className="space-y-4">
-                  <div className="grid gap-3 text-sm sm:grid-cols-2">
-                    <div className="rounded-xl bg-stone-50 p-3">
-                      <p className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
-                        Branch manager
-                      </p>
-                      <p className="mt-1 font-medium text-stone-800">{managerName(branch)}</p>
-                    </div>
-                    <div className="rounded-xl bg-stone-50 p-3">
-                      <p className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
-                        Owner
-                      </p>
-                      <p className="mt-1 font-medium text-stone-800">
-                        {owner ? displayName(owner) : `#${branch.owner_id}`}
-                      </p>
-                    </div>
-                  </div>
                   <p className="text-[11px] text-stone-400">
                     Branch #{branch.id}
                     {branch.created_at ? ` · Added ${dateLabel(branch.created_at)}` : ""}

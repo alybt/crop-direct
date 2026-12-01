@@ -220,6 +220,12 @@ export function RegisterForm() {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
+      <SocialSignIn
+        mode="register"
+        role={role ?? undefined}
+        nextPath={role === "manager" ? "/profile" : "/dashboard"}
+      />
+
       <ol className="grid grid-cols-4 gap-1.5" aria-label="Registration steps">
         {STEPS.map((label, index) => {
           const value = (index + 1) as Step;
@@ -305,11 +311,6 @@ export function RegisterForm() {
             <h2 className="text-base font-semibold text-stone-900">Set up your account</h2>
             <p className="mt-1 text-xs text-stone-500">Use an email you can access for verification.</p>
           </div>
-          <SocialSignIn
-            mode="register"
-            role={role ?? undefined}
-            nextPath={role === "manager" ? "/profile" : "/dashboard"}
-          />
           <Field label="Email address" required>
             <Input
               type="email"

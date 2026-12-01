@@ -1,13 +1,14 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { useToast } from "@/shared/providers/toast-provider";
 import { useAsync } from "@/shared/hooks/use-async";
 import { loadManagerListings, loadFullCycles } from "@/shared/api/aggregate";
 import { createDeal, listOffers, updateOffer } from "@/shared/api/resources";
 import { getErrorMessage } from "@/shared/api/client";
-import type { Cycle, Listing, Offer } from "@/shared/types";
+import type { Cycle, Deal, Listing, Offer } from "@/shared/types";
 import { OFFER_STATUS_LABELS, OFFER_STATUS_TONES } from "@/shared/constants";
 import { rankOffers } from "@/shared/lib/finance";
 import { offerWasReopened } from "@/shared/lib/offers";
@@ -62,6 +63,7 @@ interface OffersData {
 type OfferTab = "all" | "pending" | "accepted" | "lost" | "rejected";
 
 export function OffersView() {
+  const router = useRouter();
   const { user } = useAuth();
   const { toast } = useToast();
 
@@ -755,7 +757,7 @@ export function OffersView() {
       <AwardOfferModal
         offer={acceptTarget}
         onClose={() => setAcceptTarget(null)}
-        onAwarded={() => {
+        onAccepted={(deal) => {
           setAcceptTarget(null);
           toast({
             title: "Offer awarded",
@@ -763,6 +765,7 @@ export function OffersView() {
             variant: "success",
           });
           refetch();
+          router.push(`/deals/${deal.id}`);
         }}
         onError={(message) =>
           toast({ title: "Could not award offer", description: message, variant: "error" })
@@ -811,12 +814,12 @@ export function OffersView() {
 function AwardOfferModal({
   offer,
   onClose,
-  onAwarded,
+  onAccepted,
   onError,
 }: {
   offer: Offer | null;
   onClose: () => void;
-  onAwarded: () => void;
+  onAccepted: (deal: Deal) => void;
   onError: (message: string) => void;
 }) {
   const [deliveryDate, setDeliveryDate] = useState(addDaysInput(7));
@@ -831,11 +834,11 @@ function AwardOfferModal({
     setSaving(true);
     setError(null);
     try {
-      await createDeal({
+      const deal = await createDeal({
         offer_id: offer.id,
         delivery_date: deliveryDate || null,
       });
-      onAwarded();
+      onAccepted(deal);
     } catch (reason: unknown) {
       const message = getErrorMessage(reason);
       setError(message);

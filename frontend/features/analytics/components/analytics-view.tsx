@@ -4,7 +4,6 @@ import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { useToast } from "@/shared/providers/toast-provider";
 import { useAsync } from "@/shared/hooks/use-async";
-import { useCycleSelection } from "@/shared/hooks/use-cycle-selection";
 import {
   getCycle,
   initializeProfitShares,
@@ -18,7 +17,7 @@ import {
 } from "@/shared/api/resources";
 import { getErrorMessage } from "@/shared/api/client";
 import { loadFullCycles } from "@/shared/api/aggregate";
-import { buildCycleScope, type CycleScope } from "@/shared/lib/cycle-scope";
+import { ALL_CYCLES, buildCycleScope, type CycleScope, type CycleSelection } from "@/shared/lib/cycle-scope";
 import type {
   Cycle,
   CycleProfitShare,
@@ -28,6 +27,7 @@ import type {
   Offer,
   User,
 } from "@/shared/types";
+import { cycleCropNamesLabel, currentCycle } from "@/shared/lib/cycles";
 import { dealNetProfit, sumBy } from "@/shared/lib/finance";
 import {
   compactPeso,
@@ -51,11 +51,10 @@ import { StatCard } from "@/shared/ui/stat-card";
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
-import { Field, Select } from "@/shared/ui/input";
+import { Select } from "@/shared/ui/input";
 import { LinkButton } from "@/shared/ui/link-button";
 import { Alert } from "@/shared/ui/alert";
 import { PageLoading } from "@/shared/ui/spinner";
-import { CycleRequired, CycleSelector } from "@/shared/ui/cycle-selector";
 import { EmptyState } from "@/shared/ui/empty-state";
 import { BarChart, DonutChart, HorizontalBars } from "@/shared/ui/charts";
 import { TBody, TD, TH, THead, TR, TableWrap } from "@/shared/ui/table";
@@ -137,7 +136,26 @@ function AnalyticsWorkspace({ user }: { user: User }) {
   }, [user.id, user.role]);
 
   const source = useMemo(() => data ?? emptyData, [data]);
-  const { selection, setSelection } = useCycleSelection(source.cycles);
+  const [selection, setSelection] = useState<CycleSelection>(null);
+  const cycleSignature = source.cycles
+    .map((cycle) => cycle.id)
+    .sort()
+    .join(",");
+
+  useEffect(() => {
+    if (source.cycles.length === 0) {
+      setSelection(null);
+      return;
+    }
+    const preferred = currentCycle(source.cycles) ?? source.cycles[0];
+    setSelection((current) =>
+      current === ALL_CYCLES || source.cycles.some((cycle) => cycle.id === current)
+        ? current
+        : preferred.id,
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cycleSignature]);
+
   const scope = useMemo(() => buildCycleScope(source, selection), [source, selection]);
 
   const performance = useMemo(() => cyclePerformance(scope), [scope]);
@@ -176,6 +194,26 @@ function AnalyticsWorkspace({ user }: { user: User }) {
         }
         actions={
           <>
+            {source.cycles.length > 0 ? (
+              <div className="w-full sm:w-52">
+                <Select
+                  className="h-8 rounded-lg py-0 text-xs font-medium text-stone-600"
+                  value={selection == null ? "" : String(selection)}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setSelection(value === ALL_CYCLES ? ALL_CYCLES : Number(value));
+                  }}
+                  aria-label="Filter analytics by cycle"
+                >
+                  <option value={ALL_CYCLES}>All cycles ({source.cycles.length})</option>
+                  {source.cycles.map((cycle) => (
+                    <option key={cycle.id} value={cycle.id}>
+                      Cycle #{cycle.id} · {cycleCropNamesLabel(cycle)}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            ) : null}
             <Button variant="outline" size="sm" onClick={refetch}>
               <RefreshCw size={14} /> Refresh
             </Button>
@@ -206,11 +244,19 @@ function AnalyticsWorkspace({ user }: { user: User }) {
         </Alert>
       ) : null}
 
-      <CycleSelector cycles={source.cycles} selection={selection} onSelect={setSelection} />
-
       {user.role === "admin" ? <AdminOverview data={source} scope={scope} /> : null}
 
-      {scope.isNone ? <CycleRequired /> : null}
+      {scope.isNone ? (
+        <EmptyState
+          icon={<Calendar size={22} />}
+          title={source.cycles.length > 0 ? "No cycle selected" : "No cycle to analyze"}
+          description={
+            source.cycles.length > 0
+              ? "Select a cycle from the filter above to view analytics."
+              : "Create a production cycle to view analytics."
+          }
+        />
+      ) : null}
 
       <div className={scope.isNone ? "hidden" : "grid gap-4 sm:grid-cols-2 xl:grid-cols-4"}>
         <StatCard
@@ -381,7 +427,7 @@ function AnalyticsWorkspace({ user }: { user: User }) {
           </Card>
 
           <ProfitSharingCard
-            cycles={performance.map((entry) => entry.cycle)}
+            cycle={scope.selectedCycle}
             netByCycle={Object.fromEntries(
               performance.map((entry) => [entry.cycle.id, entry.net]),
             )}
@@ -445,15 +491,14 @@ function AdminOverview({ data, scope }: { data: AnalyticsData; scope: CycleScope
 }
 
 function ProfitSharingCard({
-  cycles,
+  cycle,
   netByCycle,
 }: {
-  cycles: Cycle[];
+  cycle: Cycle | null;
   netByCycle: Record<number, number>;
 }) {
   const { toast } = useToast();
   const [shares, setShares] = useState<CycleProfitShare[]>([]);
-  const [selectedId, setSelectedId] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -473,25 +518,18 @@ function ProfitSharingCard({
     };
   }, []);
 
-  useEffect(() => {
-    if (cycles.length > 0 && !cycles.some((cycle) => cycle.id === selectedId)) {
-      setSelectedId(cycles[0].id);
-    }
-  }, [cycles, selectedId]);
-
-  const selectedCycle = cycles.find((cycle) => cycle.id === selectedId) ?? null;
-  const cycleShares = shares.filter((share) => share.cycle_id === selectedId);
-  const net = selectedId ? (netByCycle[selectedId] ?? 0) : 0;
+  const cycleShares = shares.filter((share) => share.cycle_id === cycle?.id);
+  const net = cycle ? (netByCycle[cycle.id] ?? 0) : 0;
   const totalPercentage = cycleShares.reduce((sum, share) => sum + num(share.percentage), 0);
 
   async function handleInitialize() {
-    if (!selectedCycle) return;
+    if (!cycle) return;
     setBusy(true);
     setError(null);
     try {
-      const created = await initializeProfitShares(selectedCycle.id);
+      const created = await initializeProfitShares(cycle.id);
       setShares((current) => [
-        ...current.filter((share) => share.cycle_id !== selectedCycle.id),
+        ...current.filter((share) => share.cycle_id !== cycle.id),
         ...created,
       ]);
       toast({ title: "Default profit split loaded", variant: "success" });
@@ -518,22 +556,6 @@ function ProfitSharingCard({
       <CardContent className="space-y-4">
         {error ? <Alert tone="error">{error}</Alert> : null}
 
-        {cycles.length > 0 ? (
-          <Field label="Cycle">
-            <Select
-              value={selectedId ?? ""}
-              onChange={(event) => setSelectedId(Number(event.target.value))}
-            >
-              {cycles.map((cycle) => (
-                <option key={cycle.id} value={cycle.id}>
-                  {cycle.crop?.crop_name ?? "Mango"} · #{cycle.id} ·{" "}
-                  {dateLabel(cycle.starting_date ?? cycle.date_from)}
-                </option>
-              ))}
-            </Select>
-          </Field>
-        ) : null}
-
         {cycleShares.length === 0 ? (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-stone-50 p-4">
             <p className="text-sm text-stone-500">
@@ -544,7 +566,7 @@ function ProfitSharingCard({
               size="sm"
               onClick={handleInitialize}
               loading={busy}
-              disabled={!selectedCycle}
+              disabled={!cycle}
             >
               Load default split
             </Button>

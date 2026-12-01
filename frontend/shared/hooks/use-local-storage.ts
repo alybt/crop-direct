@@ -1,22 +1,31 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import type { DeliveryDetails } from "@/shared/types";
+import type { DeliveryDetails, DeliveryFeeType } from "@/shared/types";
+import { deliveryCostBreakdown } from "@/shared/lib/finance";
+import { num } from "@/shared/lib/format";
 
-export function useLocalStorage<T>(key: string, initialValue: T) {
+export function useLocalStorage<T>(
+  key: string,
+  initialValue: T,
+  normalize?: (stored: T) => T,
+) {
   const [value, setValue] = useState<T>(initialValue);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
     try {
       const stored = window.localStorage.getItem(key);
-      if (stored) setValue(JSON.parse(stored) as T);
+      if (stored) {
+        const parsed = JSON.parse(stored) as T;
+        setValue(normalize ? normalize(parsed) : parsed);
+      }
     } catch {
       // Ignore malformed local data.
     } finally {
       setReady(true);
     }
-  }, [key]);
+  }, [key, normalize]);
 
   const update = useCallback(
     (next: T | ((current: T) => T)) => {
@@ -38,20 +47,82 @@ export function useLocalStorage<T>(key: string, initialValue: T) {
 
 const emptyDelivery: DeliveryDetails = {
   enabled: false,
-  pickupLocation: "Mango Group Sibugay farm, La Paz, Alicia, Zamboanga Sibugay",
+  pickupLocation: "",
   dropoffLocation: "",
-  pickupLat: "7.9286",
-  pickupLng: "122.6894",
+  pickupLat: "",
+  pickupLng: "",
   dropoffLat: "",
   dropoffLng: "",
+  deliveryKg: "0",
+  feeType: "per_kg",
+  perKgFee: "0",
+  flatFee: "0",
+  gasFee: "0",
   transportCost: "0",
   notes: "",
   updatedAt: "",
   route: null,
 };
 
-export function useDeliveryDetails(dealId: number) {
-  return useLocalStorage<DeliveryDetails>(`cropdirect_delivery_${dealId}`, emptyDelivery);
+export function normalizeDeliveryDetails(
+  stored: DeliveryDetails | null | undefined,
+  defaultDeliveryKg = 0,
+): DeliveryDetails {
+  const raw = stored && typeof stored === "object" ? stored : ({} as DeliveryDetails);
+  const source: DeliveryDetails = { ...emptyDelivery, ...raw };
+  const legacyCost = num(raw.transportCost);
+  const hasBreakdown = Boolean(
+    raw.feeType === "flat" ||
+      raw.feeType === "per_kg" ||
+      raw.deliveryKg?.trim() ||
+      raw.perKgFee?.trim() ||
+      raw.flatFee?.trim() ||
+      raw.gasFee?.trim(),
+  );
+  const feeType: DeliveryFeeType =
+    raw.feeType === "flat" || raw.feeType === "per_kg"
+      ? raw.feeType
+      : hasBreakdown
+        ? "per_kg"
+        : legacyCost > 0
+          ? "flat"
+          : "per_kg";
+  const deliveryKg = raw.deliveryKg?.trim()
+    ? raw.deliveryKg
+    : defaultDeliveryKg > 0
+      ? String(defaultDeliveryKg)
+      : "0";
+  const perKgFee = raw.perKgFee?.trim() ? raw.perKgFee : "0";
+  const flatFee = raw.flatFee?.trim()
+    ? raw.flatFee
+    : !hasBreakdown && legacyCost > 0
+      ? String(legacyCost)
+      : "0";
+  const gasFee = raw.gasFee?.trim() ? raw.gasFee : "0";
+
+  const normalized: DeliveryDetails = {
+    ...source,
+    deliveryKg,
+    feeType,
+    perKgFee,
+    flatFee,
+    gasFee,
+  };
+
+  return { ...normalized, transportCost: String(deliveryCostBreakdown(normalized).total) };
+}
+
+export function useDeliveryDetails(dealId: number, defaultDeliveryKg = 0) {
+  const normalize = useCallback(
+    (stored: DeliveryDetails) => normalizeDeliveryDetails(stored, defaultDeliveryKg),
+    [defaultDeliveryKg],
+  );
+
+  return useLocalStorage<DeliveryDetails>(
+    `cropdirect_delivery_${dealId}`,
+    normalizeDeliveryDetails(null, defaultDeliveryKg),
+    normalize,
+  );
 }
 
 export function useAllDeliveryDetails(): DeliveryDetails[] {
@@ -64,7 +135,7 @@ export function useAllDeliveryDetails(): DeliveryDetails[] {
         const key = window.localStorage.key(index);
         if (!key?.startsWith("cropdirect_delivery_")) continue;
         const raw = window.localStorage.getItem(key);
-        if (raw) collected.push(JSON.parse(raw) as DeliveryDetails);
+        if (raw) collected.push(normalizeDeliveryDetails(JSON.parse(raw) as DeliveryDetails));
       }
     } catch {
       // Ignore malformed entries.

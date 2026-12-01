@@ -27,6 +27,9 @@ class Deal extends Model
         'return_reason',
         'due_date',
         'payment_terms',
+        'installment_start_date',
+        'installment_months',
+        'interest_rate',
         'collect_on_delivery',
     ];
 
@@ -40,6 +43,9 @@ class Deal extends Model
             'agree_price_per_kg' => 'decimal:2',
             'delivery_date' => 'date',
             'due_date' => 'date',
+            'installment_start_date' => 'date',
+            'installment_months' => 'integer',
+            'interest_rate' => 'decimal:2',
             'collect_on_delivery' => 'boolean',
         ];
     }
@@ -165,6 +171,10 @@ class Deal extends Model
             ->where(function ($query) {
                 $query->whereNull('payment_status')
                     ->orWhereIn('payment_status', ['recorded', 'succeeded']);
+            })
+            ->where(function ($query) {
+                $query->whereNull('payment_type')
+                    ->orWhereRaw('LOWER(payment_type) <> ?', ['interest']);
             })
             ->sum('amount');
     }

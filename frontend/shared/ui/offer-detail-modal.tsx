@@ -11,20 +11,21 @@ import {
   VERIFICATION_TONES,
 } from "@/shared/constants";
 import {
-  allocatedPuhunan,
   breakEvenPrice,
   cyclePuhunan,
   cycleYield,
   grossPayout,
+  listingBreakEvenPrice,
   listingAvailable,
+  listingPuhunan,
   profitMargin,
   puhunanPerKg,
   trueNetProfit,
 } from "@/shared/lib/finance";
+import { listingGradeLabel } from "@/shared/lib/listings";
 import {
   dateLabel,
   displayName,
-  gradeLabel,
   gradeTone,
   initials,
   kg,
@@ -53,7 +54,7 @@ const STATUS_NOTES: Record<string, string> = {
   pending:
     "Bidding is open. The seller can award an eligible offer after reviewing the bids.",
   accepted:
-    "Awarded. Open Deals to follow the downpayment, delivery, and inspection steps.",
+    "Accepted. A deal was created with these terms. Open the linked deal to follow the downpayment, delivery, and inspection steps.",
   lost:
     "Lost the Bid. The seller awarded another offer in this round.",
   rejected:
@@ -99,11 +100,14 @@ export function OfferDetailModal({
   const price = num(offer?.offered_price_per_kg);
   const askingPrice = num(listing?.asking_price_per_kg);
   const gross = grossPayout(price, quantity);
-  const allocated = allocatedPuhunan(cycle ?? undefined, quantity);
+  const allocated = listing ? listingPuhunan(listing, cycle ?? undefined) : 0;
   const net = trueNetProfit(gross, allocated, transportCost);
   const margin = profitMargin(net, gross);
   const breakEven =
-    breakEvenOverride ?? breakEvenPrice(cyclePuhunan(cycle), cycleYield(cycle));
+    breakEvenOverride
+    ?? (listing
+      ? listingBreakEvenPrice(listing, cycle ?? undefined)
+      : breakEvenPrice(cyclePuhunan(cycle), cycleYield(cycle)));
 
   const priceGap = price - askingPrice;
   const breakEvenGap = price - breakEven;
@@ -120,6 +124,16 @@ export function OfferDetailModal({
     offer?.buyer?.verification ?? offer?.verification ?? "unverified";
   const buyerName = displayName(offer?.buyer);
   const deal = offer?.deals?.[0];
+  const dealHref = deal
+    ? `/deals/${deal.id}`
+    : offer?.status === "accepted"
+      ? "/deals"
+      : "/offers";
+  const dealActionLabel = deal
+    ? "Open deal"
+    : offer?.status === "accepted"
+      ? "Open deals"
+      : "Manage offers";
 
   return (
     <Modal
@@ -128,7 +142,7 @@ export function OfferDetailModal({
       title={offer ? `Offer from ${buyerName}` : "Offer details"}
       description={
         offer
-          ? `Offer #${offer.id} · ${listing?.stock?.cycle?.crop?.crop_name ?? "Mango lot"} · ${gradeLabel(listing?.stock?.quality_grade)}`
+          ? `Offer #${offer.id} · ${listing?.stock?.cycle?.crop?.crop_name ?? "Mango lot"} · ${listing ? listingGradeLabel(listing) : "Standard"}`
           : undefined
       }
       size="lg"
@@ -143,11 +157,9 @@ export function OfferDetailModal({
                 View lot <ArrowRight size={14} />
               </LinkButton>
             ) : null}
-            <LinkButton
-              href={offer?.status === "accepted" ? "/deals" : "/offers"}
-            >
+            <LinkButton href={dealHref}>
               <Handshake size={14} />
-              {offer?.status === "accepted" ? "Open deals" : "Manage offers"}
+              {dealActionLabel}
             </LinkButton>
           </>
         )
@@ -316,11 +328,11 @@ export function OfferDetailModal({
                   </p>
                   <p className="mt-0.5 text-xs text-stone-500">
                     {listing ? `Listing #${listing.id}` : "Listing unavailable"}{" "}
-                    · {gradeLabel(listing?.stock?.quality_grade)}
+                    · {listing ? listingGradeLabel(listing) : "Standard"}
                   </p>
                 </div>
                 <Badge tone={gradeTone(listing?.stock?.quality_grade)}>
-                  {gradeLabel(listing?.stock?.quality_grade)}
+                  {listing ? listingGradeLabel(listing) : "Standard"}
                 </Badge>
               </div>
               <dl className="mt-3 space-y-1.5 border-t border-stone-100 pt-3 text-xs">
@@ -519,15 +531,15 @@ export function OfferDetailModal({
                 </div>
               </dl>
               <div className="mt-3">
-                <LinkButton href="/deals" size="sm">
+                <LinkButton href={`/deals/${deal.id}`} size="sm">
                   Open deal <ArrowRight size={13} />
                 </LinkButton>
               </div>
             </section>
           ) : offer.status === "accepted" ? (
             <Alert tone="success" title="A deal was created from this offer">
-              Open Deals to view the contract, downpayment, delivery voucher,
-              and inspection records.
+              Open the linked deal to view the contract, downpayment, delivery
+              voucher, and inspection records.
             </Alert>
           ) : null}
         </div>

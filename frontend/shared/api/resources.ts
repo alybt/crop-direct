@@ -216,7 +216,12 @@ export function createCycle(payload: {
   return postOne<Cycle>("/api/cycles", payload);
 }
 
-export function updateCycle(id: number, payload: Partial<Cycle>): Promise<Cycle> {
+export function updateCycle(
+  id: number,
+  payload: Partial<Omit<Cycle, "crops">> & {
+    crops?: Array<{ crop_id: number; quantity?: number | null }>;
+  },
+): Promise<Cycle> {
   return patchOne<Cycle>(`/api/cycles/${id}`, payload);
 }
 
@@ -433,8 +438,13 @@ export function getListing(id: number): Promise<Listing> {
 }
 
 export function createListing(payload: {
-  stock_id: number;
-  quantity_kg: number;
+  stock_id?: number;
+  quantity_kg?: number;
+  components?: Array<{
+    stock_id: number;
+    quantity_kg: number;
+    puhunan_per_kg: number;
+  }>;
   asking_price_per_kg: number;
   is_transportation_avail?: boolean;
   status?: string;
@@ -495,6 +505,11 @@ export function createDeal(payload: {
 
 export function updateDeal(id: number, payload: Partial<Deal>): Promise<Deal> {
   return patchOne<Deal>(`/api/deals/${id}`, payload);
+}
+
+/** Reconcile due Interest rows without creating future-dated entries. */
+export function syncDealInterest(id: number): Promise<Deal> {
+  return postOne<Deal>(`/api/deals/${id}/sync-interest`, {});
 }
 
 export function resolveDeal(
@@ -729,6 +744,9 @@ export function sendChat(payload: {
   return postOne<ChatMessage>("/api/chats", payload);
 }
 
-export function markChatsSeen(fromId: number, toId: number): Promise<{ message: string }> {
+export function markChatsSeen(
+  fromId: number,
+  toId: number,
+): Promise<{ message: string }> {
   return postOne<{ message: string }>(`/api/chats/seen/${fromId}/${toId}`, {});
 }

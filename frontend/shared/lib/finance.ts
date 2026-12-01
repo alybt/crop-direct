@@ -4,6 +4,7 @@ import type {
   Deal,
   DealDelivery,
   DealInstallment,
+  DeliveryDetails,
   Listing,
   Numeric,
   Offer,
@@ -94,6 +95,28 @@ export function allocatedPuhunan(cycle: Cycle | undefined, quantity: Numeric): n
   return round(perKg * num(quantity));
 }
 
+export function listingPuhunan(listing: Listing, fallbackCycle?: Cycle): number {
+  const components = listing.components ?? [];
+  if (
+    components.length > 0
+    && components.every((component) => component.puhunan_per_kg !== undefined && component.puhunan_per_kg !== null)
+  ) {
+    return round(
+      components.reduce(
+        (total, component) => total + num(component.quantity_kg) * num(component.puhunan_per_kg),
+        0,
+      ),
+    );
+  }
+
+  return allocatedPuhunan(fallbackCycle ?? listing.stock?.cycle, listing.quantity_kg ?? 0);
+}
+
+export function listingBreakEvenPrice(listing: Listing, fallbackCycle?: Cycle): number {
+  const quantity = num(listing.quantity_kg);
+  return quantity > 0 ? round(listingPuhunan(listing, fallbackCycle) / quantity) : 0;
+}
+
 export function offerQuantity(offer: Offer): number {
   return num(offer.listing?.quantity_kg);
 }
@@ -103,15 +126,17 @@ export function offerCycle(offer: Offer): Cycle | undefined {
 }
 
 export function offerBreakEven(offer: Offer): number {
-  return breakEvenPrice(cyclePuhunan(offerCycle(offer)), cycleYield(offerCycle(offer)));
+  const listing = offer.listing;
+  return listing ? listingBreakEvenPrice(listing) : 0;
 }
 
 export function rankOffers(offers: Offer[], transportByListing?: Record<number, number>): RankedOffer[] {
   const ranked = offers.map((offer) => {
+    const listing = offer.listing;
     const cycle = offerCycle(offer);
     const quantity = offerQuantity(offer);
     const gross = grossPayout(offer.offered_price_per_kg, quantity);
-    const allocated = allocatedPuhunan(cycle, quantity);
+    const allocated = listing ? listingPuhunan(listing) : allocatedPuhunan(cycle, quantity);
     const transport = num(transportByListing?.[offer.listing_id] ?? 0);
     const net = trueNetProfit(gross, allocated, transport);
     const breakEven = offerBreakEven(offer);
@@ -204,6 +229,16 @@ export function dealDeductedKg(deal: Deal): number {
   return inspection ? round(num(inspection.damaged_kg) + num(inspection.missing_kg)) : 0;
 }
 
+/** Value of the ordered lot before any sira/kulang deduction. */
+export function dealOriginalValue(deal: Deal): number {
+  return grossPayout(dealAgreedPrice(deal), dealQuantity(deal));
+}
+
+/** Pesos removed from the bill because of sira/kulang. */
+export function dealDeductedValue(deal: Deal): number {
+  return round(dealDeductedKg(deal) * dealAgreedPrice(deal));
+}
+
 /**
  * Billable kilograms: split trips contribute what actually arrived minus
  * sira/kulang; a whole lot uses its latest accepted inspection. Returned or
@@ -239,7 +274,8 @@ export function dealCycle(deal: Deal): Cycle | undefined {
 }
 
 export function dealPuhunan(deal: Deal): number {
-  return allocatedPuhunan(dealCycle(deal), dealQuantity(deal));
+  const listing = deal.offer?.listing;
+  return listing ? listingPuhunan(listing) : allocatedPuhunan(dealCycle(deal), dealQuantity(deal));
 }
 
 export function dealTransport(deal: Deal): number {
@@ -272,12 +308,33 @@ export function dealDownpayment(deal: Deal): number {
   );
 }
 
+/** Interest rows are charges, not money received, so they never count as paid. */
+function countedReceipts(deal: Deal) {
+  return countedPayments(deal).filter(
+    (payment) => (payment.payment_type ?? "").toLowerCase() !== "interest",
+  );
+}
+
+/** Monthly interest entries added to the buyer's payable balance. */
+export function dealInterest(deal: Deal): number {
+  return round(
+    (deal.payments ?? [])
+      .filter((payment) => (payment.payment_type ?? "").toLowerCase() === "interest")
+      .reduce((total, payment) => total + num(payment.amount), 0),
+  );
+}
+
 export function dealTotalPaid(deal: Deal): number {
-  return round(countedPayments(deal).reduce((total, payment) => total + num(payment.amount), 0));
+  return round(countedReceipts(deal).reduce((total, payment) => total + num(payment.amount), 0));
 }
 
 export function dealOutstanding(deal: Deal): number {
-  return round(Math.max(0, dealGrossValue(deal) - dealTotalPaid(deal)));
+  return round(
+    Math.max(
+      0,
+      dealGrossValue(deal) + dealInterest(deal) + dealTransport(deal) - dealTotalPaid(deal),
+    ),
+  );
 }
 
 export function dealInstallments(deal: Deal): DealInstallment[] {
@@ -363,6 +420,7 @@ export function suggestedDownpayment(deal: Deal, rate = 0.2): number {
 }
 
 export function listingAvailable(listing: Listing): number {
+  if (listing.components?.length) return num(listing.quantity_kg);
   const remaining = num(listing.stock?.quantity_remaining_kg);
   if (remaining > 0) return Math.min(num(listing.quantity_kg), remaining);
   return num(listing.quantity_kg);
@@ -399,6 +457,35 @@ export function haversineKm(from: Coordinate, to: Coordinate): number {
       Math.cos(toRadians(to.lat)) *
       Math.sin(deltaLng / 2) ** 2;
   return round(earthRadiusKm * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)), 2);
+}
+
+export interface DeliveryCostBreakdown {
+  deliveryKg: number;
+  deliveryFee: number;
+  gasFee: number;
+  total: number;
+  /** Effective cost per delivered kg, including gas. */
+  perKg: number;
+}
+
+export function deliveryCostBreakdown(
+  details: Pick<DeliveryDetails, "deliveryKg" | "feeType" | "perKgFee" | "flatFee" | "gasFee">,
+): DeliveryCostBreakdown {
+  const deliveryKg = round(Math.max(0, num(details.deliveryKg)));
+  const gasFee = round(Math.max(0, num(details.gasFee)));
+  const deliveryFee =
+    details.feeType === "flat"
+      ? round(Math.max(0, num(details.flatFee)))
+      : round(Math.max(0, num(details.perKgFee)) * deliveryKg);
+  const total = round(deliveryFee + gasFee);
+
+  return {
+    deliveryKg,
+    deliveryFee,
+    gasFee,
+    total,
+    perKg: deliveryKg > 0 ? round(total / deliveryKg) : 0,
+  };
 }
 
 export function sumBy<T>(items: T[], selector: (item: T) => number): number {
