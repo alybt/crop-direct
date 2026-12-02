@@ -202,6 +202,29 @@ class WorkerManagementTest extends TestCase
         }
     }
 
+    public function test_optional_middle_name_is_saved_searchable_and_clearable(): void
+    {
+        Sanctum::actingAs($this->createUser('manager'));
+        $id = $this->postJson('/api/workers', [
+            'first_name' => 'Maria',
+            'middle_name' => '  Clara  ',
+            'last_name' => 'Santos',
+        ])->assertCreated()->assertJsonPath('name', 'Maria Clara Santos')->json('id');
+
+        $this->getJson('/api/workers?search=Clara')
+            ->assertOk()
+            ->assertJsonPath('0.id', $id)
+            ->assertJsonPath('0.middle_name', 'Clara');
+
+        $this->patchJson("/api/workers/{$id}", ['middle_name' => 'Isabel'])
+            ->assertOk()->assertJsonPath('name', 'Maria Isabel Santos');
+        $this->patchJson("/api/workers/{$id}", ['middle_name' => str_repeat('a', 101)])
+            ->assertUnprocessable()->assertJsonValidationErrors('middle_name');
+        $this->patchJson("/api/workers/{$id}", ['middle_name' => '  '])
+            ->assertOk()->assertJsonPath('name', 'Maria Santos')->assertJsonPath('middle_name', null);
+        $this->getJson("/api/workers/{$id}")->assertOk()->assertJsonPath('middle_name', null);
+    }
+
     public function test_create_and_update_reject_invalid_names_and_salaries(): void
     {
         Sanctum::actingAs($this->createUser('manager'));

@@ -41,12 +41,14 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Field, Input, Select } from "@/shared/ui/input";
+import { PersonalNameFields } from "@/shared/ui/personal-name-fields";
 import { Modal } from "@/shared/ui/modal";
 import { Alert } from "@/shared/ui/alert";
 import { PageLoading } from "@/shared/ui/spinner";
 import { EmptyState } from "@/shared/ui/empty-state";
 import { LinkButton } from "@/shared/ui/link-button";
 import { CycleFormModal } from "@/shared/ui/cycle-form-modal";
+import { ALL_CROPS, CropScopeSelect, cyclesForCrop, type CropSelection } from "@/shared/ui/crop-scope-select";
 import { HorizontalBars } from "@/shared/ui/charts";
 import { TBody, TD, TH, THead, TR, TableWrap } from "@/shared/ui/table";
 import {
@@ -86,6 +88,7 @@ export function PuhunanView() {
   );
   const { data: crops } = useAsync<Crop[]>(() => listCrops(), []);
 
+  const [cropId, setCropId] = useState<CropSelection>(ALL_CROPS);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [expenseOpen, setExpenseOpen] = useState(false);
   const [workerForm, setWorkerForm] = useState<Worker | "add" | null>(null);
@@ -93,7 +96,7 @@ export function PuhunanView() {
   const [cycleOpen, setCycleOpen] = useState(false);
   const [cycleEditOpen, setCycleEditOpen] = useState(false);
 
-  const availableCycles = useMemo(() => cycles ?? [], [cycles]);
+  const availableCycles = useMemo(() => cyclesForCrop(cycles ?? [], cropId), [cycles, cropId]);
   const cycleSignature = availableCycles
     .map((cycle) => cycle.id)
     .sort()
@@ -105,7 +108,9 @@ export function PuhunanView() {
       return;
     }
     const preferred = currentCycle(availableCycles) ?? availableCycles[0];
-    setSelectedId(preferred.id);
+    setSelectedId((current) =>
+      availableCycles.some((cycle) => cycle.id === current) ? current : preferred.id,
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cycleSignature]);
 
@@ -116,6 +121,7 @@ export function PuhunanView() {
 
   function handleCycleSaved(cycle: Cycle) {
     const editing = (cycles ?? []).some((item) => item.id === cycle.id);
+    if (cyclesForCrop([cycle], cropId).length === 0) setCropId(cycle.crop_id);
     setSelectedId(cycle.id);
     setCycleOpen(false);
     setCycleEditOpen(false);
@@ -302,6 +308,12 @@ export function PuhunanView() {
           </>
         }
       />
+
+      {cycles?.length && crops?.length ? (
+        <div className="max-w-sm">
+          <CropScopeSelect crops={crops} cycles={cycles} value={cropId} onChange={setCropId} />
+        </div>
+      ) : null}
 
       {error ? (
         <Alert tone="error" title="Could not load cycles">
@@ -663,7 +675,7 @@ export function PuhunanView() {
         open={cycleOpen}
         onClose={() => setCycleOpen(false)}
         crops={crops ?? []}
-        initialCropId={selectedCycle?.crop_id ?? null}
+        initialCropId={cropId === ALL_CROPS ? selectedCycle?.crop_id ?? null : cropId}
         managerId={user?.id ?? 0}
         onSaved={handleCycleSaved}
       />
@@ -1014,13 +1026,14 @@ function ExpenseModal({
   );
 }
 
-function workerNameParts(worker?: Worker): [string, string] {
-  if (!worker) return ["", ""];
-  if (worker.first_name != null)
-    return [worker.first_name, worker.last_name ?? ""];
+function workerNameParts(worker?: Worker): [string, string, string] {
+  if (!worker) return ["", "", ""];
+  if (worker.first_name != null) {
+    return [worker.first_name, worker.middle_name ?? "", worker.last_name ?? ""];
+  }
 
   const [first, ...rest] = worker.name.trim().split(/\s+/);
-  return [first, rest.join(" ")];
+  return [first, "", rest.join(" ")];
 }
 
 function WorkerModal({
@@ -1034,8 +1047,9 @@ function WorkerModal({
   onSaved: (worker: Worker) => void;
   onError: (message: string) => void;
 }) {
-  const [initialFirstName, initialLastName] = workerNameParts(worker);
+  const [initialFirstName, initialMiddleName, initialLastName] = workerNameParts(worker);
   const [firstName, setFirstName] = useState(initialFirstName);
+  const [middleName, setMiddleName] = useState(initialMiddleName);
   const [lastName, setLastName] = useState(initialLastName);
   const [salary, setSalary] = useState(worker?.salary?.toString() ?? "");
   const [saving, setSaving] = useState(false);
@@ -1046,19 +1060,19 @@ function WorkerModal({
     if (saving) return;
 
     const first = firstName.trim();
+    const middle = middleName.trim();
     const last = lastName.trim();
     if (!first || !last) {
       setError("First name and last name are required.");
       return;
     }
-    if (Array.from(first).length > 100 || Array.from(last).length > 100) {
-      setError(
-        "First name and last name must each be 100 characters or fewer.",
-      );
+    if ([first, middle, last].some((part) => Array.from(part).length > 100)) {
+      setError("Each name field must be 100 characters or fewer.");
       return;
     }
-    if (Array.from(`${first} ${last}`).length > 150) {
-      setError("First and last name together may not exceed 150 characters.");
+    const fullName = [first, middle, last].filter(Boolean).join(" ").replace(/\s+/gu, " ");
+    if (Array.from(fullName).length > 150) {
+      setError("The full name may not exceed 150 characters.");
       return;
     }
     const amount = salary === "" ? null : Number(salary);
@@ -1073,12 +1087,8 @@ function WorkerModal({
     setSaving(true);
     setError(null);
     try {
-      const payload = { first_name: first, last_name: last, salary: amount };
-      onSaved(
-        worker
-          ? await updateWorker(worker.id, payload)
-          : await createWorker(payload),
-      );
+      const payload = { first_name: first, middle_name: middle || null, last_name: last, salary: amount };
+      onSaved(worker ? await updateWorker(worker.id, payload) : await createWorker(payload));
     } catch (reason: unknown) {
       const message = getErrorMessage(reason);
       setError(message);
@@ -1111,26 +1121,15 @@ function WorkerModal({
     >
       <form id="worker-form" onSubmit={handleSubmit} className="space-y-4">
         {error ? <Alert tone="error">{error}</Alert> : null}
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="First name" required>
-            <Input
-              required
-              autoComplete="given-name"
-              disabled={saving}
-              value={firstName}
-              onChange={(event) => setFirstName(event.target.value)}
-            />
-          </Field>
-          <Field label="Last name" required>
-            <Input
-              required
-              autoComplete="family-name"
-              disabled={saving}
-              value={lastName}
-              onChange={(event) => setLastName(event.target.value)}
-            />
-          </Field>
-        </div>
+        <PersonalNameFields
+          firstName={firstName}
+          middleName={middleName}
+          lastName={lastName}
+          setFirstName={setFirstName}
+          setMiddleName={setMiddleName}
+          setLastName={setLastName}
+          disabled={saving}
+        />
         <Field label="Salary (₱)" hint="Optional reference amount.">
           <Input
             type="number"

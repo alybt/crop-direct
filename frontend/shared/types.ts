@@ -58,7 +58,7 @@ export interface Branch {
 
 export interface SellerApplication {
   user_id: number;
-  user: Pick<User, "first_name" | "last_name" | "email">;
+  user: Pick<User, "first_name" | "middle_name" | "last_name" | "email">;
   status: Exclude<SellerStatus, "not_applied">;
   document_type?: string | null;
   has_document: boolean;
@@ -177,6 +177,7 @@ export interface Worker {
   id: number;
   name: string;
   first_name?: string | null;
+  middle_name?: string | null;
   last_name?: string | null;
   salary?: Numeric;
   expenses_count?: number;

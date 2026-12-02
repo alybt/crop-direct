@@ -14,7 +14,7 @@ class SellerApplicationController extends Controller
 {
     public function index(): JsonResponse
     {
-        return response()->json(SellerApplication::with('user:id,first_name,last_name,email')
+        return response()->json(SellerApplication::with('user:id,first_name,middle_name,last_name,email')
             ->whereHas('user')->latest('updated_at')->get()
             ->each(fn (SellerApplication $application) => $application->setAttribute('has_document', $application->document_path !== null)));
     }
