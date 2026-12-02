@@ -10,6 +10,7 @@ use App\Http\Controllers\UserController;
 use App\Http\Controllers\DocumentController;
 use App\Http\Controllers\CropController;
 use App\Http\Controllers\CropCategoryController;
+use App\Http\Controllers\CropVarietyController;
 use App\Http\Controllers\WorkerController;
 use App\Http\Controllers\CycleController;
 use App\Http\Controllers\ProductionStageController;
@@ -162,6 +163,7 @@ Route::apiResource('documents', DocumentController::class)->except(['store'])->m
 // Farming Setup & Cycles
 Route::apiResource('crops', CropController::class);
 Route::apiResource('crop-categories', CropCategoryController::class)->parameters(['crop-categories' => 'cropCategory']);
+Route::apiResource('crop-varieties', CropVarietyController::class)->parameters(['crop-varieties' => 'cropVariety']);
 Route::apiResource('workers', WorkerController::class)
     ->middleware(['auth:sanctum', 'can:manage-workers']);
 Route::middleware(['auth:sanctum', SellerWorkspace::class])->group(function () {

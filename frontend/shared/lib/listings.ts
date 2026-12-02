@@ -48,7 +48,7 @@ export function listingCropLabel(listing?: Listing): string {
     if (!cycle) continue;
     const crops = cycle.crops ?? [];
     if (crops.length > 0) {
-      crops.forEach((crop) => names.add(crop.crop_name));
+      crops.forEach((crop) => { if (crop.crop_name) names.add(crop.crop_name); });
     } else if (cycle.crop?.crop_name) {
       names.add(cycle.crop.crop_name);
     }

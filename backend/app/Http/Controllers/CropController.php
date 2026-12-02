@@ -19,7 +19,9 @@ class CropController extends Controller
             $search = $request->input('search');
             $query->where(function ($query) use ($search) {
                 $query->where('crop_name', 'like', "%{$search}%")
-                    ->orWhere('scientific_name', 'like', "%{$search}%");
+                    ->orWhere('scientific_name', 'like', "%{$search}%")
+                    ->orWhere('local_name', 'like', "%{$search}%")
+                    ->orWhereHas('variety', fn ($q) => $q->where('name', 'like', "%{$search}%")->orWhere('type', 'like', "%{$search}%"));
             });
         }
 
@@ -86,12 +88,21 @@ class CropController extends Controller
             $nameRule->ignore($crop->id);
         }
 
-        $nameRules = $crop === null ? ['required'] : ['sometimes', 'required'];
+        $nameRules = $crop === null ? ['nullable'] : ['sometimes', 'nullable'];
 
         return [
             'crop_name' => array_merge($nameRules, ['string', 'max:100', $nameRule]),
             'crop_category_id' => ['nullable', 'integer', 'exists:crop_categories,id'],
+            'crop_variety_id' => ['nullable', 'integer', 'exists:crop_varieties,id'],
+            'calculation_model_id' => ['nullable', 'integer', 'exists:yield_calculation_models,id'],
             'scientific_name' => ['nullable', 'string', 'max:150'],
+            'local_name' => ['nullable', 'string', 'max:150'],
+            'family' => ['nullable', 'string', 'max:150'],
+            'growth_habit' => ['nullable', 'string', 'max:100'],
+            'life_cycle' => ['nullable', 'string', 'max:100'],
+            'description' => ['nullable', 'string'],
+            'image_path' => ['nullable', 'string', 'max:255'],
+            'is_active' => ['sometimes', 'boolean'],
             'crop_type' => ['sometimes', 'required', Rule::in(CropCatalog::CROP_TYPES)],
             'harvest_model' => ['sometimes', 'required', Rule::in(CropCatalog::HARVEST_MODELS)],
         ];

@@ -33,9 +33,9 @@ class Crop extends Model
         'is_active',
     ];
 
-    protected $with = ['category'];
+    protected $with = ['category', 'variety'];
 
-    protected $appends = ['category_name'];
+    protected $appends = ['category_name', 'crop_name'];
 
     protected function casts(): array
     {
@@ -98,5 +98,13 @@ class Crop extends Model
     public function getCategoryNameAttribute(): ?string
     {
         return $this->category?->name;
+    }
+
+    public function getCropNameAttribute($value = null): ?string
+    {
+        if (is_string($value) && trim($value) !== '') {
+            return $value;
+        }
+        return $this->variety?->name ?? $value;
     }
 }

@@ -121,6 +121,7 @@ CREATE TABLE crop_varieties (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     created_by BIGINT UNSIGNED NULL,
     name VARCHAR(255) NOT NULL,
+    type VARCHAR(100) NULL,
     code VARCHAR(100) NULL UNIQUE,
     description TEXT NULL,
     created_at TIMESTAMP NULL,
@@ -143,7 +144,6 @@ CREATE TABLE yield_calculation_models (
 
 CREATE TABLE crops (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    crop_name VARCHAR(255) NOT NULL,
     crop_category_id BIGINT UNSIGNED NULL,
     crop_variety_id BIGINT UNSIGNED NULL,
     calculation_model_id BIGINT UNSIGNED NULL,

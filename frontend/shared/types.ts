@@ -137,15 +137,37 @@ export interface CropCategory {
   updated_at?: string | null;
 }
 
+export interface CropVariety {
+  id: number;
+  created_by?: number | null;
+  name: string;
+  type?: string | null;
+  code?: string | null;
+  description?: string | null;
+  crops_count?: number;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
 /** Generic catalogue entry: any harvestable produce that can be listed for bidding. */
 export interface Crop {
   id: number;
-  crop_name: string;
+  crop_name?: string | null;
   crop_category_id?: number | null;
+  crop_variety_id?: number | null;
+  calculation_model_id?: number | null;
   /** Convenience field returned by the API from the category relation. */
   category_name?: string | null;
   category?: CropCategory | null;
+  variety?: CropVariety | null;
   scientific_name?: string | null;
+  local_name?: string | null;
+  family?: string | null;
+  growth_habit?: string | null;
+  life_cycle?: string | null;
+  description?: string | null;
+  image_path?: string | null;
+  is_active?: boolean | null;
   crop_type?: CropType | string | null;
   harvest_model?: HarvestModel | string | null;
   created_at?: string | null;

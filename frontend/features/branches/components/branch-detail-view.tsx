@@ -108,7 +108,7 @@ export function BranchDetailView({ branchId }: { branchId: number }) {
             crops: [
               ...current.crops.filter((item) => item.id !== crop.id),
               crop,
-            ].sort((a, b) => a.crop_name.localeCompare(b.crop_name)),
+            ].sort((a, b) => (a.crop_name ?? "").localeCompare(b.crop_name ?? "")),
           }
         : current,
     );

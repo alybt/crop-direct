@@ -16,6 +16,7 @@ class CropVariety extends Model
     protected $fillable = [
         'created_by',
         'name',
+        'type',
         'code',
         'description',
     ];

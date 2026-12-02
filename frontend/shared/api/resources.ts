@@ -18,6 +18,7 @@ import type {
   DocumentRecord,
   Expense,
   ExpenseItem,
+  CropVariety,
   FarmBusiness,
   HarvestModel,
   Listing,
@@ -163,9 +164,18 @@ export function deleteBranch(id: number): Promise<void> {
 /* -------------------------------------------------------------------------- */
 
 export interface CropInput {
-  crop_name: string;
+  crop_name?: string | null;
   crop_category_id?: number | null;
+  crop_variety_id?: number | null;
+  calculation_model_id?: number | null;
   scientific_name?: string | null;
+  local_name?: string | null;
+  family?: string | null;
+  growth_habit?: string | null;
+  life_cycle?: string | null;
+  description?: string | null;
+  image_path?: string | null;
+  is_active?: boolean | null;
   crop_type?: CropType;
   harvest_model?: HarvestModel;
 }
@@ -178,6 +188,14 @@ export function createCrop(payload: CropInput): Promise<Crop> {
   return postOne<Crop>("/api/crops", payload);
 }
 
+export function updateCrop(id: number, payload: Partial<CropInput>): Promise<Crop> {
+  return patchOne<Crop>(`/api/crops/${id}`, payload);
+}
+
+export function deleteCrop(id: number): Promise<void> {
+  return remove(`/api/crops/${id}`);
+}
+
 export function listCropCategories(params?: Params): Promise<CropCategory[]> {
   return getList<CropCategory>("/api/crop-categories", params);
 }
@@ -188,6 +206,30 @@ export function createCropCategory(payload: {
   description?: string | null;
 }): Promise<CropCategory> {
   return postOne<CropCategory>("/api/crop-categories", payload);
+}
+
+export function updateCropCategory(id: number, payload: { name?: string; slug?: string; description?: string | null }): Promise<CropCategory> {
+  return patchOne<CropCategory>(`/api/crop-categories/${id}`, payload);
+}
+
+export function deleteCropCategory(id: number): Promise<void> {
+  return remove(`/api/crop-categories/${id}`);
+}
+
+export function listCropVarieties(params?: Params): Promise<CropVariety[]> {
+  return getList<CropVariety>("/api/crop-varieties", params);
+}
+
+export function createCropVariety(payload: { name: string; type?: string | null; code?: string | null; description?: string | null }): Promise<CropVariety> {
+  return postOne<CropVariety>("/api/crop-varieties", payload);
+}
+
+export function updateCropVariety(id: number, payload: { name?: string; type?: string | null; code?: string | null; description?: string | null }): Promise<CropVariety> {
+  return patchOne<CropVariety>(`/api/crop-varieties/${id}`, payload);
+}
+
+export function deleteCropVariety(id: number): Promise<void> {
+  return remove(`/api/crop-varieties/${id}`);
 }
 
 export function listCycles(params?: Params): Promise<Cycle[]> {
