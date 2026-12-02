@@ -52,6 +52,7 @@ import { ALL_CROPS, CropScopeSelect, cyclesForCrop, type CropSelection } from "@
 import { HorizontalBars } from "@/shared/ui/charts";
 import { TBody, TD, TH, THead, TR, TableWrap } from "@/shared/ui/table";
 import {
+  ChevronDown,
   Leaf,
   Package,
   Pencil,
@@ -267,10 +268,10 @@ export function PuhunanView() {
         actions={
           <>
             {cycles?.length ? (
-              <div className="w-full sm:w-52">
+              <div className="relative w-full sm:w-52">
                 <Select
                   id="puhunan-cycle-filter"
-                  className="h-8 rounded-lg py-0 text-xs font-medium text-stone-600"
+                  className="h-8 rounded-lg py-0 text-[10px] font-medium text-stone-600"
                   value={selectedId == null ? "" : String(selectedId)}
                   onChange={(event) =>
                     setSelectedId(Number(event.target.value))
@@ -283,6 +284,10 @@ export function PuhunanView() {
                     </option>
                   ))}
                 </Select>
+                <ChevronDown
+                  className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-stone-500"
+                  size={14}
+                />
               </div>
             ) : null}
             <Button
