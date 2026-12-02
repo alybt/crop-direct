@@ -33,7 +33,7 @@ class Crop extends Model
         'is_active',
     ];
 
-    protected $with = ['category', 'variety'];
+    protected $with = ['category', 'variety', 'agronomyProfile'];
 
     protected $appends = ['category_name', 'crop_name'];
 

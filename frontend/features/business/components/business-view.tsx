@@ -278,7 +278,6 @@ function WorkersSection({ business, onChanged }: { business: FarmBusiness; onCha
   const [name, setName] = useState("");
   const [roleTitle, setRoleTitle] = useState("");
   const [salary, setSalary] = useState("");
-  const [branchId, setBranchId] = useState("");
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const workers = business.workers ?? [];
@@ -287,9 +286,9 @@ function WorkersSection({ business, onChanged }: { business: FarmBusiness; onCha
     if (!name.trim()) { setErr("Worker name is required."); return; }
     setSaving(true); setErr(null);
     try {
-      await addBusinessWorker(business.id, { name: name.trim(), role_title: roleTitle.trim() || null, salary: salary ? Number(salary) : null, branch_id: branchId ? Number(branchId) : null, status: "active" });
+      await addBusinessWorker(business.id, { name: name.trim(), role_title: roleTitle.trim() || null, salary: salary ? Number(salary) : null, status: "active" });
       toast({ title: "Worker added", variant: "success" });
-      setOpen(false); setName(""); setRoleTitle(""); setSalary(""); setBranchId(""); onChanged();
+      setOpen(false); setName(""); setRoleTitle(""); setSalary(""); onChanged();
     } catch (reason) { setErr(getErrorMessage(reason)); }
     finally { setSaving(false); }
   }
@@ -305,7 +304,7 @@ function WorkersSection({ business, onChanged }: { business: FarmBusiness; onCha
           <div key={w.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-200 p-3.5">
             <div>
               <p className="font-semibold text-stone-900">{w.name}</p>
-              <p className="text-xs text-stone-500">{w.role_title || "Worker"}{w.branch?.name ? ` · ${w.branch.name}` : ""}</p>
+              <p className="text-xs text-stone-500">{w.role_title || "Worker"}</p>
             </div>
             <Badge tone={w.status === "active" ? "emerald" : "stone"} dot>{w.status || "active"}</Badge>
           </div>
@@ -319,7 +318,6 @@ function WorkersSection({ business, onChanged }: { business: FarmBusiness; onCha
           <Field label="Name" required><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Worker name" /></Field>
           <Field label="Role / title"><Input value={roleTitle} onChange={(e) => setRoleTitle(e.target.value)} placeholder="Field worker" /></Field>
           <Field label="Salary"><Input type="number" min="0" step="0.01" value={salary} onChange={(e) => setSalary(e.target.value)} placeholder="0.00" /></Field>
-          <Field label="Branch"><Select value={branchId} onChange={(e) => setBranchId(e.target.value)}><option value="">No branch</option>{(business.branches ?? []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select></Field>
         </div>
       </Modal>
     </Card>

@@ -36,6 +36,7 @@ use App\Http\Controllers\ChatController;
 use App\Http\Controllers\SellerApplicationController;
 use App\Http\Controllers\RoleAssignmentController;
 use App\Http\Controllers\FarmBusinessController;
+use App\Http\Controllers\FarmPlantingYieldLogController;
 use App\Http\Middleware\SellerWorkspace;
 use App\Http\Middleware\TransactionAccess;
 
@@ -77,6 +78,11 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/farm-businesses/{farmBusiness}', [FarmBusinessController::class, 'show']);
     Route::get('/farm-businesses/{farmBusiness}/workers', [FarmBusinessController::class, 'workers']);
     Route::post('/farm-businesses/{farmBusiness}/workers', [FarmBusinessController::class, 'addWorker']);
+
+    // Yield prediction / logs
+    Route::get('/farm-plantings/{farmPlanting}/yield-logs', [FarmPlantingYieldLogController::class, 'index']);
+    Route::post('/farm-plantings/{farmPlanting}/predict-yield', [FarmPlantingYieldLogController::class, 'predict']);
+    Route::post('/farm-plantings/{farmPlanting}/yield-logs', [FarmPlantingYieldLogController::class, 'store']);
 
     Route::middleware('can:administer-accounts')->group(function () {
         Route::get('/seller-applications', [SellerApplicationController::class, 'index']);

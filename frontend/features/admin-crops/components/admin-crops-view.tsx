@@ -166,7 +166,10 @@ function CropsSection({ items, categories, varieties, onChanged }: { items: Crop
   const { toast } = useToast();
   const [open, setOpen] = useState(false); const [editing, setEditing] = useState<Crop | null>(null);
   const [q, setQ] = useState(""); const [catFilter, setCatFilter] = useState(""); const [varFilter, setVarFilter] = useState(""); const [activeFilter, setActiveFilter] = useState("");
-  const [form, setForm] = useState({ crop_variety_id: "", crop_category_id: "", scientific_name: "", local_name: "", harvest_model: "periodic", description: "", is_active: "1" });
+  const emptyForm = { crop_variety_id: "", crop_category_id: "", scientific_name: "", local_name: "", harvest_model: "periodic", description: "", is_active: "1" };
+  const emptyAg = { days_to_maturity: "", years_to_first_bearing: "", productive_lifespan_years: "", row_spacing_m: "", plant_spacing_m: "", plants_per_hectare: "", min_yield_kg_per_plant_year: "", max_yield_kg_per_plant_year: "", min_yield_kg_per_ha: "", max_yield_kg_per_ha: "", min_temp_c: "", max_temp_c: "", min_rainfall_mm: "", max_rainfall_mm: "", soil_ph_min: "", soil_ph_max: "", sunlight: "", water_requirement: "", soil_types: "", planting_months: "", harvest_months: "", propagation_methods: "", notes: "" };
+  const [form, setForm] = useState(emptyForm);
+  const [ag, setAg] = useState(emptyAg);
   const [saving, setSaving] = useState(false); const [err, setErr] = useState<string | null>(null); const [busy, setBusy] = useState<number | null>(null);
   const filtered = useMemo(() => {
     const s=q.trim().toLowerCase();
@@ -179,13 +182,39 @@ function CropsSection({ items, categories, varieties, onChanged }: { items: Crop
       return [cropDisplayName(c), c.scientific_name, c.local_name, c.category_name, c.variety?.name, c.variety?.type].filter(Boolean).some((v)=>String(v).toLowerCase().includes(s));
     });
   }, [items,q,catFilter,varFilter,activeFilter]);
-  const openCreate = () => { setEditing(null); setForm({ crop_variety_id: "", crop_category_id: "", scientific_name: "", local_name: "", harvest_model: "periodic", description: "", is_active: "1" }); setErr(null); setOpen(true); };
-  const openEdit = (c: Crop) => { setEditing(c); setForm({ crop_variety_id: c.crop_variety_id ? String(c.crop_variety_id) : "", crop_category_id: c.crop_category_id ? String(c.crop_category_id) : "", scientific_name: c.scientific_name ?? "", local_name: c.local_name ?? "", harvest_model: c.harvest_model ?? "periodic", description: c.description ?? "", is_active: c.is_active === false ? "0" : "1" }); setErr(null); setOpen(true); };
+  const toAgForm = (p: any) => ({
+    days_to_maturity: p?.days_to_maturity ?? "", years_to_first_bearing: p?.years_to_first_bearing ?? "", productive_lifespan_years: p?.productive_lifespan_years ?? "",
+    row_spacing_m: p?.row_spacing_m ?? "", plant_spacing_m: p?.plant_spacing_m ?? "", plants_per_hectare: p?.plants_per_hectare ?? "",
+    min_yield_kg_per_plant_year: p?.min_yield_kg_per_plant_year ?? "", max_yield_kg_per_plant_year: p?.max_yield_kg_per_plant_year ?? "",
+    min_yield_kg_per_ha: p?.min_yield_kg_per_ha ?? "", max_yield_kg_per_ha: p?.max_yield_kg_per_ha ?? "",
+    min_temp_c: p?.min_temp_c ?? "", max_temp_c: p?.max_temp_c ?? "", min_rainfall_mm: p?.min_rainfall_mm ?? "", max_rainfall_mm: p?.max_rainfall_mm ?? "",
+    soil_ph_min: p?.soil_ph_min ?? "", soil_ph_max: p?.soil_ph_max ?? "", sunlight: p?.sunlight ?? "", water_requirement: p?.water_requirement ?? "",
+    soil_types: Array.isArray(p?.soil_types) ? p.soil_types.join(", ") : (p?.soil_types ?? ""),
+    planting_months: Array.isArray(p?.planting_months) ? p.planting_months.join(", ") : (p?.planting_months ?? ""),
+    harvest_months: Array.isArray(p?.harvest_months) ? p.harvest_months.join(", ") : (p?.harvest_months ?? ""),
+    propagation_methods: Array.isArray(p?.propagation_methods) ? p.propagation_methods.join(", ") : (p?.propagation_methods ?? ""),
+    notes: p?.notes ?? "",
+  });
+  const openCreate = () => { setEditing(null); setForm(emptyForm); setAg(emptyAg); setErr(null); setOpen(true); };
+  const openEdit = (c: Crop) => { setEditing(c); setForm({ crop_variety_id: c.crop_variety_id ? String(c.crop_variety_id) : "", crop_category_id: c.crop_category_id ? String(c.crop_category_id) : "", scientific_name: c.scientific_name ?? "", local_name: c.local_name ?? "", harvest_model: c.harvest_model ?? "periodic", description: c.description ?? "", is_active: c.is_active === false ? "0" : "1" }); setAg(toAgForm((c as any).agronomy_profile ?? (c as any).agronomyProfile)); setErr(null); setOpen(true); };
+  const num = (v: string) => { const t = String(v ?? "").trim(); return t === "" ? null : Number(t); };
+  const strArr = (v: string) => { const arr = String(v ?? "").split(",").map((s)=>s.trim()).filter(Boolean); return arr.length ? arr : null; };
+  const numArr = (v: string) => { const arr = String(v ?? "").split(",").map((s)=>Number(s.trim())).filter((n)=>Number.isFinite(n)); return arr.length ? arr : null; };
   async function save() {
     const selectedVariety = varieties.find((v)=>String(v.id)===form.crop_variety_id);
     if (!selectedVariety && !editing) { setErr("Select a crop variety. The variety name/type identifies the crop."); return; }
     setSaving(true); setErr(null);
     try {
+      const agronomy_profile = {
+        days_to_maturity: num(ag.days_to_maturity), years_to_first_bearing: num(ag.years_to_first_bearing), productive_lifespan_years: num(ag.productive_lifespan_years),
+        row_spacing_m: num(ag.row_spacing_m), plant_spacing_m: num(ag.plant_spacing_m), plants_per_hectare: num(ag.plants_per_hectare),
+        min_yield_kg_per_plant_year: num(ag.min_yield_kg_per_plant_year), max_yield_kg_per_plant_year: num(ag.max_yield_kg_per_plant_year),
+        min_yield_kg_per_ha: num(ag.min_yield_kg_per_ha), max_yield_kg_per_ha: num(ag.max_yield_kg_per_ha),
+        min_temp_c: num(ag.min_temp_c), max_temp_c: num(ag.max_temp_c), min_rainfall_mm: num(ag.min_rainfall_mm), max_rainfall_mm: num(ag.max_rainfall_mm),
+        soil_ph_min: num(ag.soil_ph_min), soil_ph_max: num(ag.soil_ph_max), sunlight: ag.sunlight.trim() || null, water_requirement: ag.water_requirement.trim() || null,
+        soil_types: strArr(ag.soil_types), planting_months: numArr(ag.planting_months), harvest_months: numArr(ag.harvest_months), propagation_methods: strArr(ag.propagation_methods),
+        notes: ag.notes.trim() || null,
+      };
       const payload = {
         crop_name: selectedVariety?.name ?? null,
         crop_variety_id: form.crop_variety_id ? Number(form.crop_variety_id) : null,
@@ -195,9 +224,10 @@ function CropsSection({ items, categories, varieties, onChanged }: { items: Crop
         harvest_model: form.harvest_model as any,
         description: form.description.trim() || null,
         is_active: form.is_active === "1",
+        agronomy_profile,
       };
-      if (editing) { await updateCrop(editing.id, payload); toast({ title: "Crop updated", variant: "success" }); }
-      else { await createCrop(payload); toast({ title: "Crop created", variant: "success" }); }
+      if (editing) { await updateCrop(editing.id, payload as any); toast({ title: "Crop updated", variant: "success" }); }
+      else { await createCrop(payload as any); toast({ title: "Crop created", variant: "success" }); }
       setOpen(false); onChanged();
     } catch (e) { setErr(getErrorMessage(e)); } finally { setSaving(false); }
   }
@@ -208,6 +238,7 @@ function CropsSection({ items, categories, varieties, onChanged }: { items: Crop
     catch (e) { toast({ title: "Could not delete crop", description: getErrorMessage(e), variant: "error" }); }
     finally { setBusy(null); }
   }
+  const setAgF = (k: string, v: string) => setAg((p:any)=>({...p,[k]:v}));
   return <Card>
     <CardHeader><div><CardTitle>Crops</CardTitle><p className="mt-1 text-sm text-stone-500">Crops are identified by variety. Select a variety (e.g. Carabao Mango, type Mango).</p></div><Button size="sm" onClick={openCreate}><Plus size={14}/> Add crop</Button></CardHeader>
     <CardContent className="space-y-3">
@@ -222,7 +253,7 @@ function CropsSection({ items, categories, varieties, onChanged }: { items: Crop
           <div className="min-w-0">
             <p className="font-semibold text-stone-900">{cropDisplayName(c)} {c.is_active === false ? <Badge tone="stone">Inactive</Badge> : null}</p>
             <p className="text-xs text-stone-500">{c.variety?.type ? `Type: ${c.variety.type}` : "No type"}{c.category_name ? ` · ${c.category_name}` : ""}{c.scientific_name ? ` · ${c.scientific_name}` : ""}</p>
-            <p className="text-[11px] text-stone-400">Harvest: {c.harvest_model || "periodic"}</p>
+            <p className="text-[11px] text-stone-400">Harvest: {c.harvest_model || "periodic"}{(c as any).agronomy_profile || (c as any).agronomyProfile ? " · Agronomy set" : ""}</p>
           </div>
           <div className="flex gap-2"><Button size="sm" variant="outline" onClick={() => openEdit(c)}><Pencil size={14}/> Edit</Button><Button size="sm" variant="ghost" className="text-red-600 hover:bg-red-50" loading={busy===c.id} onClick={() => remove(c)}><Trash size={14}/></Button></div>
         </div>
@@ -243,6 +274,46 @@ function CropsSection({ items, categories, varieties, onChanged }: { items: Crop
         </div>
         <Field label="Harvest model"><Select value={form.harvest_model} onChange={(e)=>setForm({...form, harvest_model:e.target.value})}><option value="periodic">Periodic</option><option value="one-time">One-time</option></Select></Field>
         <Field label="Description"><Input value={form.description} onChange={(e)=>setForm({...form, description:e.target.value})} /></Field>
+
+        <div className="border-t border-stone-200 pt-4">
+          <p className="text-sm font-semibold text-stone-900">Agronomy profile</p>
+          <p className="text-xs text-stone-500 mb-3">Optional defaults used for planning/yield prediction. Leave blank to keep unset.</p>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Field label="Days to maturity"><Input type="number" value={ag.days_to_maturity} onChange={(e)=>setAgF("days_to_maturity",e.target.value)} /></Field>
+            <Field label="Years to first bearing"><Input type="number" step="0.01" value={ag.years_to_first_bearing} onChange={(e)=>setAgF("years_to_first_bearing",e.target.value)} /></Field>
+            <Field label="Productive lifespan (years)"><Input type="number" value={ag.productive_lifespan_years} onChange={(e)=>setAgF("productive_lifespan_years",e.target.value)} /></Field>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-3 mt-3">
+            <Field label="Row spacing (m)"><Input type="number" step="0.01" value={ag.row_spacing_m} onChange={(e)=>setAgF("row_spacing_m",e.target.value)} /></Field>
+            <Field label="Plant spacing (m)"><Input type="number" step="0.01" value={ag.plant_spacing_m} onChange={(e)=>setAgF("plant_spacing_m",e.target.value)} /></Field>
+            <Field label="Plants / hectare"><Input type="number" value={ag.plants_per_hectare} onChange={(e)=>setAgF("plants_per_hectare",e.target.value)} /></Field>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 mt-3">
+            <Field label="Min yield / plant / year (kg)"><Input type="number" step="0.001" value={ag.min_yield_kg_per_plant_year} onChange={(e)=>setAgF("min_yield_kg_per_plant_year",e.target.value)} /></Field>
+            <Field label="Max yield / plant / year (kg)"><Input type="number" step="0.001" value={ag.max_yield_kg_per_plant_year} onChange={(e)=>setAgF("max_yield_kg_per_plant_year",e.target.value)} /></Field>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 mt-3">
+            <Field label="Min yield / ha (kg)"><Input type="number" step="0.001" value={ag.min_yield_kg_per_ha} onChange={(e)=>setAgF("min_yield_kg_per_ha",e.target.value)} /></Field>
+            <Field label="Max yield / ha (kg)"><Input type="number" step="0.001" value={ag.max_yield_kg_per_ha} onChange={(e)=>setAgF("max_yield_kg_per_ha",e.target.value)} /></Field>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 mt-3">
+            <Field label="Temp min/max (°C)"><div className="grid grid-cols-2 gap-2"><Input type="number" step="0.01" placeholder="Min" value={ag.min_temp_c} onChange={(e)=>setAgF("min_temp_c",e.target.value)} /><Input type="number" step="0.01" placeholder="Max" value={ag.max_temp_c} onChange={(e)=>setAgF("max_temp_c",e.target.value)} /></div></Field>
+            <Field label="Rainfall min/max (mm)"><div className="grid grid-cols-2 gap-2"><Input type="number" placeholder="Min" value={ag.min_rainfall_mm} onChange={(e)=>setAgF("min_rainfall_mm",e.target.value)} /><Input type="number" placeholder="Max" value={ag.max_rainfall_mm} onChange={(e)=>setAgF("max_rainfall_mm",e.target.value)} /></div></Field>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 mt-3">
+            <Field label="Soil pH min/max"><div className="grid grid-cols-2 gap-2"><Input type="number" step="0.01" placeholder="Min" value={ag.soil_ph_min} onChange={(e)=>setAgF("soil_ph_min",e.target.value)} /><Input type="number" step="0.01" placeholder="Max" value={ag.soil_ph_max} onChange={(e)=>setAgF("soil_ph_max",e.target.value)} /></div></Field>
+            <Field label="Sunlight / Water"><div className="grid grid-cols-2 gap-2"><Input placeholder="Sunlight" value={ag.sunlight} onChange={(e)=>setAgF("sunlight",e.target.value)} /><Input placeholder="Water req." value={ag.water_requirement} onChange={(e)=>setAgF("water_requirement",e.target.value)} /></div></Field>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 mt-3">
+            <Field label="Soil types" hint="Comma-separated"><Input value={ag.soil_types} onChange={(e)=>setAgF("soil_types",e.target.value)} placeholder="loam, sandy loam" /></Field>
+            <Field label="Propagation methods" hint="Comma-separated"><Input value={ag.propagation_methods} onChange={(e)=>setAgF("propagation_methods",e.target.value)} placeholder="grafting, seed" /></Field>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 mt-3">
+            <Field label="Planting months" hint="Comma-separated 1-12"><Input value={ag.planting_months} onChange={(e)=>setAgF("planting_months",e.target.value)} placeholder="5, 6, 7" /></Field>
+            <Field label="Harvest months" hint="Comma-separated 1-12"><Input value={ag.harvest_months} onChange={(e)=>setAgF("harvest_months",e.target.value)} placeholder="3, 4, 5" /></Field>
+          </div>
+          <Field label="Agronomy notes" className="mt-3"><Input value={ag.notes} onChange={(e)=>setAgF("notes",e.target.value)} /></Field>
+        </div>
       </div>
     </Modal>
   </Card>;

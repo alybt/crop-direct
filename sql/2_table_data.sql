@@ -41,29 +41,50 @@ INSERT INTO documents (id, user_id, document_type, status, verified_at) VALUES
 INSERT INTO crop_categories (id, name, slug, description, created_at, updated_at) VALUES
 (1, 'Fruits', 'fruits', 'Fruit-bearing crops', NOW(), NOW()),
 (2, 'Root Crops', 'root-crops', 'Root and tuber crops', NOW(), NOW()),
-(3, 'Legumes', 'legumes', 'Legume crops', NOW(), NOW());
+(3, 'Legumes', 'legumes', 'Legume crops', NOW(), NOW()),
+(4, 'Grains', 'grains', 'Cereal and grain crops', NOW(), NOW());
 
 -- ---------- Crop Varieties ----------
-INSERT INTO crop_varieties (id, created_by, name, code, description, created_at, updated_at) VALUES
-(1, 1, 'Carabao Mango', 'MANGO-CARABAO', 'Philippine Carabao mango variety, known for sweetness.', NOW(), NOW()),
-(2, 1, 'Lakatan Banana', 'BANANA-LAKATAN', 'Popular dessert banana variety in the Philippines.', NOW(), NOW());
+INSERT INTO crop_varieties (id, created_by, name, type, code, description, created_at, updated_at) VALUES
+(1, 1, 'Carabao Mango', 'Mango', 'MANGO-CARABAO', 'Philippine Carabao mango variety, known for sweetness.', NOW(), NOW()),
+(2, 1, 'Lakatan Banana', 'Banana', 'BANANA-LAKATAN', 'Popular dessert banana variety in the Philippines.', NOW(), NOW()),
+(3, 1, 'Pico Mango', 'Mango', 'MANGO-PICO', 'Pico/Piko mango, sweet-tart Philippine mango variety.', NOW(), NOW()),
+(4, 1, 'Katchamita Mango', 'Mango', 'MANGO-KATCHAMITA', 'Katchamita/Indian mango, commonly eaten green or ripe.', NOW(), NOW()),
+(5, 1, 'Apple Mango', 'Mango', 'MANGO-APPLE', 'Apple mango variety, round fruit with mild sweetness.', NOW(), NOW());
 
 -- ---------- Yield Calculation Models ----------
 INSERT INTO yield_calculation_models (id, code, name, description, required_inputs, formula_config, created_at, updated_at) VALUES
 (1, 'TREE_YIELD_V1', 'Tree Yield Model v1', 'Estimates yield from tree count, bearing ratio, and management multiplier.',
  JSON_ARRAY('tree_count', 'bearing_ratio', 'avg_yield_per_tree_kg', 'management_multiplier'),
  JSON_OBJECT('formula', 'tree_count * bearing_ratio * avg_yield_per_tree_kg * management_multiplier'),
+ NOW(), NOW()),
+(2, 'ANNUAL_AREA_YIELD_V1', 'Annual Area Yield Model v1', 'Estimates yield from planted area, expected yield per hectare, and multipliers.',
+ JSON_ARRAY('area_hectares', 'expected_yield_kg_per_ha', 'weather_multiplier', 'loss_multiplier'),
+ JSON_OBJECT('formula', 'area_hectares * expected_yield_kg_per_ha * weather_multiplier * loss_multiplier'),
+ NOW(), NOW()),
+(3, 'CROP_AREA_YIELD_V1', 'Crop Area Yield Model v1', 'Estimates yield from area/plant density and expected yield per plant.',
+ JSON_ARRAY('area_hectares', 'plants_per_hectare', 'avg_yield_per_plant_kg', 'weather_multiplier'),
+ JSON_OBJECT('formula', 'area_hectares * plants_per_hectare * avg_yield_per_plant_kg * weather_multiplier'),
  NOW(), NOW());
 
 -- ---------- Crops ----------
-INSERT INTO crops (id, crop_name, crop_category_id, crop_variety_id, calculation_model_id, scientific_name, local_name, family, crop_type, harvest_model, growth_habit, life_cycle, description, image_path, is_active, created_at, updated_at) VALUES
-(1, 'Mango', 1, 1, 1, 'Mangifera indica', 'Mangga', 'Anacardiaceae', 'fruit', 'periodic_harvest', 'tree', 'perennial', 'A major tropical fruit crop in the Philippines.', NULL, 1, NOW(), NOW()),
-(2, 'Banana', 1, 2, 1, 'Musa acuminata', 'Saging', 'Musaceae', 'fruit', 'continuous', 'herb', 'perennial', 'A staple fruit crop with year-round harvest potential.', NULL, 1, NOW(), NOW()),
-(3, 'Cassava', 2, NULL, NULL, 'Manihot esculenta', 'Kamoteng Kahoy', 'Euphorbiaceae', 'root', 'one_time', 'shrub', 'annual', 'A root crop commonly grown for food and processing.', NULL, 1, NOW(), NOW());
+INSERT INTO crops (id, crop_category_id, crop_variety_id, calculation_model_id, scientific_name, local_name, family, crop_type, harvest_model, growth_habit, life_cycle, description, image_path, is_active, created_at, updated_at) VALUES
+(1, 1, 1, 1, 'Mangifera indica', 'Mangga', 'Anacardiaceae', 'fruit', 'periodic_harvest', 'tree', 'perennial', 'Carabao mango, a major tropical fruit crop in the Philippines.', NULL, 1, NOW(), NOW()),
+(2, 1, 2, 1, 'Musa acuminata', 'Saging', 'Musaceae', 'fruit', 'continuous', 'herb', 'perennial', 'A staple fruit crop with year-round harvest potential.', NULL, 1, NOW(), NOW()),
+(3, 2, NULL, 3, 'Manihot esculenta', 'Kamoteng Kahoy', 'Euphorbiaceae', 'root', 'one_time', 'shrub', 'annual', 'A root crop commonly grown for food and processing.', NULL, 1, NOW(), NOW()),
+(4, 1, 3, 1, 'Mangifera indica', 'Manggang Pico', 'Anacardiaceae', 'fruit', 'periodic_harvest', 'tree', 'perennial', 'Pico mango crop record.', NULL, 1, NOW(), NOW()),
+(5, 1, 4, 1, 'Mangifera indica', 'Manggang Katchamita', 'Anacardiaceae', 'fruit', 'periodic_harvest', 'tree', 'perennial', 'Katchamita/Indian mango crop record.', NULL, 1, NOW(), NOW()),
+(6, 1, 5, 1, 'Mangifera indica', 'Manggang Apple', 'Anacardiaceae', 'fruit', 'periodic_harvest', 'tree', 'perennial', 'Apple mango crop record.', NULL, 1, NOW(), NOW()),
+(7, 4, NULL, 2, 'Oryza sativa', 'Palay', 'Poaceae', 'grain', 'one_time', 'grass', 'annual', 'Staple cereal crop grown in Philippine paddies.', NULL, 1, NOW(), NOW()),
+(8, 4, NULL, 2, 'Zea mays', 'Mais', 'Poaceae', 'grain', 'one_time', 'grass', 'annual', 'Major grain crop for food and feed.', NULL, 1, NOW(), NOW());
 
 -- ---------- Crop Agronomy Profiles ----------
 INSERT INTO crop_agronomy_profiles (id, crop_id, days_to_maturity, years_to_first_bearing, productive_lifespan_years, row_spacing_m, plant_spacing_m, plants_per_hectare, min_yield_kg_per_plant_year, max_yield_kg_per_plant_year, min_yield_kg_per_ha, max_yield_kg_per_ha, min_temp_c, max_temp_c, min_rainfall_mm, max_rainfall_mm, min_altitude_m, max_altitude_m, soil_ph_min, soil_ph_max, soil_types, sunlight, water_requirement, planting_months, harvest_months, propagation_methods, notes) VALUES
-(1, 1, 120, 3.00, 40, 10.00, 10.00, 100, 80.000, 200.000, 8000.000, 20000.000, 24.00, 30.00, 750, 2500, 0, 600, 5.50, 7.50, JSON_ARRAY('loam', 'sandy loam'), 'full_sun', 'moderate', JSON_ARRAY(5,6,7), JSON_ARRAY(3,4,5), JSON_ARRAY('grafting', 'seed'), 'Carabao mango performs best in areas with distinct dry season.');
+(1, 1, 120, 3.00, 40, 10.00, 10.00, 100, 80.000, 200.000, 8000.000, 20000.000, 24.00, 30.00, 750, 2500, 0, 600, 5.50, 7.50, JSON_ARRAY('loam', 'sandy loam'), 'full_sun', 'moderate', JSON_ARRAY(5,6,7), JSON_ARRAY(3,4,5), JSON_ARRAY('grafting', 'seed'), 'Carabao mango performs best in areas with distinct dry season.'),
+(2, 2, 300, 0.75, 5, 3.00, 2.00, 1666, 15.000, 30.000, 25000.000, 50000.000, 25.00, 32.00, 1200, 2500, 0, 1200, 5.50, 7.00, JSON_ARRAY('loam', 'clay loam'), 'full_sun', 'high', JSON_ARRAY(1,2,3,4,5,6,7,8,9,10,11,12), JSON_ARRAY(1,2,3,4,5,6,7,8,9,10,11,12), JSON_ARRAY('sucker', 'tissue culture'), 'Lakatan banana prefers well-drained fertile soil and regular moisture.'),
+(3, 3, 300, NULL, 1, 1.00, 0.75, 13333, 1.500, 4.000, 20000.000, 40000.000, 25.00, 29.00, 1000, 1500, 0, 1000, 5.50, 6.50, JSON_ARRAY('sandy loam', 'loam'), 'full_sun', 'moderate', JSON_ARRAY(5,6,7,8), JSON_ARRAY(2,3,4,5), JSON_ARRAY('stem cutting'), 'Cassava is drought-tolerant; harvest usually 8-12 months after planting.'),
+(4, 7, 120, NULL, 1, 0.20, 0.20, 250000, 0.015, 0.030, 3500.000, 6000.000, 20.00, 35.00, 1000, 2000, 0, 1500, 5.50, 7.00, JSON_ARRAY('clay', 'clay loam'), 'full_sun', 'high', JSON_ARRAY(6,7,12,1), JSON_ARRAY(3,4,10,11), JSON_ARRAY('seed'), 'Typical irrigated/lowland rice yield range; adjust by season and variety.'),
+(5, 8, 100, NULL, 1, 0.75, 0.25, 53000, 0.080, 0.150, 4000.000, 8000.000, 18.00, 32.00, 500, 1200, 0, 1500, 5.50, 7.50, JSON_ARRAY('loam', 'sandy loam'), 'full_sun', 'moderate', JSON_ARRAY(4,5,10,11), JSON_ARRAY(7,8,1,2), JSON_ARRAY('seed'), 'Corn yield varies by hybrid/OPV and management level.');
 
 -- ---------- Crop Stage Templates ----------
 INSERT INTO crop_stage_templates (id, crop_id, stage, sequence, default_duration_days, description) VALUES

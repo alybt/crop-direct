@@ -17,7 +17,6 @@ class Worker extends Model
 
     protected $fillable = [
         'business_id',
-        'branch_id',
         'name',
         'first_name',
         'middle_name',
@@ -60,11 +59,6 @@ class Worker extends Model
     public function business(): BelongsTo
     {
         return $this->belongsTo(FarmBusiness::class, 'business_id');
-    }
-
-    public function branch(): BelongsTo
-    {
-        return $this->belongsTo(Branch::class, 'branch_id');
     }
 
     public function expenses(): HasMany

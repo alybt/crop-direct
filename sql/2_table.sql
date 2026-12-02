@@ -286,15 +286,13 @@ CREATE TABLE farm_plantings (
 CREATE TABLE workers (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     business_id BIGINT UNSIGNED NULL,
-    branch_id BIGINT UNSIGNED NULL,
     name VARCHAR(255) NOT NULL,
     role_title VARCHAR(100) NULL,
     salary DECIMAL(12, 2) NULL,
     status VARCHAR(50) NULL DEFAULT 'active',
     created_at TIMESTAMP NULL,
     updated_at TIMESTAMP NULL,
-    CONSTRAINT fk_workers_business FOREIGN KEY (business_id) REFERENCES farm_businesses(id) ON DELETE SET NULL,
-    CONSTRAINT fk_workers_branch FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE SET NULL
+    CONSTRAINT fk_workers_business FOREIGN KEY (business_id) REFERENCES farm_businesses(id) ON DELETE SET NULL
 );
 
 CREATE TABLE cycles (

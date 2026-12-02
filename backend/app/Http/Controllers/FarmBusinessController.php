@@ -66,7 +66,6 @@ class FarmBusinessController extends Controller
             'last_name' => ['nullable', 'string', 'max:255'],
             'role_title' => ['nullable', 'string', 'max:100'],
             'salary' => ['nullable', 'numeric', 'min:0'],
-            'branch_id' => ['nullable', 'exists:branches,id'],
             'status' => ['nullable', 'string', 'max:50'],
         ]);
 
@@ -82,7 +81,7 @@ class FarmBusinessController extends Controller
     public function workers(Request $request, FarmBusiness $farmBusiness)
     {
         $this->authorizeOwner($request, $farmBusiness);
-        return response()->json(['data' => $farmBusiness->workers()->with('branch:id,name')->get()]);
+        return response()->json(['data' => $farmBusiness->workers()->get()]);
     }
 
     private function authorizeOwner(Request $request, FarmBusiness $farmBusiness): void

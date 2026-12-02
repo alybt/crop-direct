@@ -149,6 +149,36 @@ export interface CropVariety {
   updated_at?: string | null;
 }
 
+export interface CropAgronomyProfile {
+  id?: number;
+  crop_id?: number;
+  days_to_maturity?: number | null;
+  years_to_first_bearing?: number | string | null;
+  productive_lifespan_years?: number | null;
+  row_spacing_m?: number | string | null;
+  plant_spacing_m?: number | string | null;
+  plants_per_hectare?: number | null;
+  min_yield_kg_per_plant_year?: number | string | null;
+  max_yield_kg_per_plant_year?: number | string | null;
+  min_yield_kg_per_ha?: number | string | null;
+  max_yield_kg_per_ha?: number | string | null;
+  min_temp_c?: number | string | null;
+  max_temp_c?: number | string | null;
+  min_rainfall_mm?: number | null;
+  max_rainfall_mm?: number | null;
+  min_altitude_m?: number | null;
+  max_altitude_m?: number | null;
+  soil_ph_min?: number | string | null;
+  soil_ph_max?: number | string | null;
+  soil_types?: string[] | null;
+  sunlight?: string | null;
+  water_requirement?: string | null;
+  planting_months?: number[] | null;
+  harvest_months?: number[] | null;
+  propagation_methods?: string[] | null;
+  notes?: string | null;
+}
+
 /** Generic catalogue entry: any harvestable produce that can be listed for bidding. */
 export interface Crop {
   id: number;
@@ -170,6 +200,8 @@ export interface Crop {
   is_active?: boolean | null;
   crop_type?: CropType | string | null;
   harvest_model?: HarvestModel | string | null;
+  agronomy_profile?: CropAgronomyProfile | null;
+  agronomyProfile?: CropAgronomyProfile | null;
   created_at?: string | null;
   updated_at?: string | null;
   cycles?: Cycle[];
@@ -239,7 +271,6 @@ export interface Cycle {
 export interface Worker {
   id: number;
   business_id?: number | null;
-  branch_id?: number | null;
   name: string;
   first_name?: string | null;
   middle_name?: string | null;
@@ -249,7 +280,6 @@ export interface Worker {
   status?: string | null;
   expenses_count?: number;
   expenses?: Expense[];
-  branch?: Branch | null;
 }
 
 export interface Expense {

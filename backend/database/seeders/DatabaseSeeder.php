@@ -165,17 +165,41 @@ class DatabaseSeeder extends Seeder
         $fruit = CropCategory::create(['name' => 'Fruits', 'slug' => 'fruits', 'description' => 'Fruit-bearing crops']);
         $root = CropCategory::create(['name' => 'Root Crops', 'slug' => 'root-crops', 'description' => 'Root and tuber crops']);
         $legume = CropCategory::create(['name' => 'Legumes', 'slug' => 'legumes', 'description' => 'Legume crops']);
+        $grain = CropCategory::create(['name' => 'Grains', 'slug' => 'grains', 'description' => 'Cereal and grain crops']);
 
         $carabaoMango = CropVariety::create([
             'created_by' => $admin->id,
             'name' => 'Carabao Mango',
+            'type' => 'Mango',
             'code' => 'MANGO-CARABAO',
             'description' => 'Philippine Carabao mango variety, known for sweetness.',
+        ]);
+        $picoMango = CropVariety::create([
+            'created_by' => $admin->id,
+            'name' => 'Pico Mango',
+            'type' => 'Mango',
+            'code' => 'MANGO-PICO',
+            'description' => 'Pico/Piko mango, sweet-tart Philippine mango variety.',
+        ]);
+        $katchamitaMango = CropVariety::create([
+            'created_by' => $admin->id,
+            'name' => 'Katchamita Mango',
+            'type' => 'Mango',
+            'code' => 'MANGO-KATCHAMITA',
+            'description' => 'Katchamita/Indian mango, commonly eaten green or ripe.',
+        ]);
+        $appleMango = CropVariety::create([
+            'created_by' => $admin->id,
+            'name' => 'Apple Mango',
+            'type' => 'Mango',
+            'code' => 'MANGO-APPLE',
+            'description' => 'Apple mango variety, round fruit with mild sweetness.',
         ]);
 
         $lakatan = CropVariety::create([
             'created_by' => $admin->id,
             'name' => 'Lakatan Banana',
+            'type' => 'Banana',
             'code' => 'BANANA-LAKATAN',
             'description' => 'Popular dessert banana variety in the Philippines.',
         ]);
@@ -187,11 +211,23 @@ class DatabaseSeeder extends Seeder
             'required_inputs' => ['tree_count', 'bearing_ratio', 'avg_yield_per_tree_kg', 'management_multiplier'],
             'formula_config' => ['formula' => 'tree_count * bearing_ratio * avg_yield_per_tree_kg * management_multiplier'],
         ]);
+        $annualAreaModel = YieldCalculationModel::create([
+            'code' => 'ANNUAL_AREA_YIELD_V1',
+            'name' => 'Annual Area Yield Model v1',
+            'description' => 'Estimates yield from planted area, expected yield per hectare, and multipliers.',
+            'required_inputs' => ['area_hectares', 'expected_yield_kg_per_ha', 'weather_multiplier', 'loss_multiplier'],
+            'formula_config' => ['formula' => 'area_hectares * expected_yield_kg_per_ha * weather_multiplier * loss_multiplier'],
+        ]);
+        $cropAreaModel = YieldCalculationModel::create([
+            'code' => 'CROP_AREA_YIELD_V1',
+            'name' => 'Crop Area Yield Model v1',
+            'description' => 'Estimates yield from area/plant density and expected yield per plant.',
+            'required_inputs' => ['area_hectares', 'plants_per_hectare', 'avg_yield_per_plant_kg', 'weather_multiplier'],
+            'formula_config' => ['formula' => 'area_hectares * plants_per_hectare * avg_yield_per_plant_kg * weather_multiplier'],
+        ]);
 
-        $mango = Crop::create([
-            'crop_name' => 'Mango',
+        $mangoBase = [
             'crop_category_id' => $fruit->id,
-            'crop_variety_id' => $carabaoMango->id,
             'calculation_model_id' => $yieldModel->id,
             'scientific_name' => 'Mangifera indica',
             'local_name' => 'Mangga',
@@ -200,12 +236,14 @@ class DatabaseSeeder extends Seeder
             'harvest_model' => 'periodic_harvest',
             'growth_habit' => 'tree',
             'life_cycle' => 'perennial',
-            'description' => 'A major tropical fruit crop in the Philippines.',
             'is_active' => true,
-        ]);
+        ];
+        $mango = Crop::create($mangoBase + ['crop_variety_id' => $carabaoMango->id, 'description' => 'Carabao mango, a major tropical fruit crop in the Philippines.']);
+        Crop::create($mangoBase + ['crop_variety_id' => $picoMango->id, 'description' => 'Pico mango crop record.']);
+        Crop::create($mangoBase + ['crop_variety_id' => $katchamitaMango->id, 'description' => 'Katchamita/Indian mango crop record.']);
+        Crop::create($mangoBase + ['crop_variety_id' => $appleMango->id, 'description' => 'Apple mango crop record.']);
 
         $banana = Crop::create([
-            'crop_name' => 'Banana',
             'crop_category_id' => $fruit->id,
             'crop_variety_id' => $lakatan->id,
             'calculation_model_id' => $yieldModel->id,
@@ -220,9 +258,9 @@ class DatabaseSeeder extends Seeder
             'is_active' => true,
         ]);
 
-        Crop::create([
-            'crop_name' => 'Cassava',
+        $cassava = Crop::create([
             'crop_category_id' => $root->id,
+            'calculation_model_id' => $cropAreaModel->id,
             'scientific_name' => 'Manihot esculenta',
             'local_name' => 'Kamoteng Kahoy',
             'family' => 'Euphorbiaceae',
@@ -231,6 +269,32 @@ class DatabaseSeeder extends Seeder
             'growth_habit' => 'shrub',
             'life_cycle' => 'annual',
             'description' => 'A root crop commonly grown for food and processing.',
+            'is_active' => true,
+        ]);
+        $rice = Crop::create([
+            'crop_category_id' => $grain->id,
+            'calculation_model_id' => $annualAreaModel->id,
+            'scientific_name' => 'Oryza sativa',
+            'local_name' => 'Palay',
+            'family' => 'Poaceae',
+            'crop_type' => 'grain',
+            'harvest_model' => 'one_time',
+            'growth_habit' => 'grass',
+            'life_cycle' => 'annual',
+            'description' => 'Staple cereal crop grown in Philippine paddies.',
+            'is_active' => true,
+        ]);
+        $corn = Crop::create([
+            'crop_category_id' => $grain->id,
+            'calculation_model_id' => $annualAreaModel->id,
+            'scientific_name' => 'Zea mays',
+            'local_name' => 'Mais',
+            'family' => 'Poaceae',
+            'crop_type' => 'grain',
+            'harvest_model' => 'one_time',
+            'growth_habit' => 'grass',
+            'life_cycle' => 'annual',
+            'description' => 'Major grain crop for food and feed.',
             'is_active' => true,
         ]);
 
@@ -250,6 +314,8 @@ class DatabaseSeeder extends Seeder
             'max_temp_c' => 30.00,
             'min_rainfall_mm' => 750,
             'max_rainfall_mm' => 2500,
+            'min_altitude_m' => 0,
+            'max_altitude_m' => 600,
             'soil_ph_min' => 5.50,
             'soil_ph_max' => 7.50,
             'soil_types' => ['loam', 'sandy loam'],
@@ -259,6 +325,118 @@ class DatabaseSeeder extends Seeder
             'harvest_months' => [3, 4, 5],
             'propagation_methods' => ['grafting', 'seed'],
             'notes' => 'Carabao mango performs best in areas with distinct dry season.',
+        ]);
+        CropAgronomyProfile::create([
+            'crop_id' => $banana->id,
+            'days_to_maturity' => 300,
+            'years_to_first_bearing' => 0.75,
+            'productive_lifespan_years' => 5,
+            'row_spacing_m' => 3.00,
+            'plant_spacing_m' => 2.00,
+            'plants_per_hectare' => 1666,
+            'min_yield_kg_per_plant_year' => 15.000,
+            'max_yield_kg_per_plant_year' => 30.000,
+            'min_yield_kg_per_ha' => 25000.000,
+            'max_yield_kg_per_ha' => 50000.000,
+            'min_temp_c' => 25.00,
+            'max_temp_c' => 32.00,
+            'min_rainfall_mm' => 1200,
+            'max_rainfall_mm' => 2500,
+            'min_altitude_m' => 0,
+            'max_altitude_m' => 1200,
+            'soil_ph_min' => 5.50,
+            'soil_ph_max' => 7.00,
+            'soil_types' => ['loam', 'clay loam'],
+            'sunlight' => 'full_sun',
+            'water_requirement' => 'high',
+            'planting_months' => [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+            'harvest_months' => [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+            'propagation_methods' => ['sucker', 'tissue culture'],
+            'notes' => 'Lakatan banana prefers well-drained fertile soil and regular moisture.',
+        ]);
+        CropAgronomyProfile::create([
+            'crop_id' => $cassava->id,
+            'days_to_maturity' => 300,
+            'years_to_first_bearing' => null,
+            'productive_lifespan_years' => 1,
+            'row_spacing_m' => 1.00,
+            'plant_spacing_m' => 0.75,
+            'plants_per_hectare' => 13333,
+            'min_yield_kg_per_plant_year' => 1.500,
+            'max_yield_kg_per_plant_year' => 4.000,
+            'min_yield_kg_per_ha' => 20000.000,
+            'max_yield_kg_per_ha' => 40000.000,
+            'min_temp_c' => 25.00,
+            'max_temp_c' => 29.00,
+            'min_rainfall_mm' => 1000,
+            'max_rainfall_mm' => 1500,
+            'min_altitude_m' => 0,
+            'max_altitude_m' => 1000,
+            'soil_ph_min' => 5.50,
+            'soil_ph_max' => 6.50,
+            'soil_types' => ['sandy loam', 'loam'],
+            'sunlight' => 'full_sun',
+            'water_requirement' => 'moderate',
+            'planting_months' => [5, 6, 7, 8],
+            'harvest_months' => [2, 3, 4, 5],
+            'propagation_methods' => ['stem cutting'],
+            'notes' => 'Cassava is drought-tolerant; harvest usually 8-12 months after planting.',
+        ]);
+        CropAgronomyProfile::create([
+            'crop_id' => $rice->id,
+            'days_to_maturity' => 120,
+            'years_to_first_bearing' => null,
+            'productive_lifespan_years' => 1,
+            'row_spacing_m' => 0.20,
+            'plant_spacing_m' => 0.20,
+            'plants_per_hectare' => 250000,
+            'min_yield_kg_per_plant_year' => 0.015,
+            'max_yield_kg_per_plant_year' => 0.030,
+            'min_yield_kg_per_ha' => 3500.000,
+            'max_yield_kg_per_ha' => 6000.000,
+            'min_temp_c' => 20.00,
+            'max_temp_c' => 35.00,
+            'min_rainfall_mm' => 1000,
+            'max_rainfall_mm' => 2000,
+            'min_altitude_m' => 0,
+            'max_altitude_m' => 1500,
+            'soil_ph_min' => 5.50,
+            'soil_ph_max' => 7.00,
+            'soil_types' => ['clay', 'clay loam'],
+            'sunlight' => 'full_sun',
+            'water_requirement' => 'high',
+            'planting_months' => [6, 7, 12, 1],
+            'harvest_months' => [3, 4, 10, 11],
+            'propagation_methods' => ['seed'],
+            'notes' => 'Typical irrigated/lowland rice yield range; adjust by season and variety.',
+        ]);
+        CropAgronomyProfile::create([
+            'crop_id' => $corn->id,
+            'days_to_maturity' => 100,
+            'years_to_first_bearing' => null,
+            'productive_lifespan_years' => 1,
+            'row_spacing_m' => 0.75,
+            'plant_spacing_m' => 0.25,
+            'plants_per_hectare' => 53000,
+            'min_yield_kg_per_plant_year' => 0.080,
+            'max_yield_kg_per_plant_year' => 0.150,
+            'min_yield_kg_per_ha' => 4000.000,
+            'max_yield_kg_per_ha' => 8000.000,
+            'min_temp_c' => 18.00,
+            'max_temp_c' => 32.00,
+            'min_rainfall_mm' => 500,
+            'max_rainfall_mm' => 1200,
+            'min_altitude_m' => 0,
+            'max_altitude_m' => 1500,
+            'soil_ph_min' => 5.50,
+            'soil_ph_max' => 7.50,
+            'soil_types' => ['loam', 'sandy loam'],
+            'sunlight' => 'full_sun',
+            'water_requirement' => 'moderate',
+            'planting_months' => [4, 5, 10, 11],
+            'harvest_months' => [7, 8, 1, 2],
+            'propagation_methods' => ['seed'],
+            'notes' => 'Corn yield varies by hybrid/OPV and management level.',
         ]);
 
         foreach ([

@@ -218,7 +218,6 @@ erDiagram
     WORKERS {
         bigint id PK
         bigint business_id FK
-        bigint branch_id FK
         varchar name
         varchar role_title
         decimal salary
@@ -549,7 +548,6 @@ erDiagram
     MANAGEMENT_LEVELS ||--o{ FARM_PLANTINGS : level
 
     FARM_BUSINESSES ||--o{ WORKERS : employs
-    BRANCHES ||--o{ WORKERS : assigned
 
     FARM_PLANTINGS ||--o{ CYCLES : has
     CROPS ||--o{ CYCLES : crop

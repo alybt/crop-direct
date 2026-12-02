@@ -4,7 +4,7 @@ import type {
   Branch,
   BusinessProfileFields,
   ChatMessage,
-  Crop,
+  Crop, CropAgronomyProfile,
   CropCategory,
   CropType,
   Cycle,
@@ -178,6 +178,7 @@ export interface CropInput {
   is_active?: boolean | null;
   crop_type?: CropType;
   harvest_model?: HarvestModel;
+  agronomy_profile?: Partial<CropAgronomyProfile> | null;
 }
 
 export function listCrops(params?: Params): Promise<Crop[]> {
@@ -826,7 +827,7 @@ export async function listBusinessWorkers(businessId: number): Promise<Worker[]>
 
 export async function addBusinessWorker(
   businessId: number,
-  payload: { name?: string; first_name?: string; middle_name?: string | null; last_name?: string; role_title?: string | null; salary?: number | null; branch_id?: number | null; status?: string },
+  payload: { name?: string; first_name?: string; middle_name?: string | null; last_name?: string; role_title?: string | null; salary?: number | null; status?: string },
 ): Promise<Worker> {
   const { data } = await api.post<{ data: Worker }>(`/api/farm-businesses/${businessId}/workers`, payload);
   return data.data;
