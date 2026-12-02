@@ -17,6 +17,7 @@ class Listing extends Model
 
     protected $fillable = [
         'stock_id',
+        'yield_log_id',
         'quantity_kg',
         'asking_price_per_kg',
         'is_transportation_avail',
@@ -35,6 +36,11 @@ class Listing extends Model
     public function stock(): BelongsTo
     {
         return $this->belongsTo(Stock::class, 'stock_id');
+    }
+
+    public function yieldLog(): BelongsTo
+    {
+        return $this->belongsTo(FarmPlantingYieldLog::class, 'yield_log_id');
     }
 
     public function offers(): HasMany

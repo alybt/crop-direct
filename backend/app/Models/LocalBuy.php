@@ -16,6 +16,7 @@ class LocalBuy extends Model
 
     protected $fillable = [
         'stock_id',
+        'yield_log_id',
         'quantity',
         'price_per_kg',
     ];
@@ -31,5 +32,10 @@ class LocalBuy extends Model
     public function stock(): BelongsTo
     {
         return $this->belongsTo(Stock::class, 'stock_id');
+    }
+
+    public function yieldLog(): BelongsTo
+    {
+        return $this->belongsTo(FarmPlantingYieldLog::class, 'yield_log_id');
     }
 }

@@ -33,6 +33,8 @@ use App\Http\Controllers\RefundController;
 use App\Http\Controllers\PayrexController;
 use App\Http\Controllers\ChatController;
 use App\Http\Controllers\SellerApplicationController;
+use App\Http\Controllers\RoleAssignmentController;
+use App\Http\Controllers\FarmBusinessController;
 use App\Http\Middleware\SellerWorkspace;
 use App\Http\Middleware\TransactionAccess;
 
@@ -62,10 +64,25 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::patch('/user/active-role', [AuthController::class, 'switchRole']);
     Route::post('/seller-application', [SellerApplicationController::class, 'store']);
+
+    // Role assignments (buyer/seller -> business owner or manager via referral)
+    Route::get('/my-roles', [RoleAssignmentController::class, 'myRoles']);
+    Route::post('/role-applications/business-owner', [RoleAssignmentController::class, 'applyBusinessOwner']);
+    Route::post('/role-applications/manager', [RoleAssignmentController::class, 'applyManager']);
+
+    // Business owner management
+    Route::get('/my-businesses', [FarmBusinessController::class, 'myBusinesses']);
+    Route::post('/farm-businesses', [FarmBusinessController::class, 'store']);
+    Route::get('/farm-businesses/{farmBusiness}', [FarmBusinessController::class, 'show']);
+    Route::get('/farm-businesses/{farmBusiness}/workers', [FarmBusinessController::class, 'workers']);
+    Route::post('/farm-businesses/{farmBusiness}/workers', [FarmBusinessController::class, 'addWorker']);
+
     Route::middleware('can:administer-accounts')->group(function () {
         Route::get('/seller-applications', [SellerApplicationController::class, 'index']);
         Route::patch('/seller-applications/{user}', [SellerApplicationController::class, 'review']);
         Route::get('/seller-applications/{user}/document', [SellerApplicationController::class, 'document']);
+        Route::get('/role-assignments', [RoleAssignmentController::class, 'index']);
+        Route::patch('/role-assignments/{roleUser}', [RoleAssignmentController::class, 'review']);
     });
 });
 

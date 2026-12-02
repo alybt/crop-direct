@@ -18,6 +18,7 @@ import type {
   DocumentRecord,
   Expense,
   ExpenseItem,
+  FarmBusiness,
   HarvestModel,
   Listing,
   LocalBuy,
@@ -749,4 +750,42 @@ export function markChatsSeen(
   toId: number,
 ): Promise<{ message: string }> {
   return postOne<{ message: string }>(`/api/chats/seen/${fromId}/${toId}`, {});
+}
+
+/* -------------------------------------------------------------------------- */
+/* Farm businesses / role-based business management                            */
+/* -------------------------------------------------------------------------- */
+
+export async function myBusinesses(): Promise<FarmBusiness[]> {
+  const { data } = await api.get<{ data: FarmBusiness[] }>("/api/my-businesses");
+  return data.data;
+}
+
+export async function getFarmBusiness(id: number): Promise<FarmBusiness> {
+  const { data } = await api.get<{ data: FarmBusiness }>(`/api/farm-businesses/${id}`);
+  return data.data;
+}
+
+export async function createFarmBusiness(payload: {
+  business_name: string;
+  municipality?: string | null;
+  province?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+}): Promise<FarmBusiness> {
+  const { data } = await api.post<{ data: FarmBusiness }>("/api/farm-businesses", payload);
+  return data.data;
+}
+
+export async function listBusinessWorkers(businessId: number): Promise<Worker[]> {
+  const { data } = await api.get<{ data: Worker[] }>(`/api/farm-businesses/${businessId}/workers`);
+  return data.data;
+}
+
+export async function addBusinessWorker(
+  businessId: number,
+  payload: { name?: string; first_name?: string; middle_name?: string | null; last_name?: string; role_title?: string | null; salary?: number | null; branch_id?: number | null; status?: string },
+): Promise<Worker> {
+  const { data } = await api.post<{ data: Worker }>(`/api/farm-businesses/${businessId}/workers`, payload);
+  return data.data;
 }

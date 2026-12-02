@@ -43,9 +43,27 @@ export interface User extends BusinessProfileFields {
   managedBranches?: Branch[];
 }
 
+export interface FarmBusiness {
+  id: number;
+  owner_user_id: number;
+  business_name: string;
+  referral_code?: string | null;
+  municipality?: string | null;
+  province?: string | null;
+  latitude?: Numeric;
+  longitude?: Numeric;
+  created_at?: string | null;
+  updated_at?: string | null;
+  owner?: User;
+  branches?: Branch[];
+  workers?: Worker[];
+  managers?: RoleAssignment[];
+}
+
 /** One branch belongs to a business owner and has at most one manager. */
 export interface Branch {
   id: number;
+  farm_business_id?: number | null;
   owner_id: number;
   manager_id?: number | null;
   name: string;
@@ -54,6 +72,29 @@ export interface Branch {
   updated_at?: string | null;
   owner?: User;
   manager?: User | null;
+  farm_business?: FarmBusiness | null;
+}
+
+export interface RoleRecord {
+  id: number;
+  name: string;
+}
+
+export interface RoleAssignment {
+  id: number;
+  user_id: number;
+  role_id: number;
+  status: "pending" | "approved" | "rejected";
+  business_id?: number | null;
+  referral_code_used?: string | null;
+  rejection_reason?: string | null;
+  reviewed_at?: string | null;
+  reviewed_by?: number | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  role?: RoleRecord;
+  business?: Pick<FarmBusiness, "id" | "business_name" | "referral_code"> | null;
+  user?: Pick<User, "id" | "first_name" | "middle_name" | "last_name" | "email" | "role">;
 }
 
 export interface SellerApplication {
@@ -175,13 +216,18 @@ export interface Cycle {
 
 export interface Worker {
   id: number;
+  business_id?: number | null;
+  branch_id?: number | null;
   name: string;
   first_name?: string | null;
   middle_name?: string | null;
   last_name?: string | null;
+  role_title?: string | null;
   salary?: Numeric;
+  status?: string | null;
   expenses_count?: number;
   expenses?: Expense[];
+  branch?: Branch | null;
 }
 
 export interface Expense {

@@ -31,7 +31,7 @@ export interface NavSection {
 
 const ALL: Role[] = ["manager", "buyer", "business_owner", "admin", "assistant"];
 const SELLER: Role[] = ["manager"];
-const BRANCH_ROLES: Role[] = ["business_owner", "manager", "admin"];
+const BRANCH_ROLES: Role[] = ["manager", "admin"];
 
 export const NAV_SECTIONS: NavSection[] = [
   {
@@ -43,6 +43,13 @@ export const NAV_SECTIONS: NavSection[] = [
         icon: LayoutDashboard,
         roles: ALL,
         hint: "Overview",
+      },
+      {
+        href: "/business",
+        label: "Business",
+        icon: Building,
+        roles: ["business_owner"],
+        hint: "Branches, managers & workers",
       },
       {
         href: "/branches",

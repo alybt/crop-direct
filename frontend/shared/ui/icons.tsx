@@ -439,6 +439,27 @@ export const ExternalLink = (props: IconProps) => (
   </Svg>
 );
 
+export const Copy = (props: IconProps) => (
+  <Svg {...props}>
+    <rect x="9" y="9" width="13" height="13" rx="2" />
+    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+  </Svg>
+);
+
+export const KeyRound = (props: IconProps) => (
+  <Svg {...props}>
+    <path d="M2 18v3c0 .6.4 1 1 1h4v-3h3v-3h2l1.4-1.4a6.5 6.5 0 1 0-4-4Z" />
+    <circle cx="16.5" cy="7.5" r=".5" />
+  </Svg>
+);
+
+export const Briefcase = (props: IconProps) => (
+  <Svg {...props}>
+    <rect x="2" y="7" width="20" height="14" rx="2" />
+    <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
+  </Svg>
+);
+
 /** Full-color Google "G" mark (brand asset, not a stroke icon). */
 export const Google = ({ size = 18, ...props }: IconProps) => (
   <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" {...props}>

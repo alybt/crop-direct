@@ -6,7 +6,9 @@ use App\Support\CropCatalog;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Crop extends Model
 {
@@ -17,12 +19,20 @@ class Crop extends Model
     protected $fillable = [
         'crop_name',
         'crop_category_id',
+        'crop_variety_id',
+        'calculation_model_id',
         'scientific_name',
+        'local_name',
+        'family',
         'crop_type',
         'harvest_model',
+        'growth_habit',
+        'life_cycle',
+        'description',
+        'image_path',
+        'is_active',
     ];
 
-    /** Category details travel with every crop in API responses. */
     protected $with = ['category'];
 
     protected $appends = ['category_name'];
@@ -30,6 +40,7 @@ class Crop extends Model
     protected function casts(): array
     {
         return [
+            'is_active' => 'boolean',
             'created_at' => 'datetime',
             'updated_at' => 'datetime',
         ];
@@ -48,9 +59,40 @@ class Crop extends Model
         return $this->belongsTo(CropCategory::class, 'crop_category_id');
     }
 
+    public function variety(): BelongsTo
+    {
+        return $this->belongsTo(CropVariety::class, 'crop_variety_id');
+    }
+
+    public function calculationModel(): BelongsTo
+    {
+        return $this->belongsTo(YieldCalculationModel::class, 'calculation_model_id');
+    }
+
+    public function agronomyProfile(): HasOne
+    {
+        return $this->hasOne(CropAgronomyProfile::class, 'crop_id');
+    }
+
+    public function stageTemplates(): HasMany
+    {
+        return $this->hasMany(CropStageTemplate::class, 'crop_id');
+    }
+
+    public function pestsDiseases(): BelongsToMany
+    {
+        return $this->belongsToMany(PestDisease::class, 'crop_pest_disease', 'crop_id', 'pest_disease_id')
+            ->withPivot(['severity', 'notes']);
+    }
+
     public function cycles(): HasMany
     {
         return $this->hasMany(Cycle::class, 'crop_id');
+    }
+
+    public function plantings(): HasMany
+    {
+        return $this->hasMany(FarmPlanting::class, 'crop_id');
     }
 
     public function getCategoryNameAttribute(): ?string

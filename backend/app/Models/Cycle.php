@@ -26,6 +26,7 @@ class Cycle extends Model
     public $timestamps = false;
 
     protected $fillable = [
+        'farm_planting_id',
         'crop_id',
         'farmer_id',
         'tree_count',
@@ -61,6 +62,11 @@ class Cycle extends Model
             return (int) $this->date_from->diffInDays($this->date_to);
         }
         return null;
+    }
+
+    public function farmPlanting(): BelongsTo
+    {
+        return $this->belongsTo(FarmPlanting::class, 'farm_planting_id');
     }
 
     public function crop(): BelongsTo
@@ -107,6 +113,11 @@ class Cycle extends Model
     public function stocks(): HasMany
     {
         return $this->hasMany(Stock::class, 'cycle_id');
+    }
+
+    public function yieldLogs(): HasMany
+    {
+        return $this->hasMany(FarmPlantingYieldLog::class, 'cycle_id');
     }
 
     public function metrics(): HasMany

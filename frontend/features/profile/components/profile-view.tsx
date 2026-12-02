@@ -1,6 +1,7 @@
 "use client";
 
 import { SellerApplicationCard } from "./seller-application-card";
+import { RoleApplicationCard } from "./role-application-card";
 
 import { useEffect, useState } from "react";
 import { useAuth } from "@/shared/providers/auth-provider";
@@ -224,6 +225,7 @@ export function ProfileView() {
       <div className="grid gap-6 xl:grid-cols-[1fr_1.35fr]">
         <div className="space-y-6">
           <SellerApplicationCard />
+          <RoleApplicationCard />
           <Card>
             <CardContent className="flex flex-col items-center py-8 text-center">
               <Avatar
