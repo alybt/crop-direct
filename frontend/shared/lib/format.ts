@@ -131,8 +131,10 @@ export function displayName(
   user?: { first_name?: string; middle_name?: string | null; last_name?: string; full_name?: string } | null,
 ): string {
   if (!user) return "Unknown user";
-  if (user.full_name) return user.full_name;
-  return [user.first_name, user.middle_name, user.last_name].filter(Boolean).join(" ");
+  const name = user.first_name && user.last_name
+    ? [user.first_name, user.middle_name, user.last_name].join(" ")
+    : user.full_name?.trim() || [user.first_name, user.middle_name, user.last_name].join(" ");
+  return name.trim().replace(/\s+/gu, " ");
 }
 
 export function titleCase(value?: string | null): string {

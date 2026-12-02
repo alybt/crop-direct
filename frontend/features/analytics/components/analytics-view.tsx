@@ -17,7 +17,7 @@ import {
 } from "@/shared/api/resources";
 import { getErrorMessage } from "@/shared/api/client";
 import { loadFullCycles } from "@/shared/api/aggregate";
-import { buildCycleScope, type CycleScope } from "@/shared/lib/cycle-scope";
+import { ALL_CYCLES, buildCycleScope, type CycleScope, type CycleSelection } from "@/shared/lib/cycle-scope";
 import type {
   Cycle,
   CycleProfitShare,
@@ -28,19 +28,7 @@ import type {
   User,
 } from "@/shared/types";
 import { cycleCropNamesLabel, currentCycle } from "@/shared/lib/cycles";
-import {
-  cyclePuhunan,
-  cycleYield,
-  dealCycle,
-  dealGrossValue,
-  dealNetProfit,
-  dealTransport,
-  groupSum,
-  roi,
-  sumBy,
-  totalHarvested,
-  totalRemaining,
-} from "@/shared/lib/finance";
+import { dealNetProfit, sumBy } from "@/shared/lib/finance";
 import {
   compactPeso,
   dateLabel,
@@ -49,7 +37,15 @@ import {
   percent,
   peso,
 } from "@/shared/lib/format";
-import { DEAL_STATUS_LABELS } from "@/shared/constants";
+import {
+  cyclePerformance,
+  dealStatusMix,
+  expenseCategories,
+  financialTotals,
+  monthlyDealValue,
+  profitShareAmount,
+} from "@/features/analytics/lib/analytics-metrics";
+import { FinancialReport } from "@/features/analytics/components/financial-report";
 import { PageHeader } from "@/shared/ui/page-header";
 import { StatCard } from "@/shared/ui/stat-card";
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
@@ -94,10 +90,13 @@ const emptyData: AnalyticsData = {
 
 export function AnalyticsView() {
   const { user } = useAuth();
+  return user ? (
+    <AnalyticsWorkspace key={`${user.id}:${user.role}:${user.seller_status}`} user={user} />
+  ) : null;
+}
 
+function AnalyticsWorkspace({ user }: { user: User }) {
   const { data, loading, error, refetch } = useAsync<AnalyticsData>(async () => {
-    if (!user) return emptyData;
-
     if (user.role === "manager") {
       const [cycles, deals, listings, offers] = await Promise.all([
         loadFullCycles(user.id),
@@ -105,13 +104,15 @@ export function AnalyticsView() {
         listListings(),
         listOffers(),
       ]);
+      const ownCycles = cycles.filter((cycle) => cycle.farmer_id === user.id);
+      const cycleIds = new Set(ownCycles.map((cycle) => cycle.id));
       const ownListings = listings.filter(
-        (listing) => listing.stock?.cycle?.farmer_id === user.id,
+        (listing) => listing.stock?.cycle?.farmer_id === user.id && cycleIds.has(listing.stock.cycle.id),
       );
       const listingIds = new Set(ownListings.map((listing) => listing.id));
       return {
         ...emptyData,
-        cycles,
+        cycles: ownCycles,
         listings: ownListings,
         offers: offers.filter((offer) => listingIds.has(offer.listing_id)),
         deals: deals.filter((deal) => deal.offer && listingIds.has(deal.offer.listing_id)),
@@ -132,10 +133,10 @@ export function AnalyticsView() {
     }
 
     return emptyData;
-  }, [user?.id, user?.role]);
+  }, [user.id, user.role]);
 
   const source = useMemo(() => data ?? emptyData, [data]);
-  const [selection, setSelection] = useState<number | null>(null);
+  const [selection, setSelection] = useState<CycleSelection>(null);
   const cycleSignature = source.cycles
     .map((cycle) => cycle.id)
     .sort()
@@ -147,99 +148,21 @@ export function AnalyticsView() {
       return;
     }
     const preferred = currentCycle(source.cycles) ?? source.cycles[0];
-    setSelection(preferred.id);
+    setSelection((current) =>
+      current === ALL_CYCLES || source.cycles.some((cycle) => cycle.id === current)
+        ? current
+        : preferred.id,
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cycleSignature]);
 
   const scope = useMemo(() => buildCycleScope(source, selection), [source, selection]);
 
-  const performance = useMemo(() => {
-    return scope.cycles
-      .map((cycle) => {
-        const result = cycle.results?.[0];
-        const cycleDeals = scope.deals.filter(
-          (deal) =>
-            dealCycle(deal)?.id === cycle.id &&
-            !["cancelled", "returned"].includes(deal.status ?? ""),
-        );
-        const localRevenue = (cycle.stocks ?? []).reduce(
-          (total, stock) =>
-            total +
-            (stock.local_buys ?? []).reduce(
-              (sum, buy) => sum + num(buy.quantity) * num(buy.price_per_kg),
-              0,
-            ),
-          0,
-        );
-        const dealRevenue = sumBy(cycleDeals, (deal) => dealGrossValue(deal));
-        const revenue = result ? num(result.total_revenue) : localRevenue + dealRevenue;
-        const transport = result
-          ? num(result.total_transport_cost)
-          : sumBy(cycleDeals, (deal) => dealTransport(deal));
-        const puhunan = cyclePuhunan(cycle);
-        const net = result ? num(result.final_net_profit) : revenue - puhunan - transport;
-        return {
-          cycle,
-          revenue,
-          puhunan,
-          transport,
-          net,
-          margin: revenue > 0 ? (net / revenue) * 100 : 0,
-          returnOnInvestment: roi(net, puhunan),
-          harvested: totalHarvested(cycle.stocks),
-          remaining: totalRemaining(cycle.stocks),
-          yieldKg: cycleYield(cycle),
-          deals: cycleDeals.length,
-        };
-      })
-      .sort((a, b) => (a.cycle.date_from ?? "").localeCompare(b.cycle.date_from ?? ""));
-  }, [scope]);
-
-  const totals = useMemo(() => {
-    const revenue = sumBy(performance, (entry) => entry.revenue);
-    const puhunan = sumBy(performance, (entry) => entry.puhunan);
-    const transport = sumBy(performance, (entry) => entry.transport);
-    const net = sumBy(performance, (entry) => entry.net);
-    return {
-      revenue,
-      puhunan,
-      transport,
-      net,
-      margin: revenue > 0 ? (net / revenue) * 100 : 0,
-      returnOnInvestment: roi(net, puhunan),
-    };
-  }, [performance]);
-
-  const expenseData = useMemo(() => {
-    const expenses = scope.cycles.flatMap((cycle) => cycle.expenses ?? []);
-    return groupSum(expenses, (expense) => expense.category ?? "Uncategorized", (expense) =>
-      num(expense.amount),
-    ).slice(0, 8);
-  }, [scope]);
-
-  const statusData = useMemo(() => {
-    const groups = new Map<string, number>();
-    for (const deal of scope.deals) {
-      const label = DEAL_STATUS_LABELS[deal.status ?? "pending_downpayment"] ?? "Other";
-      groups.set(label, (groups.get(label) ?? 0) + 1);
-    }
-    return [...groups.entries()].map(([label, value]) => ({ label, value }));
-  }, [scope]);
-
-  const monthlyData = useMemo(() => {
-    const groups = new Map<string, number>();
-    for (const deal of scope.deals) {
-      const date = deal.delivery_date ?? "";
-      if (!date) continue;
-      const parsed = new Date(date);
-      if (Number.isNaN(parsed.getTime())) continue;
-      const key = new Intl.DateTimeFormat("en-PH", { month: "short", year: "2-digit" }).format(parsed);
-      groups.set(key, (groups.get(key) ?? 0) + dealGrossValue(deal));
-    }
-    return [...groups.entries()].map(([label, value]) => ({ label, value }));
-  }, [scope]);
-
-  if (!user) return null;
+  const performance = useMemo(() => cyclePerformance(scope), [scope]);
+  const totals = useMemo(() => financialTotals(performance), [performance]);
+  const expenseData = useMemo(() => expenseCategories(scope).slice(0, 8), [scope]);
+  const statusData = useMemo(() => dealStatusMix(scope), [scope]);
+  const monthlyData = useMemo(() => monthlyDealValue(scope), [scope]);
 
   if (user.role === "buyer") {
     return (
@@ -276,9 +199,13 @@ export function AnalyticsView() {
                 <Select
                   className="h-8 rounded-lg py-0 text-xs font-medium text-stone-600"
                   value={selection == null ? "" : String(selection)}
-                  onChange={(event) => setSelection(Number(event.target.value))}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setSelection(value === ALL_CYCLES ? ALL_CYCLES : Number(value));
+                  }}
                   aria-label="Filter analytics by cycle"
                 >
+                  <option value={ALL_CYCLES}>All cycles ({source.cycles.length})</option>
                   {source.cycles.map((cycle) => (
                     <option key={cycle.id} value={cycle.id}>
                       Cycle #{cycle.id} · {cycleCropNamesLabel(cycle)}
@@ -299,6 +226,14 @@ export function AnalyticsView() {
                 <TrendingUp size={14} /> Break-even planner
               </LinkButton>
             )}
+            {user.role === "manager" ? (
+              <FinancialReport
+                user={user}
+                source={source}
+                dashboardSelection={selection}
+                disabled={loading || Boolean(error) || !data}
+              />
+            ) : null}
           </>
         }
       />
@@ -648,7 +583,7 @@ function ProfitSharingCard({
             </THead>
             <TBody>
               {cycleShares.map((share) => {
-                const amount = (net * num(share.percentage)) / 100;
+                const amount = profitShareAmount(net, share);
                 return (
                   <TR key={share.id}>
                     <TD>

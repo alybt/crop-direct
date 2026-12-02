@@ -1,4 +1,5 @@
 import { cn } from "@/shared/lib/cn";
+import { ChevronDown } from "@/shared/ui/icons";
 
 const fieldBase =
   "block w-full rounded-xl border-0 bg-white px-3.5 py-2.5 text-sm text-stone-900 shadow-sm ring-1 ring-inset ring-stone-200 placeholder:text-stone-400 transition focus:ring-2 focus:ring-inset focus:ring-brand-600 disabled:cursor-not-allowed disabled:bg-stone-50 disabled:text-stone-500";
@@ -52,11 +53,39 @@ export function Textarea({ className, ...props }: React.TextareaHTMLAttributes<H
   return <textarea className={cn(fieldBase, "min-h-[90px] resize-y", className)} {...props} />;
 }
 
-export function Select({ className, children, ...props }: React.SelectHTMLAttributes<HTMLSelectElement>) {
-  return (
-    <select className={cn(fieldBase, "appearance-none pr-9", className)} {...props}>
+export function Select({
+  className,
+  children,
+  multiple,
+  size,
+  ...props
+}: React.SelectHTMLAttributes<HTMLSelectElement>) {
+  const isDropdown = !multiple && (size ?? 1) <= 1;
+  const control = (
+    <select
+      className={cn(
+        fieldBase,
+        isDropdown && "peer cursor-pointer appearance-none pe-10 forced-colors:appearance-auto",
+        className,
+      )}
+      multiple={multiple}
+      size={size}
+      {...props}
+    >
       {children}
     </select>
+  );
+
+  if (!isDropdown) return control;
+
+  return (
+    <span className="relative block">
+      {control}
+      <ChevronDown
+        size={16}
+        className="pointer-events-none absolute end-3 top-1/2 -translate-y-1/2 text-stone-500 peer-disabled:text-stone-400 forced-colors:hidden"
+      />
+    </span>
   );
 }
 
