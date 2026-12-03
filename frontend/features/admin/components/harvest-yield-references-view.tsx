@@ -1,12 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { useToast } from "@/shared/providers/toast-provider";
 import { useAsync } from "@/shared/hooks/use-async";
 import { getErrorMessage } from "@/shared/api/client";
-import { createHarvestYieldReference, deleteHarvestYieldReference, listCrops, listHarvestYieldReferences, updateHarvestYieldReference, validateHarvestYieldReference } from "@/shared/api/resources";
-import type { HarvestYieldReference } from "@/shared/types";
+import { createHarvestYieldReference, deleteHarvestYieldReference, getYieldForecastSettings, listCrops, listHarvestYieldReferences, updateHarvestYieldReference, updateYieldForecastSettings, validateHarvestYieldReference } from "@/shared/api/resources";
+import type { HarvestYieldReference, YieldForecastSettings } from "@/shared/types";
 import { num, plainNumber } from "@/shared/lib/format";
 import { PageHeader } from "@/shared/ui/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
@@ -21,6 +21,140 @@ import { CheckCircle, Leaf, Pencil, Plus, RefreshCw, Trash } from "@/shared/ui/i
 
 const empty = { crop_id: "", crop_name: "", variety_name: "", region: "", season: "", min_yield: "", max_yield: "", avg_yield: "", yield_unit: "kg/ha", source: "", notes: "" };
 
+function YieldForecastControls({ canManage }: { canManage: boolean }) {
+  const { toast } = useToast();
+  const {
+    data: settings,
+    error,
+    loading,
+    refetch,
+    setData,
+  } = useAsync(getYieldForecastSettings, []);
+  const [minimumRecords, setMinimumRecords] = useState("3");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (settings) setMinimumRecords(String(settings.minimum_trend_records));
+  }, [settings]);
+
+  async function save(next: YieldForecastSettings) {
+    setSaving(true);
+    try {
+      const saved = await updateYieldForecastSettings(next);
+      setData(saved);
+      toast({ title: "Forecast settings saved", variant: "success" });
+    } catch (reason: unknown) {
+      toast({
+        title: "Could not save forecast settings",
+        description: getErrorMessage(reason),
+        variant: "error",
+      });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <div>
+          <CardTitle>AI yield forecast controls</CardTitle>
+          <p className="mt-1 text-sm text-stone-500">
+            Enable the forecast and tune when it uses a yield trend.
+          </p>
+        </div>
+        {settings ? (
+          <Badge tone={settings.enabled ? "emerald" : "stone"} dot>
+            {settings.enabled ? "Enabled" : "Disabled"}
+          </Badge>
+        ) : null}
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {error ? (
+          <Alert tone="error" title="Could not load forecast settings">
+            <div className="space-y-2">
+              <p>{error}</p>
+              <Button variant="outline" size="sm" onClick={refetch}>
+                <RefreshCw size={14} /> Retry
+              </Button>
+            </div>
+          </Alert>
+        ) : null}
+        {loading && !settings ? (
+          <PageLoading label="Loading forecast settings..." />
+        ) : settings ? (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-stone-50 p-4">
+              <p className="text-sm text-stone-600">
+                {settings.enabled
+                  ? "Managers can use the yield and profit forecast."
+                  : "The forecast is hidden from managers. Existing cycle and break-even tools remain available."}
+              </p>
+              {canManage ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  loading={saving}
+                  onClick={() =>
+                    save({
+                      ...settings,
+                      enabled: !settings.enabled,
+                    })
+                  }
+                >
+                  {settings.enabled ? "Disable forecast" : "Enable forecast"}
+                </Button>
+              ) : null}
+            </div>
+
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="w-full sm:max-w-xs">
+                <Field
+                  label="Completed harvest records before trend model"
+                  hint="Choose 3–10. Below this count, the forecast uses an average or reference."
+                >
+                  <Input
+                    type="number"
+                    min="3"
+                    max="10"
+                    step="1"
+                    value={minimumRecords}
+                    disabled={!canManage || saving}
+                    onChange={(event) => setMinimumRecords(event.target.value)}
+                  />
+                </Field>
+              </div>
+              {canManage ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  loading={saving}
+                  disabled={
+                    Number(minimumRecords) < 3 ||
+                    Number(minimumRecords) > 10 ||
+                    !Number.isInteger(Number(minimumRecords))
+                  }
+                  onClick={() =>
+                    save({
+                      ...settings,
+                      minimum_trend_records: Number(minimumRecords),
+                    })
+                  }
+                >
+                  Save model setting
+                </Button>
+              ) : null}
+            </div>
+            {!canManage ? (
+              <p className="text-xs text-stone-500">Only an administrator can change these settings.</p>
+            ) : null}
+          </>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function HarvestYieldReferencesView({ embedded = false }: { embedded?: boolean } = {}) {
   const { user, isStaff } = useAuth();
   const { toast } = useToast();
@@ -32,6 +166,7 @@ export function HarvestYieldReferencesView({ embedded = false }: { embedded?: bo
 
   const { data, loading, error, refetch, setData } = useAsync(() => listHarvestYieldReferences(), []);
   const { data: crops } = useAsync(() => listCrops(), []);
+  const canManageForecast = (user?.active_role ?? user?.role) === "admin";
 
   if (!user) return null;
   if (!isStaff) return embedded ? <Alert tone="warning" title="Staff access required">Only administrators and assistants can manage yield references.</Alert> : <div className="space-y-4"><PageHeader eyebrow="Administration" title="Harvest yield references" /><Alert tone="warning" title="Staff access required">Only administrators and assistants can manage yield references.</Alert></div>;
@@ -84,6 +219,13 @@ export function HarvestYieldReferencesView({ embedded = false }: { embedded?: bo
         <PageHeader eyebrow="Administration" title="Harvest yield references" description="Validated harvest yield references by crop, variety, region, and season." actions={actions} />
       )}
       {error ? <Alert tone="error" title="Could not load">{error}</Alert> : null}
+      <YieldForecastControls canManage={canManageForecast} />
+      <Alert tone="info" title="Feed the forecast with validated data">
+        Add a general (no region or season) yield reference using <strong>kg/tree</strong> or{" "}
+        <strong>kg/plant</strong>, then validate it. Per-plant references are used when there is no
+        completed farm history; actual recorded harvests take precedence. Region- or season-specific
+        references stay in the catalog but are not auto-applied.
+      </Alert>
       <Card><CardHeader><CardTitle>Yield references</CardTitle></CardHeader><CardContent className="space-y-3">
         {(data ?? []).length === 0 ? <EmptyState icon={<Leaf size={22} />} title="No yield references" description="Add a validated harvest yield reference." /> : (data ?? []).map((r) => (
           <div key={r.id} className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-stone-200 p-3.5">
@@ -118,7 +260,7 @@ export function HarvestYieldReferencesView({ embedded = false }: { embedded?: bo
             <Field label="Avg yield"><Input type="number" step="0.01" value={form.avg_yield} onChange={(e) => setForm({ ...form, avg_yield: e.target.value })} /></Field>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Unit"><Input value={form.yield_unit} onChange={(e) => setForm({ ...form, yield_unit: e.target.value })} /></Field>
+            <Field label="Unit" hint="Use kg/tree or kg/plant for the forecast; other units are stored as references only."><Input value={form.yield_unit} onChange={(e) => setForm({ ...form, yield_unit: e.target.value })} /></Field>
             <Field label="Season"><Input value={form.season} onChange={(e) => setForm({ ...form, season: e.target.value })} /></Field>
           </div>
           <Field label="Source"><Input value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })} /></Field>

@@ -38,6 +38,7 @@ import type {
   AppNotification,
   ProductionTemplate,
   HarvestYieldReference,
+  YieldForecastSettings,
   YieldCalculationModel,
 } from "@/shared/types";
 
@@ -55,6 +56,11 @@ async function getOne<T>(path: string): Promise<T> {
 
 async function postOne<T>(path: string, payload: unknown): Promise<T> {
   const { data } = await api.post<T>(path, payload);
+  return data;
+}
+
+async function putOne<T>(path: string, payload: unknown): Promise<T> {
+  const { data } = await api.put<T>(path, payload);
   return data;
 }
 
@@ -996,4 +1002,14 @@ export function validateHarvestYieldReference(id: number, payload: { is_validate
 
 export function deleteHarvestYieldReference(id: number): Promise<void> {
   return remove(`/api/harvest-yield-references/${id}`);
+}
+
+export function getYieldForecastSettings(): Promise<YieldForecastSettings> {
+  return getOne<YieldForecastSettings>("/api/yield-forecast-settings");
+}
+
+export function updateYieldForecastSettings(
+  payload: YieldForecastSettings,
+): Promise<YieldForecastSettings> {
+  return putOne<YieldForecastSettings>("/api/yield-forecast-settings", payload);
 }

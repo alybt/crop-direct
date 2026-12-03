@@ -16,11 +16,17 @@ class CycleController extends Controller
 {
     private const SCHEDULE_FIELDS = ['starting_date', 'end_date', 'date_from', 'date_to'];
 
-    private const RELATIONS = ['crop', 'crops', 'farmer', 'calculator', 'farmPlanting:id,branch_id,business_id,batch_label'];
+    private const RELATIONS = [
+        'crop.variety',
+        'crops.variety',
+        'farmer',
+        'calculator',
+        'farmPlanting:id,branch_id,business_id,batch_label',
+    ];
 
     private const DETAIL_RELATIONS = [
-        'crop',
-        'crops',
+        'crop.variety',
+        'crops.variety',
         'farmer',
         'calculator',
         'farmPlanting:id,branch_id,business_id,batch_label',

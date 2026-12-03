@@ -201,6 +201,11 @@ export interface YieldCalculationModel {
   updated_at?: string | null;
 }
 
+export interface YieldForecastSettings {
+  enabled: boolean;
+  minimum_trend_records: number;
+}
+
 export interface CropAgronomyProfile {
   id?: number;
   crop_id?: number;

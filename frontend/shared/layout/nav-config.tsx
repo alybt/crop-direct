@@ -156,10 +156,10 @@ export const NAV_SECTIONS: NavSection[] = [
       },
       {
         href: "/admin/yield-references",
-        label: "Yield references",
+        label: "AI & yield data",
         icon: BarChart,
         roles: ["admin", "assistant"],
-        hint: "Validated harvest yields",
+        hint: "Forecast controls and validated data",
       },
       {
         href: "/admin/discount-verifications",

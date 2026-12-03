@@ -61,6 +61,8 @@ export interface CycleCropQuantity {
   cropId: number;
   name: string;
   quantity: number | null;
+  varietyId: number | null;
+  varietyName: string | null;
 }
 
 /**
@@ -77,6 +79,8 @@ export function cycleCropQuantities(cycle: Cycle): CycleCropQuantity[] {
         cropId: cycle.crop_id || cycle.crop?.id || 0,
         name: cropName(cycle),
         quantity: cycle.tree_count == null ? null : num(cycle.tree_count),
+        varietyId: cycle.crop?.crop_variety_id ?? cycle.crop?.variety?.id ?? null,
+        varietyName: cycle.crop?.variety?.name ?? null,
       },
     ];
   }
@@ -85,6 +89,8 @@ export function cycleCropQuantities(cycle: Cycle): CycleCropQuantity[] {
     cropId: row.pivot?.crop_id ?? row.id,
     name: row.crop_name ?? cropName(cycle),
     quantity: row.pivot?.quantity == null ? null : num(row.pivot.quantity),
+    varietyId: row.crop_variety_id ?? row.variety?.id ?? null,
+    varietyName: row.variety?.name ?? null,
   }));
 }
 

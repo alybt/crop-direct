@@ -7,7 +7,9 @@ import { useAsync } from "@/shared/hooks/use-async";
 import { loadFullCycles } from "@/shared/api/aggregate";
 import {
   createCalculator,
+  getYieldForecastSettings,
   listCycleMetrics,
+  listHarvestYieldReferences,
   recalculateCycleMetrics,
   updateCalculator,
 } from "@/shared/api/resources";
@@ -57,6 +59,14 @@ export function BreakEvenView() {
     () => (user ? loadFullCycles(user.id) : Promise.resolve([])),
     [user?.id],
   );
+  const {
+    data: forecastSettings,
+    error: forecastSettingsError,
+  } = useAsync(getYieldForecastSettings, []);
+  const {
+    data: validatedYieldReferences,
+    error: yieldReferencesError,
+  } = useAsync(() => listHarvestYieldReferences({ validated: true }), []);
 
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [yieldInput, setYieldInput] = useState("");
@@ -78,9 +88,15 @@ export function BreakEvenView() {
   const cycle = cycles?.find((item) => item.id === selectedId) ?? null;
 
   // Plants x yield-per-plant basis, learned from the manager's own finished cycles.
-  const yieldBasis = useMemo(() => buildYieldBasis(cycle, cycles ?? []), [cycle, cycles]);
+  const yieldBasis = useMemo(
+    () => buildYieldBasis(cycle, cycles ?? [], validatedYieldReferences ?? []),
+    [cycle, cycles, validatedYieldReferences],
+  );
   const yieldEstimate = useMemo(() => estimateYield(yieldBasis), [yieldBasis]);
-  const cycleForecast = useMemo(() => forecastCycleYield(yieldBasis), [yieldBasis]);
+  const cycleForecast = useMemo(
+    () => forecastCycleYield(yieldBasis, forecastSettings?.minimum_trend_records ?? 3),
+    [yieldBasis, forecastSettings?.minimum_trend_records],
+  );
 
   useEffect(() => {
     if (!cycle) return;
@@ -528,103 +544,123 @@ export function BreakEvenView() {
                 </CardContent>
               </Card>
 
-              <Card>
-                <CardHeader>
-                  <div>
-                    <CardTitle>AI-assisted yield &amp; profit forecast</CardTitle>
-                    <p className="mt-1 text-sm text-stone-500">
-                      Uses completed same-crop harvests and your recorded cycle costs.
+              {forecastSettingsError ? (
+                <Alert tone="error" title="Could not load forecast controls">
+                  {forecastSettingsError}
+                </Alert>
+              ) : yieldReferencesError ? (
+                <Alert tone="error" title="Could not load validated yield references">
+                  {yieldReferencesError}
+                </Alert>
+              ) : !forecastSettings || !validatedYieldReferences ? (
+                <Card>
+                  <CardContent>
+                    <p className="text-sm text-stone-500">Loading AI forecast settings and data…</p>
+                  </CardContent>
+                </Card>
+              ) : !forecastSettings.enabled ? (
+                <Alert tone="info" title="Forecast disabled by an administrator">
+                  Your cycle calculator and break-even tools are still available.
+                </Alert>
+              ) : (
+                <Card>
+                  <CardHeader>
+                    <div>
+                      <CardTitle>AI-assisted yield &amp; profit forecast</CardTitle>
+                      <p className="mt-1 text-sm text-stone-500">
+                        Uses completed same-crop harvests and your recorded cycle costs.
+                      </p>
+                    </div>
+                    <Badge
+                      tone={
+                        cycleForecast.model === "trend"
+                          ? "emerald"
+                          : cycleForecast.model === "incomplete"
+                            ? "amber"
+                            : "blue"
+                      }
+                    >
+                      {cycleForecast.model === "trend"
+                        ? "Trend model"
+                        : cycleForecast.model === "historical-average"
+                          ? "History"
+                          : cycleForecast.model === "reference"
+                            ? "Reference"
+                            : cycleForecast.model === "mixed"
+                              ? "Mixed data"
+                              : "Needs data"}
+                    </Badge>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    <Field
+                      label="Assumed selling price (₱/kg)"
+                      hint="Enter a likely offer or market price. CropDirect does not predict prices."
+                    >
+                      <Input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={forecastPriceInput}
+                        onChange={(event) => setForecastPriceInput(event.target.value)}
+                        placeholder="e.g. 80"
+                      />
+                    </Field>
+
+                    {forecastScenarios.length > 0 ? (
+                      <>
+                        <div className="grid gap-3 sm:grid-cols-3">
+                          {forecastScenarios.map((scenario) => (
+                            <div key={scenario.label} className="rounded-xl bg-stone-50 p-4">
+                              <p className="text-xs font-medium text-stone-500">
+                                {scenario.label}
+                              </p>
+                              <p className="mt-1 text-sm font-semibold text-stone-900">
+                                {kg(scenario.yieldKg, 0)}
+                              </p>
+                              <p className="text-[11px] text-stone-500">estimated yield</p>
+                              <p
+                                className={`mt-3 text-sm font-semibold ${
+                                  scenario.net >= 0 ? "text-emerald-700" : "text-red-600"
+                                }`}
+                              >
+                                {forecastPrice > 0 ? peso(scenario.net) : "—"}
+                              </p>
+                              <p className="text-[11px] text-stone-500">estimated net profit</p>
+                            </div>
+                          ))}
+                        </div>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            setYieldInput(String(cycleForecast.expectedKg ?? ""))
+                          }
+                        >
+                          <Leaf size={14} /> Use expected yield in calculator
+                        </Button>
+                      </>
+                    ) : (
+                      <Alert tone="info" title="Not enough yield data yet">
+                        Add plant counts and recorded harvests to completed cycles for these crops.
+                        A starter reference can be used when one is available.
+                      </Alert>
+                    )}
+
+                    <p className="text-xs leading-5 text-stone-500">
+                      {cycleForecast.model === "trend"
+                        ? `A local linear trend uses ${forecastSettings.minimum_trend_records}+ completed records per crop and keeps the forecast within observed yields (${cycleForecast.recordsUsed} records used).`
+                        : cycleForecast.model === "historical-average"
+                          ? `Using the historical average from ${cycleForecast.recordsUsed} completed crop-cycle record${cycleForecast.recordsUsed === 1 ? "" : "s"}; more cycles are needed to estimate a trend.`
+                          : cycleForecast.model === "reference"
+                            ? "Using validated admin references or starter crop references because farm harvest history is unavailable."
+                            : cycleForecast.model === "mixed"
+                              ? `Combines ${cycleForecast.recordsUsed} completed crop-cycle records with validated or starter references where farm history is missing.`
+                              : "Forecasts are estimates, not guarantees. Record completed harvests to build a useful forecast."}
                     </p>
-                  </div>
-                  <Badge
-                    tone={
-                      cycleForecast.model === "trend"
-                        ? "emerald"
-                        : cycleForecast.model === "incomplete"
-                          ? "amber"
-                          : "blue"
-                    }
-                  >
-                    {cycleForecast.model === "trend"
-                      ? "Trend model"
-                      : cycleForecast.model === "historical-average"
-                        ? "History"
-                        : cycleForecast.model === "reference"
-                          ? "Reference"
-                          : cycleForecast.model === "mixed"
-                            ? "Mixed data"
-                            : "Needs data"}
-                  </Badge>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <Field
-                    label="Assumed selling price (₱/kg)"
-                    hint="Enter a likely offer or market price. CropDirect does not predict prices."
-                  >
-                    <Input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={forecastPriceInput}
-                      onChange={(event) => setForecastPriceInput(event.target.value)}
-                      placeholder="e.g. 80"
-                    />
-                  </Field>
-
-                  {forecastScenarios.length > 0 ? (
-                    <>
-                      <div className="grid gap-3 sm:grid-cols-3">
-                        {forecastScenarios.map((scenario) => (
-                          <div key={scenario.label} className="rounded-xl bg-stone-50 p-4">
-                            <p className="text-xs font-medium text-stone-500">
-                              {scenario.label}
-                            </p>
-                            <p className="mt-1 text-sm font-semibold text-stone-900">
-                              {kg(scenario.yieldKg, 0)}
-                            </p>
-                            <p className="text-[11px] text-stone-500">estimated yield</p>
-                            <p
-                              className={`mt-3 text-sm font-semibold ${
-                                scenario.net >= 0 ? "text-emerald-700" : "text-red-600"
-                              }`}
-                            >
-                              {forecastPrice > 0 ? peso(scenario.net) : "—"}
-                            </p>
-                            <p className="text-[11px] text-stone-500">estimated net profit</p>
-                          </div>
-                        ))}
-                      </div>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() =>
-                          setYieldInput(String(cycleForecast.expectedKg ?? ""))
-                        }
-                      >
-                        <Leaf size={14} /> Use expected yield in calculator
-                      </Button>
-                    </>
-                  ) : (
-                    <Alert tone="info" title="Not enough yield data yet">
-                      Add plant counts and recorded harvests to completed cycles for these crops.
-                      A starter reference can be used when one is available.
-                    </Alert>
-                  )}
-
-                  <p className="text-xs leading-5 text-stone-500">
-                    {cycleForecast.model === "trend"
-                      ? `A local linear trend uses ${cycleForecast.recordsUsed} completed crop-cycle records, and keeps the forecast within observed yields.`
-                      : cycleForecast.model === "historical-average"
-                        ? `Using the historical average from ${cycleForecast.recordsUsed} completed crop-cycle record${cycleForecast.recordsUsed === 1 ? "" : "s"}; more cycles are needed to estimate a trend.`
-                        : cycleForecast.model === "reference"
-                          ? "Using starter crop references because there is no completed farm harvest history yet."
-                          : cycleForecast.model === "mixed"
-                            ? `Combines ${cycleForecast.recordsUsed} completed crop-cycle records with starter references where farm history is missing.`
-                            : "Forecasts are estimates, not guarantees. Record completed harvests to build a useful forecast."}
-                  </p>
-                </CardContent>
-              </Card>
+                  </CardContent>
+                </Card>
+              )}
 
               <Card>
                 <CardHeader>

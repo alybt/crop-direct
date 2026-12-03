@@ -131,7 +131,10 @@ export function YieldBasisPanel({ basis, savedYieldKg, value, onChange }: YieldB
         <div className="space-y-3">
           {plantedCrops.map((crop) => {
             const rate = num(rates[crop.cropId]);
-            const badge = SOURCE_BADGE[crop.source];
+            const badge =
+              crop.source === "reference" && crop.referenceKind === "admin"
+                ? { tone: "blue" as const, label: "Validated admin data" }
+                : SOURCE_BADGE[crop.source];
             const showRange =
               crop.lowPerPlantKg !== null &&
               crop.highPerPlantKg !== null &&
@@ -179,8 +182,9 @@ export function YieldBasisPanel({ basis, savedYieldKg, value, onChange }: YieldB
                     </>
                   ) : crop.source === "reference" ? (
                     <>
-                      No completed {crop.cropName} harvest on record yet. Using the starter reference
-                      for {crop.referenceLabel?.toLowerCase()}:{" "}
+                      No completed {crop.cropName} harvest on record yet. Using the{" "}
+                      {crop.referenceKind === "admin" ? "validated admin reference" : "starter reference"}
+                      {" "}for {crop.referenceLabel?.toLowerCase()}:{" "}
                       <strong>
                         {plainNumber(crop.lowPerPlantKg ?? 0)}–{plainNumber(crop.highPerPlantKg ?? 0)}{" "}
                         kg/plant

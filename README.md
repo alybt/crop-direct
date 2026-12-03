@@ -66,7 +66,7 @@ Daily-wage sprayers are recorded as production costs and do not receive a profit
 | Branches | `/branches` | Business owners create many branches and assign one manager per branch; managers see their assigned branches; admins see all |
 | Dashboard | `/dashboard` | Role-specific, cycle- and crop-scoped summary of cycles, listings, offers, deals, capital, and verification work |
 | Crops and production cycles | `/puhunan` | Creates crop types and separate cycles per crop, shows a crop details table (category, scientific name, type, harvest model), records workers, and tracks itemized production expenses by farming stage |
-| Break-even and cycle metrics | `/break-even` | Computes cost per plant, yield per plant, cost per kg, break-even price, ROI, and projected profit |
+| Break-even and cycle metrics | `/break-even` | Computes cost per plant, yield per plant, cost per kg, break-even price, ROI, and projected profit; includes an admin-controlled yield and profit forecast |
 | Harvest and stock | `/harvest` | Records kg by grade per crop cycle, remaining stock, local sales, and marketplace listings |
 | Marketplace | `/marketplace`, `/marketplace/[id]` | Displays available lots with filters, lot details, seller/buyer info, and price information |
 | Offers / private bidding | `/offers`, `/marketplace/[id]` | Buyers submit private offers; sellers rank and accept/reject them |
@@ -180,7 +180,10 @@ At inspection the buyer can accept a trip or the whole lot with **sira** (damage
      - request a refund on a cancelled deal.
 6. **Review performance** at `/analytics`.
    - Cycle-scoped economics, deal status mix, and profit-share display; platform-wide verification counts stay visible.
-7. **Coordinate and maintain profile**.
+7. **Manage yield forecasting** at `/admin/yield-references`.
+   - Enable or disable the forecast and set how many completed harvest records are needed before the trend model is used.
+   - Add and validate general (no region/season) crop references in `kg/tree` or `kg/plant`; forecasts use these when a manager has no matching completed harvest history.
+8. **Coordinate and maintain profile**.
    - `/messages` for conversations.
    - `/profile` for account details.
 

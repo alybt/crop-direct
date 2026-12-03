@@ -9,6 +9,7 @@ use App\Http\Controllers\DiscountVerificationController;
 use App\Http\Controllers\AppNotificationController;
 use App\Http\Controllers\ProductionTemplateController;
 use App\Http\Controllers\HarvestYieldReferenceController;
+use App\Http\Controllers\YieldForecastSettingController;
 use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\VerificationController;
 use App\Http\Controllers\UserController;
@@ -265,6 +266,9 @@ Route::middleware('auth:sanctum')->group(function () {
 
 Route::get('harvest-yield-references', [HarvestYieldReferenceController::class, 'index']);
 Route::get('harvest-yield-references/{harvestYieldReference}', [HarvestYieldReferenceController::class, 'show']);
+Route::get('yield-forecast-settings', [YieldForecastSettingController::class, 'show']);
+Route::put('yield-forecast-settings', [YieldForecastSettingController::class, 'update'])
+    ->middleware(['auth:sanctum', 'can:administer-accounts']);
 Route::middleware('auth:sanctum')->group(function () {
     Route::post('harvest-yield-references', [HarvestYieldReferenceController::class, 'store']);
     Route::match(['put','patch'], 'harvest-yield-references/{harvestYieldReference}', [HarvestYieldReferenceController::class, 'update']);
