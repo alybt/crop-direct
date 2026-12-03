@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Listing;
 use App\Models\Stock;
 use App\Services\ListingCompositionService;
+use App\Services\OfferMatchmakerService;
 use App\Support\BranchAccess;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
@@ -13,7 +14,10 @@ use Illuminate\Support\Facades\DB;
 
 class ListingController extends Controller
 {
-    public function __construct(private ListingCompositionService $composition) {}
+    public function __construct(
+        private ListingCompositionService $composition,
+        private OfferMatchmakerService $matchmaker,
+    ) {}
 
     public function index(Request $request): JsonResponse
     {
@@ -130,11 +134,52 @@ class ListingController extends Controller
         $isOwner = $listing->visibleToSeller($viewer);
         if (! $viewer || ($viewer->role !== 'admin' && ! $isOwner)) {
             $listing->unsetRelation('offers');
+        } else {
+            $this->matchmaker->attachToListing($listing, $viewer);
         }
 
         $listing->exposePuhunanTo($viewer);
 
         return response()->json($listing);
+    }
+
+    public function matchmaker(Request $request, Listing $listing): JsonResponse
+    {
+        $viewer = $request->user();
+        abort_unless($viewer && ($viewer->role === 'admin' || $listing->visibleToSeller($viewer)), 404);
+
+        $listing->load([
+            'stock.cycle.expenses',
+            'stock.cycle.stocks',
+            'stock.cycle.calculator',
+            'components.stock.cycle',
+            'offers.buyer',
+            'offers.deals:id,offer_id,awarded_quantity_kg,released_quantity_kg,estimated_net_profit,status',
+        ]);
+        $listing->exposePuhunanTo($viewer);
+        $ranked = $this->matchmaker->rankForListing($listing, $listing->offers);
+
+        $offers = $listing->offers
+            ->sortBy(fn ($offer) => $ranked[$offer->id]['rank'] ?? PHP_INT_MAX)
+            ->values()
+            ->map(function ($offer) use ($ranked) {
+                $offer->setAttribute('matchmaker', $ranked[$offer->id] ?? null);
+
+                return $offer;
+            });
+
+        $recommended = collect($ranked)->firstWhere('is_recommended', true);
+        $recommendedOfferId = $recommended
+            ? array_search($recommended, $ranked, true)
+            : null;
+
+        return response()->json([
+            'listing_id' => $listing->id,
+            'listing_quantity_kg' => $listing->quantity_kg,
+            'minimum_bid_per_kg' => $listing->minimum_bid_per_kg,
+            'recommended_offer_id' => $recommendedOfferId !== false ? $recommendedOfferId : null,
+            'offers' => $offers,
+        ]);
     }
 
     public function update(Request $request, Listing $listing): JsonResponse

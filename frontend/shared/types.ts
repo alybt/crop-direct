@@ -469,11 +469,41 @@ export interface Listing {
   offers?: Offer[];
 }
 
+export interface OfferMatchmaker {
+  profit_basis: "estimated_pre_award";
+  requested_quantity_kg: number;
+  quantity_specified: boolean;
+  listing_quantity_kg: number;
+  remaining_to_release_kg: number;
+  offered_price_per_kg: number;
+  gross_offer_value: number;
+  allocated_production_cost: number;
+  applicable_discount_amount: number;
+  seller_paid_transport: number;
+  other_selling_expenses: number;
+  estimated_true_net_profit: number;
+  estimated_profit_margin_pct: number;
+  break_even_price_per_kg: number;
+  effective_net_price_per_kg: number;
+  price_gap_over_break_even: number;
+  below_break_even: boolean;
+  below_confirmed_minimum: boolean;
+  is_eligible_for_award: boolean;
+  buyer_approved_discounts: string[];
+  is_recommended: boolean;
+  rank: number | null;
+}
+
 export interface Offer {
   id: number;
   buyer_id: number;
   listing_id: number;
   offered_price_per_kg?: Numeric;
+  requested_quantity_kg?: Numeric | null;
+  estimated_transport_cost?: Numeric | null;
+  applicable_discount_amount?: Numeric | null;
+  other_selling_expenses?: Numeric | null;
+  matchmaker?: OfferMatchmaker | null;
   valid_until?: string | null;
   status?: string | null;
   verification?: string | null;
@@ -600,6 +630,9 @@ export interface Deal {
   can_manage_fulfillment?: boolean;
   id: number;
   offer_id: number;
+  awarded_quantity_kg?: Numeric | null;
+  released_quantity_kg?: Numeric | null;
+  estimated_net_profit?: Numeric | null;
   agreed_price_per_kg?: Numeric;
   agree_price_per_kg?: Numeric;
   delivery_date?: string | null;
@@ -712,13 +745,20 @@ export interface RankedOffer {
   quantity: number;
   grossPayout: number;
   allocatedPuhunan: number;
+  discountAmount: number;
   transportCost: number;
+  otherSellingExpenses: number;
   trueNetProfit: number;
   margin: number;
   breakEvenPrice: number;
   priceGap: number;
   belowBreakEven: boolean;
   belowConfirmedMinimum: boolean;
+  isEligible: boolean;
+  isRecommended: boolean;
+  remainingToReleaseKg: number;
+  profitBasis: "estimated_pre_award";
+  buyerApprovedDiscounts: string[];
   rank: number;
 }
 

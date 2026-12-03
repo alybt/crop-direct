@@ -15,7 +15,7 @@ import {
   updateOffer,
 } from "@/shared/api/resources";
 import { API_URL, api, getErrorMessage } from "@/shared/api/client";
-import type { Cycle, Listing, Offer } from "@/shared/types";
+import type { Cycle, Listing, Offer, RankedOffer } from "@/shared/types";
 import {
   buyerCanSubmitOffer,
   isActiveOffer,
@@ -31,6 +31,8 @@ import {
   listingPuhunan,
   profitMargin,
   trueNetProfit,
+  offerQuantity,
+  rankOffers,
 } from "@/shared/lib/finance";
 import { listingGradeLabel } from "@/shared/lib/listings";
 import {
@@ -542,6 +544,9 @@ function BuyerOfferCard({
   const [price, setPrice] = useState(
     String(num(myOffer?.offered_price_per_kg ?? listing.asking_price_per_kg)),
   );
+  const [requestedQty, setRequestedQty] = useState(
+    String(num(myOffer?.requested_quantity_kg ?? available)),
+  );
   const [validUntil, setValidUntil] = useState(
     myOffer?.valid_until ? myOffer.valid_until.slice(0, 10) : addDaysInput(7),
   );
@@ -550,22 +555,29 @@ function BuyerOfferCard({
 
   useEffect(() => {
     setPrice(String(num(myOffer?.offered_price_per_kg ?? listing.asking_price_per_kg)));
+    setRequestedQty(String(num(myOffer?.requested_quantity_kg ?? available)));
     setValidUntil(myOffer?.valid_until ? myOffer.valid_until.slice(0, 10) : addDaysInput(7));
     setError(null);
-  }, [listing.asking_price_per_kg, myOffer?.offered_price_per_kg, myOffer?.valid_until]);
+  }, [available, listing.asking_price_per_kg, myOffer?.offered_price_per_kg, myOffer?.requested_quantity_kg, myOffer?.valid_until]);
 
   const priceValue = Number(price) || 0;
-  const total = priceValue * available;
+  const qtyValue = Number(requestedQty) || 0;
+  const total = priceValue * qtyValue;
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!showForm) return;
+    if (!Number.isFinite(qtyValue) || qtyValue <= 0 || qtyValue > available) {
+      setError(`Requested quantity must be between 0.01 kg and ${available} kg.`);
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
       if (pending && myOffer) {
         await updateOffer(myOffer.id, {
           offered_price_per_kg: priceValue,
+          requested_quantity_kg: qtyValue,
           valid_until: validUntil || null,
           status: "pending",
         });
@@ -574,6 +586,7 @@ function BuyerOfferCard({
         await createOffer({
           listing_id: listing.id,
           offered_price_per_kg: priceValue,
+          requested_quantity_kg: qtyValue,
           valid_until: validUntil || null,
         });
         onSaved("Private offer submitted");
@@ -645,11 +658,34 @@ function BuyerOfferCard({
         {showForm ? (
           <form onSubmit={handleSubmit} className="mt-4 space-y-4">
             {error ? <Alert tone="error">{error}</Alert> : null}
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Your price (₱/kg)" required>
+            <div className="grid gap-4 sm:grid-cols-3">
+              <Field
+                label="Requested qty (kg)"
+                hint={`Max ${kg(available)}`}
+                required
+              >
                 <Input
                   type="number"
-                  min="0"
+                  min="0.01"
+                  max={available}
+                  step="0.01"
+                  required
+                  value={requestedQty}
+                  onChange={(event) => setRequestedQty(event.target.value)}
+                />
+              </Field>
+              <Field
+                label="Your price (₱/kg)"
+                hint={
+                  listing.minimum_bid_per_kg != null
+                    ? `Min ${peso(listing.minimum_bid_per_kg)}/kg`
+                    : undefined
+                }
+                required
+              >
+                <Input
+                  type="number"
+                  min={listing.minimum_bid_per_kg != null ? String(num(listing.minimum_bid_per_kg)) : "0"}
                   step="0.01"
                   required
                   value={price}
@@ -668,9 +704,17 @@ function BuyerOfferCard({
 
             <div className="rounded-xl bg-stone-50 p-4">
               <div className="flex items-center justify-between text-sm">
-                <span className="text-stone-500">Offer value</span>
+                <span className="text-stone-500">
+                  Total offer value ({kg(qtyValue)} × {peso(priceValue)}/kg)
+                </span>
                 <span className="font-semibold text-stone-900">{peso(total)}</span>
               </div>
+              {myOffer && myOffer.requested_quantity_kg != null && !pending ? (
+                <div className="mt-1.5 flex items-center justify-between text-xs text-stone-500">
+                  <span>Previously requested</span>
+                  <span className="font-medium text-stone-700">{kg(offerQuantity(myOffer))}</span>
+                </div>
+              ) : null}
               <div className="mt-1.5 flex items-center justify-between text-xs">
                 <span className="text-stone-500">Compared with asking</span>
                 <span
@@ -725,22 +769,9 @@ function OwnerOffersCard({
     total: number;
   } | null>(null);
 
-  const ranked = offers
-    .map((offer) => {
-      const quantity = num(offer.listing?.quantity_kg) || available;
-      const gross = grossPayout(offer.offered_price_per_kg, quantity);
-      const allocated = listingPuhunan(listing, cycle ?? undefined);
-      const net = trueNetProfit(gross, allocated, 0);
-      return {
-        offer,
-        quantity,
-        gross,
-        net,
-        margin: profitMargin(net, gross),
-        below: breakEven > 0 && num(offer.offered_price_per_kg) < breakEven,
-      };
-    })
-    .sort((a, b) => b.net - a.net);
+  const ranked = rankOffers(
+    offers.map((offer) => (offer.listing ? offer : { ...offer, listing })),
+  );
 
   return (
     <Card>
@@ -766,7 +797,7 @@ function OwnerOffersCard({
         ) : (
           <>
             <div className="grid gap-3 px-4 pb-4 sm:grid-cols-2 sm:px-6 lg:hidden">
-              {ranked.map((entry, index) => (
+              {ranked.map((entry: RankedOffer, index: number) => (
                 <div
                   key={entry.offer.id}
                   role="button"
@@ -819,7 +850,7 @@ function OwnerOffersCard({
                       <p className="mt-0.5 break-words text-sm font-semibold text-stone-900">
                         {peso(entry.offer.offered_price_per_kg)}/kg
                       </p>
-                      {entry.below ? (
+                      {entry.belowBreakEven ? (
                         <Badge tone="red" className="mt-1.5">
                           Below break-even
                         </Badge>
@@ -827,14 +858,14 @@ function OwnerOffersCard({
                     </div>
                     <div className="rounded-xl bg-brand-50 p-3">
                       <p className="text-[10px] uppercase tracking-wide text-brand-600">
-                        True net
+                        Est. true net
                       </p>
                       <p
                         className={`mt-0.5 break-words text-sm font-semibold ${
-                          entry.net >= 0 ? "text-emerald-700" : "text-red-600"
+                          entry.trueNetProfit >= 0 ? "text-emerald-700" : "text-red-600"
                         }`}
                       >
-                        {peso(entry.net)}
+                        {peso(entry.trueNetProfit)}
                       </p>
                       <p className="mt-0.5 text-[10px] text-stone-500">
                         {percent(entry.margin)} margin
@@ -867,7 +898,7 @@ function OwnerOffersCard({
                   </TR>
                 </THead>
                 <TBody>
-                  {ranked.map((entry, index) => (
+                  {ranked.map((entry: RankedOffer, index: number) => (
                     <TR
                       key={entry.offer.id}
                       className="cursor-pointer"
@@ -883,20 +914,23 @@ function OwnerOffersCard({
                       <TD>
                         <p className="font-semibold text-stone-900">
                           {displayName(entry.offer.buyer)}
+                          {entry.isRecommended ? (
+                            <Badge tone="emerald" className="ml-2">Recommended</Badge>
+                          ) : null}
                         </p>
                         <p className="text-[11px] text-stone-400">
-                          {kg(entry.quantity)} · {percent(entry.margin)} margin
+                          {kg(entry.quantity)} requested · {percent(entry.margin)} margin
                         </p>
                       </TD>
                       <TD>
                         <p className="font-medium">{peso(entry.offer.offered_price_per_kg)}/kg</p>
-                        {entry.below ? (
+                        {entry.belowBreakEven ? (
                           <Badge tone="red" className="mt-1">
                             Below break-even
                           </Badge>
                         ) : null}
                       </TD>
-                      <TD className="font-semibold text-stone-900">{peso(entry.net)}</TD>
+                      <TD className="font-semibold text-stone-900">{peso(entry.trueNetProfit)}</TD>
                       <TD>
                         <Badge
                           tone={OFFER_STATUS_TONES[entry.offer.status ?? ""] ?? "stone"}

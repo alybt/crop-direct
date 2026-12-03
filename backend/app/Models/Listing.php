@@ -127,6 +127,15 @@ class Listing extends Model
                 $this->components->each->makeVisible('puhunan_per_kg');
             }
         } else {
+            $this->hideFinancialsFor($viewer);
+        }
+
+        return $this;
+    }
+
+    public function hideFinancialsFor(?User $viewer): self
+    {
+        if ($viewer?->activeRole() !== 'admin' && !($viewer?->actingAsSeller() && $this->visibleToSeller($viewer))) {
             $this->stock?->cycle?->makeHidden(['total_puhunan', 'target_profit', 'calculator', 'expenses']);
             if ($this->relationLoaded('components')) {
                 foreach ($this->components as $component) {

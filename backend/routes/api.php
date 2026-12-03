@@ -236,10 +236,12 @@ Route::middleware('auth:sanctum')->group(function () {
 });
 Route::apiResource('listings', ListingController::class)->only(['index', 'show']);
 Route::middleware('auth:sanctum')->group(function () {
+    Route::get('listings/{listing}/matchmaker', [ListingController::class, 'matchmaker']);
     Route::post('listings', [ListingController::class, 'store']);
     Route::match(['put', 'patch'], 'listings/{listing}', [ListingController::class, 'update']);
     Route::delete('listings/{listing}', [ListingController::class, 'destroy']);
 });
+Route::patch('offers/{offer}/matchmaker', [OfferController::class, 'updateMatchmakerExpenses'])->middleware('auth:sanctum');
 Route::apiResource('offers', OfferController::class)->middleware('auth:sanctum');
 Route::apiResource('deals', DealController::class)->middleware('auth:sanctum');
 Route::apiResource('deal-deliveries', DealDeliveryController::class)

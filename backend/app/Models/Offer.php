@@ -28,6 +28,10 @@ class Offer extends Model
         'buyer_id',
         'listing_id',
         'offered_price_per_kg',
+        'requested_quantity_kg',
+        'estimated_transport_cost',
+        'applicable_discount_amount',
+        'other_selling_expenses',
         'valid_until',
         'password',
         'role',
@@ -43,6 +47,10 @@ class Offer extends Model
     {
         return [
             'offered_price_per_kg' => 'decimal:2',
+            'requested_quantity_kg' => 'decimal:2',
+            'estimated_transport_cost' => 'decimal:2',
+            'applicable_discount_amount' => 'decimal:2',
+            'other_selling_expenses' => 'decimal:2',
             'valid_until' => 'datetime',
         ];
     }
@@ -137,6 +145,22 @@ class Offer extends Model
     public function hideFinancialsFor(User $viewer): self
     {
         $this->listing?->hideFinancialsFor($viewer);
+
+        return $this;
+    }
+
+    public function hideMatchmakerForBuyer(): self
+    {
+        unset($this->attributes['matchmaker']);
+        unset($this->attributes['estimated_transport_cost']);
+        unset($this->attributes['applicable_discount_amount']);
+        unset($this->attributes['other_selling_expenses']);
+        $this->makeHidden([
+            'estimated_transport_cost',
+            'applicable_discount_amount',
+            'other_selling_expenses',
+            'matchmaker',
+        ]);
 
         return $this;
     }

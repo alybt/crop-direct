@@ -19,6 +19,9 @@ class Deal extends Model
 
     protected $fillable = [
         'offer_id',
+        'awarded_quantity_kg',
+        'released_quantity_kg',
+        'estimated_net_profit',
         'agreed_price_per_kg',
         'agree_price_per_kg',
         'delivery_date',
@@ -39,6 +42,9 @@ class Deal extends Model
     protected function casts(): array
     {
         return [
+            'awarded_quantity_kg' => 'decimal:2',
+            'released_quantity_kg' => 'decimal:2',
+            'estimated_net_profit' => 'decimal:2',
             'agreed_price_per_kg' => 'decimal:2',
             'agree_price_per_kg' => 'decimal:2',
             'delivery_date' => 'date',
@@ -83,7 +89,12 @@ class Deal extends Model
     /** Ordered kilograms before any inspection shortfall. */
     public function orderQuantity(): float
     {
-        return (float) ($this->offer?->listing?->quantity_kg ?? 0);
+        return (float) (
+            $this->awarded_quantity_kg
+            ?? $this->offer?->requested_quantity_kg
+            ?? $this->offer?->listing?->quantity_kg
+            ?? 0
+        );
     }
 
     /** Agreed price per kilo, using the same fallback as the payment flows. */

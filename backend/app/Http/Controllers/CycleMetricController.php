@@ -88,7 +88,7 @@ class CycleMetricController extends Controller
                 ?: 0
             );
 
-            return $price * (float) ($deal->offer?->listing?->quantity_kg ?? 0);
+            return $price * $deal->orderQuantity();
         });
 
         $result = $cycle->results->first();

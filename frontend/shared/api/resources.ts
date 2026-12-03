@@ -578,6 +578,7 @@ export function getOffer(id: number): Promise<Offer> {
 export function createOffer(payload: {
   listing_id: number;
   offered_price_per_kg: number;
+  requested_quantity_kg?: number;
   valid_until?: string | null;
 }): Promise<Offer> {
   return postOne<Offer>("/api/offers", payload);
@@ -585,6 +586,17 @@ export function createOffer(payload: {
 
 export function updateOffer(id: number, payload: Partial<Offer>): Promise<Offer> {
   return patchOne<Offer>(`/api/offers/${id}`, payload);
+}
+
+export function updateOfferMatchmakerExpenses(
+  id: number,
+  payload: {
+    estimated_transport_cost?: number | null;
+    applicable_discount_amount?: number | null;
+    other_selling_expenses?: number | null;
+  },
+): Promise<Offer> {
+  return patchOne<Offer>(`/api/offers/${id}/matchmaker`, payload);
 }
 
 export function deleteOffer(id: number): Promise<void> {
@@ -605,6 +617,7 @@ export function getDeal(id: number): Promise<Deal> {
 
 export function createDeal(payload: {
   offer_id: number;
+  awarded_quantity_kg?: number | null;
   delivery_date?: string | null;
 }): Promise<Deal> {
   return postOne<Deal>("/api/deals", payload);
