@@ -38,19 +38,21 @@ use App\Http\Middleware\TransactionAccess;
 
 /*
 |--------------------------------------------------------------------------
-| Authentication Routes
+| Authentication & Onboarding Routes
 |--------------------------------------------------------------------------
 */
+Route::post('/invitations/verify', [AuthController::class, 'verifyInvitationCode'])->middleware('throttle:15,1');
 Route::post('/register', [AuthController::class, 'register']);
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
 
-// Social sign-in (Google, etc.) — the frontend completes OAuth with Supabase
-// Auth and exchanges the resulting access token here for a Sanctum token.
+// Social sign-in / sign-up (Google via Supabase Auth)
 Route::post('/auth/social', [AuthController::class, 'socialLogin'])->middleware('throttle:10,1');
 
-// Email + SMS verification, including passwordless (code-only) sign-in.
+// Email or SMS verification, contact correction, and passwordless code sign-in
 Route::post('/otp/request', [VerificationController::class, 'requestOtpLogin'])->middleware('throttle:5,1');
 Route::post('/otp/verify', [VerificationController::class, 'verifyOtpLogin'])->middleware('throttle:10,1');
+Route::post('/verification/send', [VerificationController::class, 'sendForRegistration'])->middleware('throttle:10,1');
+Route::patch('/verification/contact', [VerificationController::class, 'updateContact'])->middleware('throttle:10,1');
 Route::post('/verification/login', [VerificationController::class, 'verifyLogin'])->middleware('throttle:10,1');
 Route::post('/verification/resend', [VerificationController::class, 'resend'])->middleware('throttle:10,1');
 
@@ -61,7 +63,17 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/user', [AuthController::class, 'me']);
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::patch('/user/active-role', [AuthController::class, 'switchRole']);
+
+    // Multi-step onboarding completion & Business Owner downgrade path
+    Route::post('/register/complete-profile', [AuthController::class, 'completeSocialProfile']);
+    Route::post('/register/downgrade-to-farmer', [AuthController::class, 'downgradeToFarmer']);
+    Route::post('/register/submit', [AuthController::class, 'submitRegistration']);
+
+    // Verification re-submission & Farmer -> Business Owner one-way upgrade
     Route::post('/seller-application', [SellerApplicationController::class, 'store']);
+    Route::post('/business-upgrade', [SellerApplicationController::class, 'requestBusinessUpgrade']);
+
+    // Admin & Assistant verification review queue
     Route::middleware('can:administer-accounts')->group(function () {
         Route::get('/seller-applications', [SellerApplicationController::class, 'index']);
         Route::patch('/seller-applications/{user}', [SellerApplicationController::class, 'review']);
@@ -83,7 +95,6 @@ Route::middleware(['auth:sanctum', 'can:administer-accounts'])->group(function (
     Route::post('cycles/{id}/restore', [CycleController::class, 'restore']);
     Route::delete('cycles/{id}/force-delete', [CycleController::class, 'forceDelete']);
 });
-
 
 /*
 |--------------------------------------------------------------------------
@@ -120,16 +131,10 @@ Route::middleware(['auth:sanctum', TransactionAccess::class])->group(function ()
 });
 
 /*
-| Payment receipts (photos or PDFs) can be attached when a payment is recorded
-| or added later to an existing ledger entry.
-*/
-
-/*
 |--------------------------------------------------------------------------
 | PayRex Payment Routes
 |--------------------------------------------------------------------------
 */
-// PayRex calls this directly with a signed payload, so it stays outside auth.
 Route::post('payrex/webhook', [PayrexController::class, 'webhook']);
 
 /*
@@ -138,8 +143,13 @@ Route::post('payrex/webhook', [PayrexController::class, 'webhook']);
 |--------------------------------------------------------------------------
 */
 Route::apiResource('users', UserController::class)->except(['destroy'])->middleware('auth:sanctum');
+Route::middleware('auth:sanctum')->group(function () {
+    Route::post('branches/{branch}/regenerate-invite', [BranchController::class, 'regenerateInvite']);
+    Route::patch('branches/{branch}/managers/{user}/review', [BranchController::class, 'reviewManager']);
+});
 Route::apiResource('branches', BranchController::class)->middleware('auth:sanctum');
 Route::post('documents', [DocumentController::class, 'store']);
+Route::get('documents/{document}/file', [DocumentController::class, 'download'])->middleware('auth:sanctum');
 Route::apiResource('documents', DocumentController::class)->except(['store'])->middleware('auth:sanctum');
 
 // Farming Setup & Cycles
@@ -160,8 +170,6 @@ Route::middleware(['auth:sanctum', SellerWorkspace::class])->group(function () {
     Route::apiResource('local-buys', LocalBuyController::class);
     Route::apiResource('listings', ListingController::class)->except(['index', 'show']);
 });
-
-// Financials, Expenses & Harvest
 
 // Marketplace, Deals & Payments
 Route::apiResource('listings', ListingController::class)->only(['index', 'show']);

@@ -29,8 +29,8 @@ export interface NavSection {
   items: NavItem[];
 }
 
-const ALL: Role[] = ["manager", "buyer", "business_owner", "admin", "assistant"];
-const SELLER: Role[] = ["manager"];
+const ALL: Role[] = ["farmer", "manager", "buyer", "business_owner", "admin", "assistant"];
+const SELLER: Role[] = ["farmer", "manager"];
 const BRANCH_ROLES: Role[] = ["business_owner", "manager", "admin"];
 
 export const NAV_SECTIONS: NavSection[] = [
@@ -88,7 +88,7 @@ export const NAV_SECTIONS: NavSection[] = [
         href: "/offers",
         label: "Offers",
         icon: Handshake,
-        roles: ["manager", "buyer"],
+        roles: ["farmer", "manager", "buyer"],
         hint: "Bids & rankings",
       },
       {
@@ -102,7 +102,7 @@ export const NAV_SECTIONS: NavSection[] = [
         href: "/analytics",
         label: "Financial analytics",
         icon: BarChart,
-        roles: ["manager", "admin"],
+        roles: ["farmer", "manager", "admin"],
         hint: "Profit trends",
       },
     ],
@@ -147,17 +147,42 @@ export const NAV_SECTIONS: NavSection[] = [
   },
 ];
 
-export function navForRole(role: Role | undefined, sellerStatus?: SellerStatus): NavSection[] {
+export function navForRole(
+  role: Role | undefined,
+  sellerStatus?: SellerStatus | string | null,
+): NavSection[] {
   if (!role) return [];
-  const sellerRestricted = role === "manager" && sellerStatus !== "approved";
+
+  const isApproved = sellerStatus === "approved" || sellerStatus === "verified";
+  const restrictedHrefs = new Set<string>();
+
+  if (role === "manager" && !isApproved) {
+    for (const href of ["/puhunan", "/break-even", "/harvest", "/offers", "/analytics", "/branches"]) {
+      restrictedHrefs.add(href);
+    }
+  } else if (role === "farmer" && !isApproved) {
+    // Pending Farmer / Seller can browse and set up farm & costs, but cannot list or sell yet.
+    for (const href of ["/harvest", "/offers", "/deals", "/analytics"]) {
+      restrictedHrefs.add(href);
+    }
+  } else if (role === "business_owner" && !isApproved) {
+    // Pending Business Owner branches and managers stay locked until approved.
+    restrictedHrefs.add("/branches");
+  }
+
   return NAV_SECTIONS.map((section) => ({
     ...section,
-    items: section.items.filter((item) => item.roles.includes(role) &&
-      (!sellerRestricted || !["/puhunan", "/break-even", "/harvest", "/offers", "/analytics", "/branches"].includes(item.href))),
+    items: section.items.filter(
+      (item) => item.roles.includes(role) && !restrictedHrefs.has(item.href),
+    ),
   })).filter((section) => section.items.length > 0);
 }
 
-export function activeNavItem(pathname: string, role: Role | undefined, sellerStatus?: SellerStatus): NavItem | undefined {
+export function activeNavItem(
+  pathname: string,
+  role: Role | undefined,
+  sellerStatus?: SellerStatus | string | null,
+): NavItem | undefined {
   const items = navForRole(role, sellerStatus).flatMap((section) => section.items);
   return items
     .filter((item) => pathname === item.href || pathname.startsWith(`${item.href}/`))

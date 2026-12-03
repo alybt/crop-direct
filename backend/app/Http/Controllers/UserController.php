@@ -8,7 +8,7 @@ use App\Support\Roles;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 
 class UserController extends Controller
@@ -18,45 +18,60 @@ class UserController extends Controller
         $query = User::query();
 
         if ($request->filled('role')) {
-            $query->where(function ($users) use ($request) {
-                $users->where('role', $request->role)->orWhereExists(function ($grants) use ($request) {
-                    $grants->selectRaw('1')->from('user_role_grants')
-                        ->whereColumn('user_role_grants.user_id', 'users.id')->where('user_role_grants.role', $request->role);
-                });
+            $role = $request->role;
+            $hasGrants = Schema::hasTable('user_role_grants');
+            $query->where(function ($users) use ($role, $hasGrants) {
+                $users->where('role', $role);
+                if ($hasGrants) {
+                    $users->orWhereExists(function ($grants) use ($role) {
+                        $grants->selectRaw('1')
+                            ->from('user_role_grants')
+                            ->whereColumn('user_role_grants.user_id', 'users.id')
+                            ->where('user_role_grants.role', $role);
+                    });
+                }
             });
+        }
+
+        if ($request->filled('verification')) {
+            $query->where('verification', $request->verification);
         }
 
         if ($request->filled('search')) {
             $search = $request->search;
             $query->where(function ($q) use ($search) {
                 $q->where('first_name', 'like', "%{$search}%")
-                  ->orWhere('middle_name', 'like', "%{$search}%")
-                  ->orWhere('last_name', 'like', "%{$search}%")
-                  ->orWhere('company_name', 'like', "%{$search}%")
-                  ->orWhere('email', 'like', "%{$search}%");
+                    ->orWhere('middle_name', 'like', "%{$search}%")
+                    ->orWhere('last_name', 'like', "%{$search}%")
+                    ->orWhere('company_name', 'like', "%{$search}%")
+                    ->orWhere('farm_name', 'like', "%{$search}%")
+                    ->orWhere('email', 'like', "%{$search}%");
             });
         }
 
-        $admin = $request->user('sanctum')?->activeRole() === 'admin';
-        if ($admin && $request->boolean('with_relations')) {
+        $actor = $request->user('sanctum');
+        $isStaff = $actor && (Roles::isAdmin($actor->role) || Roles::isAssistant($actor->role));
+
+        if ($isStaff && $request->boolean('with_relations')) {
             $query->with(['documents', 'cycles', 'ownedBranches', 'managedBranches']);
         }
 
-        if ($admin) {
-            $query->with('sellerApplication');
-        }
         if ($request->has('per_page')) {
             $page = $query->paginate((int) $request->per_page);
-            return response()->json($admin ? $page->through(fn (User $user) => $user->accountDetails()) : $page);
+
+            return response()->json($isStaff ? $page->through(fn (User $user) => $user->accountDetails()) : $page);
         }
+
         $users = $query->get();
-        return response()->json($admin ? $users->map(fn (User $user) => $user->accountDetails()) : $users);
+
+        return response()->json($isStaff ? $users->map(fn (User $user) => $user->accountDetails()) : $users);
     }
 
     public function store(Request $request): JsonResponse
     {
         $this->ensureAdmin($request);
 
+        $allowedRoles = array_values(array_unique([...Roles::ALL, 'farmer']));
         $presence = BusinessProfile::requiredFor($request->input('role')) ? 'required' : 'nullable';
 
         $validated = $request->validate(array_merge([
@@ -65,20 +80,31 @@ class UserController extends Controller
             'last_name' => 'required|string|max:100',
             'birthdate' => 'nullable|date|before:today',
             'email' => 'required|email|max:255|unique:users,email',
-            'password' => 'required|string|min:6',
-            'role' => 'required|in:' . implode(',', Roles::ALL),
+            'password' => 'required|string|min:8',
+            'role' => ['required', Rule::in($allowedRoles)],
             'verification' => 'nullable|string|max:50',
+            'trust_badge' => 'nullable|in:id_verified,business_verified',
+            'verification_reason' => 'nullable|string|max:1000',
         ], BusinessProfile::rules($presence)));
 
         $user = User::create($validated);
 
-        return response()->json($user, 201);
+        return response()->json($user->accountDetails(), 201);
     }
 
     public function show(Request $request, User $user): JsonResponse
     {
-        if ($request->user('sanctum')?->activeRole() === 'admin') {
-            return response()->json([...$user->accountDetails(), 'documents' => $user->documents()->get(), 'cycles' => $user->cycles()->get(), 'owned_branches' => $user->ownedBranches()->get(), 'managed_branches' => $user->managedBranches()->get()]);
+        $actor = $request->user('sanctum');
+        $isStaff = $actor && (Roles::isAdmin($actor->role) || Roles::isAssistant($actor->role));
+
+        if ($isStaff || $actor?->id === $user->id) {
+            return response()->json([
+                ...$user->accountDetails(),
+                'documents' => $user->documents()->get(),
+                'cycles' => $user->cycles()->get(),
+                'owned_branches' => $user->ownedBranches()->get(),
+                'managed_branches' => $user->managedBranches()->get(),
+            ]);
         }
 
         return response()->json($user);
@@ -87,11 +113,8 @@ class UserController extends Controller
     public function update(Request $request, User $user): JsonResponse
     {
         $this->authorizeUpdate($request, $user);
-        abort_if($request->input('role') === 'manager' && $user->role !== 'manager', 422, 'Approve the Seller application to grant Seller access.');
 
-        // When business fields are supplied for a seller/owner, the whole set
-        // must be complete. Existing accounts can still update other details
-        // before they have filled in their company profile.
+        $allowedRoles = array_values(array_unique([...Roles::ALL, 'farmer']));
         $role = $request->input('role', $user->role);
         $mode = BusinessProfile::requiredFor($role) ? 'complete_set' : 'nullable';
 
@@ -100,19 +123,37 @@ class UserController extends Controller
             'middle_name' => 'nullable|string|max:100',
             'last_name' => 'sometimes|required|string|max:100',
             'email' => ['sometimes', 'required', 'email', 'max:255', Rule::unique('users')->ignore($user->id)],
-            'password' => 'nullable|string|min:6',
+            'password' => 'nullable|string|min:8',
             'birthdate' => 'nullable|date|before:today',
-            'role' => 'sometimes|required|in:' . implode(',', Roles::ALL),
+            'role' => ['sometimes', 'required', Rule::in($allowedRoles)],
             'verification' => 'nullable|string|max:50',
+            'trust_badge' => 'nullable|in:id_verified,business_verified',
+            'verification_reason' => 'nullable|string|max:1000',
         ], BusinessProfile::rules($mode)));
 
         if (empty($validated['password'])) {
             unset($validated['password']);
         }
 
+        if (array_key_exists('verification', $validated)) {
+            if (in_array($validated['verification'], ['approved', 'verified'], true)) {
+                $validated['verification'] = 'approved';
+                $validated['verification_reason'] = null;
+                if (empty($validated['trust_badge']) && ! $user->trust_badge) {
+                    $validated['trust_badge'] = match ($role) {
+                        'business_owner' => 'business_verified',
+                        'farmer', 'manager' => 'id_verified',
+                        default => null,
+                    };
+                }
+            } elseif ($validated['verification'] === 'rejected') {
+                $validated['trust_badge'] = null;
+            }
+        }
+
         $user->update($validated);
 
-        return response()->json($user);
+        return response()->json($user->fresh()->accountDetails());
     }
 
     public function destroy(Request $request, User $user): JsonResponse
@@ -121,11 +162,12 @@ class UserController extends Controller
 
         try {
             $user->delete();
+
             return response()->json(['message' => 'User soft-deleted successfully.'], 200);
         } catch (QueryException $e) {
             return response()->json([
                 'message' => 'Cannot delete user because related records exist.',
-                'error' => $e->getMessage()
+                'error' => $e->getMessage(),
             ], 409);
         }
     }
@@ -144,7 +186,7 @@ class UserController extends Controller
         $user = User::onlyTrashed()->findOrFail($id);
         $user->restore();
 
-        return response()->json(['message' => 'User restored successfully.', 'user' => $user]);
+        return response()->json(['message' => 'User restored successfully.', 'user' => $user->accountDetails()]);
     }
 
     public function forceDelete(Request $request, int $id): JsonResponse
@@ -154,11 +196,12 @@ class UserController extends Controller
         try {
             $user = User::withTrashed()->findOrFail($id);
             $user->forceDelete();
+
             return response()->json(null, 204);
         } catch (QueryException $e) {
             return response()->json([
                 'message' => 'Cannot permanently delete user because dependent records exist.',
-                'error' => $e->getMessage()
+                'error' => $e->getMessage(),
             ], 409);
         }
     }
@@ -180,6 +223,7 @@ class UserController extends Controller
         $isStaff = $isAdmin || Roles::isAssistant($actor->role);
 
         abort_if($request->has('role') && ! $isAdmin, 403, 'Only administrators can change roles.');
+        abort_if($request->has('trust_badge') && ! $isStaff, 403, 'Only staff can assign trust badges.');
 
         if (! $isStaff && $request->has('verification')) {
             abort_unless(

@@ -2,11 +2,11 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Offer;
 use App\Models\Listing;
+use App\Models\Offer;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 
 class OfferController extends Controller
@@ -50,7 +50,12 @@ class OfferController extends Controller
     public function store(Request $request): JsonResponse
     {
         $buyer = $request->user();
-        abort_unless($buyer->activeRole() === 'buyer', 403);
+        abort_unless($buyer->activeRole() === 'buyer', 403, 'Only buyer accounts can submit offers.');
+        abort_unless(
+            $buyer->isApproved(),
+            403,
+            'Your buyer account is pending approval. You can browse listings now, and bidding unlocks once approved.',
+        );
 
         $validated = $request->validate([
             'listing_id' => 'required|exists:listings,id',
@@ -63,9 +68,16 @@ class OfferController extends Controller
             $listing = Listing::lockForUpdate()->findOrFail($validated['listing_id']);
             abort_unless($listing->stock?->cycle, 409, 'Bidding is closed for this listing.');
             abort_if($listing->stock?->cycle?->farmer_id === $buyer->id, 403, 'You cannot bid on your own listing.');
-            abort_if($this->hasActiveOffer($buyer->id, $listing->id), 422,
-                'You already have an active offer on this lot. Update or withdraw it before bidding again.');
-            abort_if(($listing->status ?? 'available') !== 'available' || $listing->hasAwardedOffer(), 409, 'Bidding is closed for this listing.');
+            abort_if(
+                $this->hasActiveOffer($buyer->id, $listing->id),
+                422,
+                'You already have an active offer on this lot. Update or withdraw it before bidding again.',
+            );
+            abort_if(
+                ($listing->status ?? 'available') !== 'available' || $listing->hasAwardedOffer(),
+                409,
+                'Bidding is closed for this listing.',
+            );
 
             return $listing->offers()->create([
                 ...$validated,
@@ -105,6 +117,13 @@ class OfferController extends Controller
     {
         $user = $request->user();
         abort_unless($user->activeRole() === 'buyer' || $user->actingAsSeller(), 403);
+        if ($user->activeRole() === 'buyer') {
+            abort_unless(
+                $user->isApproved(),
+                403,
+                'Your buyer account must be approved before you can modify offers.',
+            );
+        }
         abort_unless(Offer::visibleTo($user)->whereKey($offer->id)->exists(), 404);
 
         $validated = $user->actingAsSeller()

@@ -1,16 +1,24 @@
-export type Role = "admin" | "assistant" | "manager" | "buyer" | "business_owner";
+export type Role = "admin" | "assistant" | "farmer" | "manager" | "buyer" | "business_owner";
+
+export type PublicSignupRole = Extract<Role, "buyer" | "farmer" | "business_owner">;
+export type OnboardingRole = Extract<Role, "buyer" | "farmer" | "business_owner" | "manager">;
 
 export type VerificationChannel = "email" | "phone";
 
 export type VerificationFlow = "login_2fa" | "register" | "otp_login" | "social_login";
 export type SellerStatus = "not_applied" | "pending" | "approved" | "rejected" | "revoked";
+export type TrustBadge = "id_verified" | "business_verified";
+export type DocumentCategory = "valid_id" | "backup_proof" | "business_paper" | "alternative_proof";
 
 export type Numeric = number | string | null | undefined;
 
-/** One company / farm group per account; sellers and owners must complete it. */
+/** Address, farm name, and company registration fields shared across sign-up and profile forms. */
 export interface BusinessProfileFields {
   company_name?: string | null;
+  farm_name?: string | null;
   business_type?: string | null;
+  registration_number?: string | null;
+  tin?: string | null;
   tin_dti_number?: string | null;
   street?: string | null;
   barangay?: string | null;
@@ -35,6 +43,13 @@ export interface User extends BusinessProfileFields {
   seller_status?: SellerStatus;
   seller_rejection_reason?: string | null;
   verification?: string | null;
+  verification_status?: string | null;
+  verification_reason?: string | null;
+  trust_badge?: TrustBadge | null;
+  invited_branch_id?: number | null;
+  upgraded_to_business_at?: string | null;
+  contact_verified?: boolean;
+  onboarding_complete?: boolean;
   email_verified_at?: string | null;
   phone_verified_at?: string | null;
   full_name?: string;
@@ -50,6 +65,8 @@ export interface Branch {
   manager_id?: number | null;
   name: string;
   address?: string | null;
+  invitation_code?: string | null;
+  invitation_expires_at?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
   owner?: User;
@@ -69,8 +86,15 @@ export interface DocumentRecord {
   id: number;
   user_id: number;
   document_type: string;
+  document_category?: DocumentCategory | null;
+  notes?: string | null;
+  original_name?: string | null;
+  mime_type?: string | null;
+  file_size?: number | null;
+  has_file?: boolean;
   status?: string | null;
   verified_at?: string | null;
+  uploaded_at?: string | null;
   user?: User;
 }
 

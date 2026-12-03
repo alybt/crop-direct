@@ -28,6 +28,10 @@ export function ResetPasswordForm() {
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (password.length < 8) {
+      setError("Password must be at least 8 characters.");
+      return;
+    }
     if (password !== passwordConfirmation) {
       setError("Passwords do not match.");
       return;
@@ -83,7 +87,7 @@ export function ResetPasswordForm() {
           </div>
         </Field>
 
-        <Field label="New password" required hint="At least 6 characters.">
+        <Field label="New password" required hint="At least 8 characters.">
           <div className="relative">
             <Lock
               size={16}
@@ -92,7 +96,7 @@ export function ResetPasswordForm() {
             <Input
               type="password"
               required
-              minLength={6}
+              minLength={8}
               autoComplete="new-password"
               placeholder="••••••••"
               value={password}
@@ -111,7 +115,7 @@ export function ResetPasswordForm() {
             <Input
               type="password"
               required
-              minLength={6}
+              minLength={8}
               autoComplete="new-password"
               placeholder="••••••••"
               value={passwordConfirmation}

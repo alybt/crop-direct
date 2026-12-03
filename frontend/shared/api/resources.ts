@@ -31,6 +31,7 @@ import type {
   Stock,
   User,
   Worker,
+  DocumentCategory,
 } from "@/shared/types";
 
 type Params = Record<string, string | number | boolean | undefined>;
@@ -104,14 +105,37 @@ export function listDocuments(params?: Params): Promise<DocumentRecord[]> {
   return getList<DocumentRecord>("/api/documents", params);
 }
 
-export function createDocument(payload: {
+export async function createDocument(payload: {
   user_id: number;
   challenge_token?: string;
   document_type: string;
+  document_category?: DocumentCategory;
+  notes?: string;
+  file?: File | null;
   status?: string;
   verified_at?: string | null;
 }): Promise<DocumentRecord> {
+  if (payload.file) {
+    const formData = new FormData();
+    formData.append("user_id", String(payload.user_id));
+    formData.append("document_type", payload.document_type);
+    if (payload.document_category) formData.append("document_category", payload.document_category);
+    if (payload.notes?.trim()) formData.append("notes", payload.notes.trim());
+    if (payload.challenge_token) formData.append("challenge_token", payload.challenge_token);
+    if (payload.status) formData.append("status", payload.status);
+    formData.append("file", payload.file);
+
+    const { data } = await api.post<DocumentRecord>("/api/documents", formData, {
+      headers: { "Content-Type": "multipart/form-data" },
+    });
+    return data;
+  }
+
   return postOne<DocumentRecord>("/api/documents", payload);
+}
+
+export async function deleteDocument(documentId: number): Promise<void> {
+  await api.delete(`/api/documents/${documentId}`);
 }
 
 export function updateDocument(
@@ -119,10 +143,6 @@ export function updateDocument(
   payload: Partial<DocumentRecord>,
 ): Promise<DocumentRecord> {
   return patchOne<DocumentRecord>(`/api/documents/${id}`, payload);
-}
-
-export function deleteDocument(id: number): Promise<void> {
-  return remove(`/api/documents/${id}`);
 }
 
 /* -------------------------------------------------------------------------- */

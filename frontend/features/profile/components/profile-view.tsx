@@ -8,18 +8,24 @@ import { useToast } from "@/shared/providers/toast-provider";
 import { useAsync } from "@/shared/hooks/use-async";
 import { useToday } from "@/shared/hooks/use-today";
 import { createDocument, listDocuments, updateUser } from "@/shared/api/resources";
+import { submitSellerApplication } from "@/shared/api/auth";
 import { getErrorMessage } from "@/shared/api/client";
 import {
+  addressOnlyPayload,
   businessProfileFromUser,
   businessProfilePayload,
   hasBusinessProfile,
-  isBusinessProfileComplete,
+  isAddressComplete,
+  isBusinessOwnerProfileComplete,
 } from "@/shared/lib/business-profile";
-import type { BusinessProfileFields, DocumentRecord } from "@/shared/types";
+import type { BusinessProfileFields, DocumentCategory, DocumentRecord } from "@/shared/types";
 import {
+  BACKUP_PROOF_TYPES,
   DOCUMENT_TYPES,
   ROLE_LABELS,
   ROLE_TONES,
+  TRUST_BADGE_LABELS,
+  VALID_ID_TYPES,
   VERIFICATION_LABELS,
   VERIFICATION_TONES,
 } from "@/shared/constants";
@@ -29,7 +35,11 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Avatar } from "@/shared/ui/avatar";
-import { BusinessFields, type BusinessFieldKey } from "@/shared/ui/business-fields";
+import {
+  BusinessFields,
+  type BusinessFieldKey,
+  type BusinessFieldsMode,
+} from "@/shared/ui/business-fields";
 import { Field, Input, Select } from "@/shared/ui/input";
 import { PersonalNameFields } from "@/shared/ui/personal-name-fields";
 import { Modal } from "@/shared/ui/modal";
@@ -50,6 +60,9 @@ import {
   ShieldCheck,
   UserCircle,
 } from "@/shared/ui/icons";
+
+const ACCEPTED_FILE_TYPES = ".jpg,.jpeg,.png,.webp,.pdf";
+const MAX_FILE_BYTES = 5 * 1024 * 1024;
 
 export function ProfileView() {
   const today = useToday();
@@ -79,7 +92,10 @@ export function ProfileView() {
   const [savingPassword, setSavingPassword] = useState(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
 
-  const [documentType, setDocumentType] = useState<string>(DOCUMENT_TYPES[0]);
+  const [documentCategory, setDocumentCategory] = useState<DocumentCategory>("valid_id");
+  const [documentType, setDocumentType] = useState<string>(VALID_ID_TYPES[0]);
+  const [documentFile, setDocumentFile] = useState<File | null>(null);
+  const [documentNotes, setDocumentNotes] = useState("");
   const [savingDocument, setSavingDocument] = useState(false);
   const [documentError, setDocumentError] = useState<string | null>(null);
 
@@ -92,11 +108,26 @@ export function ProfileView() {
     setBusiness(businessProfileFromUser(user ?? {}));
   }, [user]);
 
+  useEffect(() => {
+    if (documentCategory === "valid_id") {
+      setDocumentType(VALID_ID_TYPES[0]);
+    } else if (documentCategory === "backup_proof") {
+      setDocumentType(BACKUP_PROOF_TYPES[0]);
+    } else {
+      setDocumentType(DOCUMENT_TYPES[6] ?? DOCUMENT_TYPES[0]);
+    }
+  }, [documentCategory]);
+
   if (!user) return null;
 
   const verification = user.verification ?? "unverified";
+  const isApproved = verification === "approved" || verification === "verified";
   const currentUser = user;
-  const needsBusinessDetails = user.role === "manager" || user.role === "business_owner";
+  const needsBusinessDetails = user.role === "business_owner";
+  const profileMode: BusinessFieldsMode =
+    user.role === "buyer" || user.role === "farmer" || user.role === "business_owner"
+      ? user.role
+      : "full";
 
   function updateBusiness(key: BusinessFieldKey, value: string) {
     setBusiness((current) => ({ ...current, [key]: value }));
@@ -118,24 +149,42 @@ export function ProfileView() {
       setProfileError("First name, last name, and email are required.");
       return;
     }
-    if (hasBusinessProfile(business) && !isBusinessProfileComplete(business)) {
-      setProfileError("Complete all company/farm group and address fields, or leave them all blank.");
+    if (
+      needsBusinessDetails &&
+      hasBusinessProfile(business) &&
+      !isBusinessOwnerProfileComplete(business)
+    ) {
+      setProfileError(
+        "Complete all company details (name, type, registration number, TIN) and full address.",
+      );
+      return;
+    }
+    if (
+      (currentUser.role === "buyer" || currentUser.role === "farmer") &&
+      hasBusinessProfile(business) &&
+      !isAddressComplete(business)
+    ) {
+      setProfileError("Complete all address fields, or leave them blank.");
       return;
     }
 
     setSavingProfile(true);
     setProfileError(null);
     try {
+      const detailsPayload =
+        currentUser.role === "buyer"
+          ? addressOnlyPayload(business)
+          : currentUser.role === "farmer"
+            ? { ...addressOnlyPayload(business), farm_name: business.farm_name?.trim() || null }
+            : businessProfilePayload(business);
+
       await updateUser(currentUser.id, {
         first_name: firstName.trim(),
         middle_name: middleName.trim() || null,
         last_name: lastName.trim(),
         birthdate: birthdate || null,
         email: email.trim(),
-        // Legacy sellers/owners can update other details before filling this in.
-        ...(hasBusinessProfile(business) || !needsBusinessDetails
-          ? businessProfilePayload(business)
-          : {}),
+        ...(hasBusinessProfile(business) || !needsBusinessDetails ? detailsPayload : {}),
       });
       await refresh();
       setEditing(false);
@@ -148,12 +197,12 @@ export function ProfileView() {
   }
 
   async function savePassword() {
-    if (password.length < 6) {
-      setPasswordError("Use at least 6 characters.");
+    if (password.length < 8) {
+      setPasswordError("Password must be at least 8 characters.");
       return;
     }
     if (password !== confirmPassword) {
-      setPasswordError("The passwords do not match.");
+      setPasswordError("Passwords do not match.");
       return;
     }
     setSavingPassword(true);
@@ -171,23 +220,39 @@ export function ProfileView() {
   }
 
   async function submitDocument() {
+    if (!documentFile) {
+      setDocumentError("Choose a JPG, PNG, WebP, or PDF file to upload.");
+      return;
+    }
+    if (documentFile.size > MAX_FILE_BYTES) {
+      setDocumentError("Each document must be 5 MB or smaller.");
+      return;
+    }
+
     setSavingDocument(true);
     setDocumentError(null);
     try {
       await createDocument({
         user_id: currentUser.id,
         document_type: documentType,
+        document_category: documentCategory,
+        notes: documentNotes.trim() || undefined,
+        file: documentFile,
         status: "pending",
       });
-      if (verification !== "verified") {
-        await updateUser(currentUser.id, { verification: "pending" });
+
+      if (verification === "rejected" || verification === "unverified") {
+        await submitSellerApplication();
         await refresh();
       }
+
       setDocOpen(false);
+      setDocumentFile(null);
+      setDocumentNotes("");
       refetch();
       toast({
-        title: "Document submitted",
-        description: "An administrator will review it shortly.",
+        title: "Document uploaded",
+        description: "Your documents are being checked. We will notify you when approved.",
         variant: "success",
       });
     } catch (reason: unknown) {
@@ -197,12 +262,19 @@ export function ProfileView() {
     }
   }
 
+  const documentOptions =
+    documentCategory === "valid_id"
+      ? VALID_ID_TYPES
+      : documentCategory === "backup_proof"
+        ? BACKUP_PROOF_TYPES
+        : DOCUMENT_TYPES;
+
   return (
     <div className="space-y-6">
       <PageHeader
         eyebrow="Account"
         title="Your profile"
-        description="Keep your contact details accurate and submit verification documents for marketplace trust."
+        description="Keep your contact details accurate, manage verification documents, and check your trust status."
         actions={
           <>
             <Button variant="outline" size="sm" onClick={refetch}>
@@ -224,6 +296,7 @@ export function ProfileView() {
       <div className="grid gap-6 xl:grid-cols-[1fr_1.35fr]">
         <div className="space-y-6">
           <SellerApplicationCard />
+
           <Card>
             <CardContent className="flex flex-col items-center py-8 text-center">
               <Avatar
@@ -235,12 +308,13 @@ export function ProfileView() {
               <h2 className="mt-4 text-xl font-semibold text-stone-900">{displayName(user)}</h2>
               <p className="mt-1 text-sm text-stone-500">{user.email}</p>
               <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
-                <Badge tone={ROLE_TONES[user.role]}>
-                  {ROLE_LABELS[user.role]}
-                </Badge>
+                <Badge tone={ROLE_TONES[user.role]}>{ROLE_LABELS[user.role]}</Badge>
                 <Badge tone={VERIFICATION_TONES[verification] ?? "stone"} dot>
                   {VERIFICATION_LABELS[verification] ?? "Not submitted"}
                 </Badge>
+                {user.trust_badge ? (
+                  <Badge tone="emerald">{TRUST_BADGE_LABELS[user.trust_badge]}</Badge>
+                ) : null}
               </div>
               <p className="mt-4 text-xs text-stone-400">Account #{user.id}</p>
             </CardContent>
@@ -261,7 +335,11 @@ export function ProfileView() {
                 value={user.birthdate ? dateLabel(user.birthdate) : "Not provided"}
               />
               <Detail icon={<Mail size={14} />} label="Email" value={user.email} />
-              <Detail icon={<ShieldCheck size={14} />} label="Role" value={ROLE_LABELS[user.role]} />
+              <Detail
+                icon={<ShieldCheck size={14} />}
+                label="Role"
+                value={ROLE_LABELS[user.role]}
+              />
               <Detail
                 icon={<CheckCircle size={14} />}
                 label="Verification"
@@ -272,29 +350,47 @@ export function ProfileView() {
 
           <Card>
             <CardHeader>
-              <CardTitle>Company &amp; address</CardTitle>
+              <CardTitle>
+                {user.role === "farmer"
+                  ? "Farm & address"
+                  : user.role === "buyer"
+                    ? "Delivery address"
+                    : "Company & address"}
+              </CardTitle>
               <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
                 <Pencil size={13} /> Edit
               </Button>
             </CardHeader>
             <CardContent className="space-y-3 text-sm">
-              {user.company_name || fullAddress ? (
+              {user.company_name || user.farm_name || fullAddress ? (
                 <>
-                  <Detail
-                    icon={<Building size={14} />}
-                    label="Company / farm group"
-                    value={user.company_name || "Not provided"}
-                  />
-                  <Detail
-                    icon={<ShieldCheck size={14} />}
-                    label="Business type"
-                    value={user.business_type || "Not provided"}
-                  />
-                  <Detail
-                    icon={<FileText size={14} />}
-                    label="TIN / DTI no."
-                    value={user.tin_dti_number || "Not provided"}
-                  />
+                  {user.farm_name ? (
+                    <Detail icon={<Building size={14} />} label="Farm name" value={user.farm_name} />
+                  ) : null}
+                  {user.company_name ? (
+                    <Detail
+                      icon={<Building size={14} />}
+                      label="Company / group"
+                      value={user.company_name}
+                    />
+                  ) : null}
+                  {user.business_type ? (
+                    <Detail
+                      icon={<ShieldCheck size={14} />}
+                      label="Business type"
+                      value={user.business_type}
+                    />
+                  ) : null}
+                  {user.registration_number || user.tin_dti_number ? (
+                    <Detail
+                      icon={<FileText size={14} />}
+                      label="Registration no."
+                      value={(user.registration_number || user.tin_dti_number) as string}
+                    />
+                  ) : null}
+                  {user.tin ? (
+                    <Detail icon={<FileText size={14} />} label="TIN" value={user.tin} />
+                  ) : null}
                   <div className="flex items-start justify-between gap-3">
                     <span className="inline-flex items-center gap-2 whitespace-nowrap text-stone-500">
                       <MapPin size={14} /> Address
@@ -306,10 +402,7 @@ export function ProfileView() {
                 </>
               ) : (
                 <p className="text-sm leading-6 text-stone-500">
-                  No company or address details yet.{" "}
-                  {needsBusinessDetails
-                    ? "Add them from Edit profile — sellers and business owners need these details."
-                    : "You can add them from Edit profile."}
+                  No address or profile details saved yet. Use Edit profile to add them.
                 </p>
               )}
             </CardContent>
@@ -321,17 +414,19 @@ export function ProfileView() {
             </CardHeader>
             <CardContent className="space-y-4">
               {passwordError ? <Alert tone="error">{passwordError}</Alert> : null}
-              <Field label="New password" required>
+              <Field label="New password" hint="At least 8 characters" required>
                 <Input
                   type="password"
+                  minLength={8}
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
-                  placeholder="At least 6 characters"
+                  placeholder="At least 8 characters"
                 />
               </Field>
               <Field label="Confirm new password" required>
                 <Input
                   type="password"
+                  minLength={8}
                   value={confirmPassword}
                   onChange={(event) => setConfirmPassword(event.target.value)}
                   placeholder="Repeat the password"
@@ -355,11 +450,12 @@ export function ProfileView() {
               <div>
                 <CardTitle>Verification documents</CardTitle>
                 <p className="mt-1 text-sm text-stone-500">
-                  Buyers need an approved document to bid; business owners need one before managing branches.
+                  Your uploaded IDs and business papers are private — only authorized staff can
+                  view them.
                 </p>
               </div>
               <Button size="sm" onClick={() => setDocOpen(true)}>
-                <Plus size={14} /> Submit document
+                <Plus size={14} /> Upload document
               </Button>
             </CardHeader>
             <CardContent className="space-y-3">
@@ -369,10 +465,10 @@ export function ProfileView() {
                 <EmptyState
                   icon={<FileText size={22} />}
                   title="No documents submitted"
-                  description="Add a government ID, business permit, or other supporting document."
+                  description="Upload a valid ID, backup proof, or business registration paper."
                   action={
                     <Button size="sm" onClick={() => setDocOpen(true)}>
-                      <Plus size={14} /> Submit document
+                      <Plus size={14} /> Upload document
                     </Button>
                   }
                 />
@@ -391,6 +487,7 @@ export function ProfileView() {
                           {document.document_type}
                         </p>
                         <p className="text-[11px] text-stone-400">
+                          {document.original_name ? `${document.original_name} · ` : ""}
                           {document.verified_at
                             ? `Verified ${dateLabel(document.verified_at)}`
                             : "Awaiting review"}
@@ -415,37 +512,16 @@ export function ProfileView() {
             </CardContent>
           </Card>
 
-          <Alert tone={verification === "verified" ? "success" : "info"} title={`Verification: ${VERIFICATION_LABELS[verification] ?? "Not submitted"}`}>
-            {verification === "verified"
-              ? "Your account is verified. Buyers can bid with confidence, and sellers can accept your offers."
-              : "An administrator reviews each document. You can still browse the marketplace while waiting."}
+          <Alert
+            tone={isApproved ? "success" : verification === "rejected" ? "error" : "info"}
+            title={`Verification: ${VERIFICATION_LABELS[verification] ?? "Not submitted"}`}
+          >
+            {isApproved
+              ? "Your account is approved and all features for your role are unlocked."
+              : verification === "rejected"
+                ? `Your documents were not accepted${user.verification_reason ? `: ${user.verification_reason}` : "."} Upload updated documents above to resubmit.`
+                : "Your documents are being checked. We will notify you when your account is approved."}
           </Alert>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>How verification works</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {[
-                { title: "Submit", text: "Upload a document type that proves your identity or business." },
-                { title: "Review", text: "An administrator checks the document and approves or rejects it." },
-                {
-                  title: "Bid or manage",
-                  text: "Verified buyers can bid; verified business owners can create branches and assign managers.",
-                },
-              ].map((step, index) => (
-                <div key={step.title} className="flex gap-3">
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-700 text-[11px] font-bold text-white">
-                    {index + 1}
-                  </span>
-                  <div>
-                    <p className="text-sm font-semibold text-stone-900">{step.title}</p>
-                    <p className="text-xs leading-5 text-stone-500">{step.text}</p>
-                  </div>
-                </div>
-              ))}
-            </CardContent>
-          </Card>
         </div>
       </div>
 
@@ -453,7 +529,7 @@ export function ProfileView() {
         open={editing}
         onClose={() => setEditing(false)}
         title="Edit profile"
-        description="Update your contact details, company/farm group, and address."
+        description="Update your contact details and address."
         footer={
           <>
             <Button variant="outline" onClick={() => setEditing(false)} disabled={savingProfile}>
@@ -491,6 +567,7 @@ export function ProfileView() {
               values={business}
               onChange={updateBusiness}
               required={needsBusinessDetails}
+              mode={profileMode}
             />
           </div>
         </div>
@@ -499,37 +576,65 @@ export function ProfileView() {
       <Modal
         open={docOpen}
         onClose={() => setDocOpen(false)}
-        title="Submit a verification document"
-        description="Choose the document type you are submitting. An administrator will review it for buying or business approval."
+        title="Upload verification document"
+        description="Upload a clear photo or PDF (max 5 MB). Only authorized staff can view your files."
         footer={
           <>
             <Button variant="outline" onClick={() => setDocOpen(false)} disabled={savingDocument}>
               Cancel
             </Button>
-            <Button onClick={submitDocument} loading={savingDocument}>
-              <Plus size={15} /> Submit for review
+            <Button onClick={submitDocument} loading={savingDocument} disabled={!documentFile}>
+              <Plus size={15} /> Upload &amp; submit
             </Button>
           </>
         }
       >
         <div className="space-y-4">
           {documentError ? <Alert tone="error">{documentError}</Alert> : null}
+
+          <Field label="Document category" required>
+            <Select
+              value={documentCategory}
+              onChange={(event) => setDocumentCategory(event.target.value as DocumentCategory)}
+            >
+              <option value="valid_id">Valid ID</option>
+              <option value="backup_proof">Backup proof of identity</option>
+              <option value="business_paper">Business registration paper</option>
+              <option value="alternative_proof">Farm group / alternative proof</option>
+            </Select>
+          </Field>
+
           <Field label="Document type" required>
             <Select
               value={documentType}
               onChange={(event) => setDocumentType(event.target.value)}
             >
-              {DOCUMENT_TYPES.map((type) => (
+              {documentOptions.map((type) => (
                 <option key={type} value={type}>
                   {type}
                 </option>
               ))}
             </Select>
           </Field>
-          <Alert tone="info" title="No file upload in this demo">
-            This records the document type for administrator review. The Laravel API stores document
-            metadata only, not file attachments.
-          </Alert>
+
+          <Field label="Upload file" hint="JPG, PNG, WebP, or PDF (max 5 MB)" required>
+            <Input
+              type="file"
+              accept={ACCEPTED_FILE_TYPES}
+              onChange={(event) => {
+                setDocumentFile(event.target.files?.[0] ?? null);
+                setDocumentError(null);
+              }}
+            />
+          </Field>
+
+          <Field label="Reference / notes" hint="Optional">
+            <Input
+              value={documentNotes}
+              onChange={(event) => setDocumentNotes(event.target.value)}
+              placeholder="Optional ID or certificate number"
+            />
+          </Field>
         </div>
       </Modal>
     </div>

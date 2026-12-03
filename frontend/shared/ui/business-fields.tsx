@@ -1,72 +1,130 @@
-import { BUSINESS_TYPES, PH_REGIONS } from "@/shared/constants";
+import {
+  BUSINESS_REGISTRATION_LABELS,
+  BUSINESS_TYPES,
+  PH_REGIONS,
+} from "@/shared/constants";
 import type { BusinessProfileFields } from "@/shared/types";
 import { Field, Input, Select } from "@/shared/ui/input";
 
 export type BusinessFieldKey = keyof BusinessProfileFields;
+export type BusinessFieldsMode = "buyer" | "farmer" | "business_owner" | "full";
 
 /**
- * Reusable company/farm group and address fields for registration, profile,
- * and admin user forms. Sellers and business owners pass `required` to make
- * the full set mandatory; other roles can leave it blank and fill it later.
+ * Reusable Step 4 & profile fields:
+ * - "buyer": delivery address only
+ * - "farmer": optional farm name + farm location address
+ * - "business_owner" / "full": company details (dynamic reg. no. + TIN) + company address
  */
 export function BusinessFields({
   values,
   onChange,
   required = false,
+  mode = "full",
 }: {
   values: BusinessProfileFields;
   onChange: (key: BusinessFieldKey, value: string) => void;
   required?: boolean;
+  mode?: BusinessFieldsMode;
 }) {
+  const showCompanyFields = mode === "business_owner" || mode === "full";
+  const showFarmName = mode === "farmer";
+  const registrationLabel =
+    (values.business_type && BUSINESS_REGISTRATION_LABELS[values.business_type]) ||
+    "Registration number (DTI, SEC, or CDA)";
+
+  const sectionHeading =
+    mode === "buyer"
+      ? "Delivery address"
+      : mode === "farmer"
+        ? "Farm location"
+        : "Company information & address";
+
+  const sectionDescription =
+    mode === "buyer"
+      ? "Where your crop orders or deliveries will be received."
+      : mode === "farmer"
+        ? "Tell us where your farm is located. No company registration is needed."
+        : required
+          ? "Required for registered businesses with branches and managers."
+          : "Optional — you can add these details later from your profile.";
+
   return (
     <div className="space-y-4">
       <div>
-        <p className="text-sm font-semibold text-stone-900">Company / farm group &amp; address</p>
-        <p className="mt-1 text-xs text-stone-500">
-          {required
-            ? "Required for sellers and business owners. One company per account; use branches for additional sites."
-            : "Optional — you can add these details later from your profile."}
-        </p>
+        <p className="text-sm font-semibold text-stone-900">{sectionHeading}</p>
+        <p className="mt-1 text-xs text-stone-500">{sectionDescription}</p>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Company / farm group name" required={required}>
+      {showFarmName ? (
+        <Field label="Farm name" hint="Optional — you may also use your farm group name.">
           <Input
-            required={required}
-            value={values.company_name ?? ""}
-            onChange={(event) => onChange("company_name", event.target.value)}
-            placeholder="Rosa Mango Group"
-            autoComplete="organization"
+            value={values.farm_name ?? ""}
+            onChange={(event) => onChange("farm_name", event.target.value)}
+            placeholder="e.g., Sanito Family Farm"
           />
         </Field>
-        <Field label="Business type" required={required}>
-          <Select
-            required={required}
-            value={values.business_type ?? ""}
-            onChange={(event) => onChange("business_type", event.target.value)}
-          >
-            <option value="">Select business type</option>
-            {BUSINESS_TYPES.map((type) => (
-              <option key={type} value={type}>
-                {type}
-              </option>
-            ))}
-          </Select>
-        </Field>
-      </div>
+      ) : null}
 
-      <Field
-        label="TIN / DTI registration number"
-        required={required}
-        hint="Tax Identification Number or DTI business registration number."
-      >
-        <Input
-          required={required}
-          value={values.tin_dti_number ?? ""}
-          onChange={(event) => onChange("tin_dti_number", event.target.value)}
-          placeholder="123-456-789-000"
-        />
-      </Field>
+      {showCompanyFields ? (
+        <>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Company / farm group name" required={required}>
+              <Input
+                required={required}
+                value={values.company_name ?? ""}
+                onChange={(event) => onChange("company_name", event.target.value)}
+                placeholder="e.g., Sibugay Crop Producers Corp."
+                autoComplete="organization"
+              />
+            </Field>
+            <Field label="Business type" required={required}>
+              <Select
+                required={required}
+                value={values.business_type ?? ""}
+                onChange={(event) => onChange("business_type", event.target.value)}
+              >
+                <option value="">Select business type</option>
+                {BUSINESS_TYPES.map((type) => (
+                  <option key={type} value={type}>
+                    {type}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field
+              label={registrationLabel}
+              required={required}
+              hint={
+                values.business_type === "Farm Group / Association"
+                  ? "For registered groups (unregistered groups can sign up as Farmer / Seller)."
+                  : undefined
+              }
+            >
+              <Input
+                required={required}
+                value={values.registration_number ?? values.tin_dti_number ?? ""}
+                onChange={(event) => onChange("registration_number", event.target.value)}
+                placeholder="Registration number"
+              />
+            </Field>
+            <Field
+              label="TIN (Tax Identification Number)"
+              required={required}
+              hint="BIR Tax Identification Number."
+            >
+              <Input
+                required={required}
+                value={values.tin ?? ""}
+                onChange={(event) => onChange("tin", event.target.value)}
+                placeholder="123-456-789-000"
+              />
+            </Field>
+          </div>
+        </>
+      ) : null}
 
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Street / house no." required={required}>

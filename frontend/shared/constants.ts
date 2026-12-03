@@ -1,8 +1,9 @@
-import type { CropType, HarvestModel, Role } from "@/shared/types";
+import type { CropType, HarvestModel, Role, TrustBadge } from "@/shared/types";
 
 export const ROLE_LABELS: Record<Role, string> = {
   assistant: "Admin Assistant",
-  manager: "Manager / Seller",
+  farmer: "Farmer / Seller",
+  manager: "Branch Manager",
   buyer: "Buyer / Bidder",
   business_owner: "Business Owner",
   admin: "Administrator",
@@ -10,6 +11,7 @@ export const ROLE_LABELS: Record<Role, string> = {
 
 export const ROLE_SHORT_LABELS: Record<Role, string> = {
   assistant: "Assistant",
+  farmer: "Farmer",
   manager: "Manager",
   buyer: "Buyer",
   business_owner: "Owner",
@@ -18,10 +20,16 @@ export const ROLE_SHORT_LABELS: Record<Role, string> = {
 
 export const ROLE_TONES: Record<Role, "emerald" | "blue" | "mango" | "violet"> = {
   assistant: "blue",
+  farmer: "emerald",
   manager: "mango",
   buyer: "blue",
   business_owner: "emerald",
   admin: "violet",
+};
+
+export const TRUST_BADGE_LABELS: Record<TrustBadge, string> = {
+  id_verified: "ID Verified",
+  business_verified: "Business Verified",
 };
 
 export const EXPENSE_CATEGORIES = [
@@ -121,16 +129,39 @@ export function stageLabel(value?: string | null): string {
 }
 
 export const GRADES = [
-  { value: "Good", label: "Good · Grade 1", description: "Premium, export-quality fruit" },
+  { value: "Good", label: "Good · Grade 1", description: "Premium, export-quality produce" },
   { value: "LO", label: "LO · Grade 2", description: "Local commercial grade" },
   { value: "Disregard", label: "Disregard · Grade 3", description: "Processing / reject grade" },
 ] as const;
 
+/** Section 5.1 — Accepted valid IDs for all account types. */
+export const VALID_ID_TYPES = [
+  "Philippine National ID / Digital National ID",
+  "Philippine Passport",
+  "Driver's License",
+  "Unified Multi-Purpose ID (UMID) / SSS Card",
+  "Professional Regulation Commission (PRC) ID",
+  "Postal Identity Card",
+] as const;
+
+/** Section 5.2 — Backup proof accepted when a user has no standard government ID. */
+export const BACKUP_PROOF_TYPES = [
+  "Barangay Certification",
+  "Farmer Registration ID (e.g., RSBSA)",
+  "Selfie Holding Supporting Document",
+] as const;
+
 export const DOCUMENT_TYPES = [
-  "Government ID",
+  ...VALID_ID_TYPES,
   "Business Permit",
-  "DTI Business Registration",
-  "Barangay Certificate",
+  "DTI Certificate of Business Name Registration",
+  "SEC Certificate & Articles",
+  "CDA Certificate & Articles of Cooperation",
+  "BIR Form 1901",
+  "BIR Form 1903",
+  "Barangay and Mayor's Permit",
+  "Barangay Certification",
+  "Farmer Registration ID (e.g., RSBSA)",
   "Other Supporting Document",
 ] as const;
 
@@ -142,6 +173,72 @@ export const BUSINESS_TYPES = [
   "Farm Group / Association",
   "Other",
 ] as const;
+
+export type BusinessTypeOption = (typeof BUSINESS_TYPES)[number];
+
+/** Section 4 — Registration number label changes with the selected business type. */
+export const BUSINESS_REGISTRATION_LABELS: Record<string, string> = {
+  "Sole Proprietorship": "DTI business name registration number",
+  Partnership: "SEC registration number",
+  Corporation: "SEC registration number",
+  Cooperative: "CDA registration number",
+  "Farm Group / Association": "SEC or CDA registration number",
+  Other: "Registration number as shown on the document",
+};
+
+/** Section 5.3 — Required business papers per business type. */
+export const BUSINESS_PAPER_REQUIREMENTS: Record<
+  string,
+  { agency: string; documents: string[] }
+> = {
+  "Sole Proprietorship": {
+    agency: "DTI",
+    documents: [
+      "DTI Certificate of Business Name Registration",
+      "BIR Form 1901",
+      "Barangay and Mayor's Permit",
+    ],
+  },
+  Partnership: {
+    agency: "SEC",
+    documents: [
+      "SEC Certificate + Articles of Partnership",
+      "BIR Form 1903",
+      "Barangay and Mayor's Permit",
+    ],
+  },
+  Corporation: {
+    agency: "SEC",
+    documents: [
+      "SEC Certificate + Articles of Incorporation",
+      "BIR Form 1903",
+      "Barangay and Mayor's Permit",
+    ],
+  },
+  Cooperative: {
+    agency: "CDA",
+    documents: [
+      "CDA Certificate + Articles of Cooperation",
+      "BIR Form 1903",
+      "Barangay and Mayor's Permit",
+    ],
+  },
+  "Farm Group / Association": {
+    agency: "SEC / CDA",
+    documents: [
+      "SEC or CDA Registration Certificate",
+      "BIR Form 1903",
+      "Barangay and Mayor's Permit",
+    ],
+  },
+  Other: {
+    agency: "Government Registration",
+    documents: [
+      "Government Registration Certificate",
+      "Barangay and Mayor's Permit",
+    ],
+  },
+};
 
 export const PH_REGIONS = [
   "NCR — National Capital Region",
@@ -355,8 +452,9 @@ export const DEAL_STATUS_LABELS: Record<string, string> = {
 };
 
 export const VERIFICATION_LABELS: Record<string, string> = {
+  approved: "Approved",
   verified: "Verified",
-  pending: "Pending review",
+  pending: "Pending approval",
   rejected: "Rejected",
   unverified: "Not submitted",
 };
@@ -439,6 +537,7 @@ export const VERIFICATION_TONES: Record<
   string,
   "emerald" | "amber" | "stone" | "red" | "blue" | "violet"
 > = {
+  approved: "emerald",
   verified: "emerald",
   pending: "amber",
   rejected: "red",
@@ -456,7 +555,7 @@ export const DEMO_ACCOUNTS = [
     role: "Manager",
     email: "manager@cropdirect.ph",
     password: "password123",
-    note: "Seeded mango cycle, harvest, offers and deals",
+    note: "Seeded crop cycle, harvest, offers and deals",
   },
   {
     role: "Buyer",
@@ -474,7 +573,7 @@ export const DEMO_ACCOUNTS = [
     role: "Admin",
     email: "admin@cropdirect.ph",
     password: "password123",
-    note: "Verify buyers and approve discounts",
+    note: "Verify accounts and approve discounts",
   },
 ] as const;
 
@@ -494,7 +593,6 @@ export const YIELD_PER_PLANT_REFERENCE: readonly {
   lowKg: number;
   highKg: number;
 }[] = [
-  // Same ~100-150 kg per mature tree guidance the manager cycle form already shows.
   { keyword: "mango", label: "Mango tree", lowKg: 100, highKg: 150 },
 ];
 

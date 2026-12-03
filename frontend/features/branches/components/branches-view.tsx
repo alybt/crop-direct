@@ -12,6 +12,11 @@ import {
   listUsers,
   updateBranch,
 } from "@/shared/api/resources";
+import {
+  regenerateBranchInvite,
+  reviewBranchManager,
+  type BranchWithPending,
+} from "@/shared/api/auth";
 import { getErrorMessage } from "@/shared/api/client";
 import type { Branch, User } from "@/shared/types";
 import { VERIFICATION_LABELS } from "@/shared/constants";
@@ -30,16 +35,17 @@ import {
   ArrowRight,
   Building,
   CheckCircle,
-  Pencil,
   MapPin,
+  Pencil,
   Plus,
   RefreshCw,
   Trash,
   Users,
+  X,
 } from "@/shared/ui/icons";
 
 interface BranchData {
-  branches: Branch[];
+  branches: BranchWithPending[];
   managers: User[];
   owners: User[];
 }
@@ -50,34 +56,134 @@ export function BranchesView() {
   const [editing, setEditing] = useState<Branch | null>(null);
   const [creating, setCreating] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [regenId, setRegenId] = useState<number | null>(null);
+  const [reviewingManagerId, setReviewingManagerId] = useState<number | null>(null);
+  const [rejectingManager, setRejectingManager] = useState<{
+    branch: BranchWithPending;
+    manager: User;
+  } | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
+  const [rejectError, setRejectError] = useState<string | null>(null);
 
   const isAdmin = user?.role === "admin";
   const isOwner = user?.role === "business_owner";
   const isManager = user?.role === "manager";
-  const canManage = isAdmin || (isOwner && user?.verification === "verified");
-  const pendingOwner = isOwner && user?.verification !== "verified";
+  const isApprovedOwner =
+    isOwner && (user?.verification === "approved" || user?.verification === "verified");
+  const canManage = isAdmin || isApprovedOwner;
+  const pendingOwner = isOwner && !isApprovedOwner;
 
   const { data, loading, error, refetch } = useAsync<BranchData>(async () => {
-    if (!user) return { branches: [], managers: [], owners: [] };
+    if (!user || pendingOwner) return { branches: [], managers: [], owners: [] };
     const [branches, managers, owners] = await Promise.all([
-      listBranches(),
+      listBranches() as Promise<BranchWithPending[]>,
       canManage ? listUsers({ role: "manager" }) : Promise.resolve([]),
       isAdmin ? listUsers({ role: "business_owner" }) : Promise.resolve([]),
     ]);
     return { branches, managers, owners };
-  }, [user?.id, user?.role, user?.verification]);
+  }, [user?.id, user?.role, user?.verification, pendingOwner, canManage, isAdmin]);
 
   const branches = useMemo(() => data?.branches ?? [], [data]);
-  const managers = useMemo(() => data?.managers ?? [], [data]);
+  const managers = useMemo(
+    () =>
+      (data?.managers ?? []).filter(
+        (m) => m.verification === "approved" || m.verification === "verified",
+      ),
+    [data],
+  );
   const owners = useMemo(() => data?.owners ?? [], [data]);
 
   const assigned = branches.filter((branch) => branch.manager_id).length;
-  const leadManagerIds = new Set(branches.map((branch) => branch.manager_id).filter(Boolean));
+  const pendingManagerCount = branches.reduce(
+    (sum, branch) => sum + (branch.pending_managers?.length ?? 0),
+    0,
+  );
 
   function managerName(branch: Branch): string {
     if (branch.manager) return displayName(branch.manager);
     const manager = managers.find((item) => item.id === branch.manager_id);
     return manager ? displayName(manager) : "Unassigned";
+  }
+
+  async function copyCode(code: string) {
+    try {
+      await navigator.clipboard.writeText(code);
+      toast({
+        title: "Invitation code copied",
+        description: `Share ${code} with your branch manager so they can sign up.`,
+        variant: "success",
+      });
+    } catch {
+      toast({ title: "Invitation code", description: code, variant: "info" });
+    }
+  }
+
+  async function handleRegenerateInvite(branch: BranchWithPending) {
+    setRegenId(branch.id);
+    try {
+      const updated = await regenerateBranchInvite(branch.id);
+      toast({
+        title: "New invitation code ready",
+        description: updated.invitation_code ?? "Code refreshed.",
+        variant: "success",
+      });
+      refetch();
+    } catch (reason: unknown) {
+      toast({
+        title: "Could not refresh invitation code",
+        description: getErrorMessage(reason),
+        variant: "error",
+      });
+    } finally {
+      setRegenId(null);
+    }
+  }
+
+  async function handleApproveManager(branch: BranchWithPending, manager: User) {
+    setReviewingManagerId(manager.id);
+    try {
+      await reviewBranchManager(branch.id, manager.id, { status: "approved" });
+      toast({
+        title: "Manager approved",
+        description: `${displayName(manager)} is now assigned to ${branch.name}.`,
+        variant: "success",
+      });
+      refetch();
+    } catch (reason: unknown) {
+      toast({
+        title: "Could not approve manager",
+        description: getErrorMessage(reason),
+        variant: "error",
+      });
+    } finally {
+      setReviewingManagerId(null);
+    }
+  }
+
+  async function handleConfirmRejectManager() {
+    if (!rejectingManager) return;
+    const reason = rejectReason.trim();
+    if (!reason) {
+      setRejectError("Enter a brief reason for rejecting this manager request.");
+      return;
+    }
+
+    setReviewingManagerId(rejectingManager.manager.id);
+    setRejectError(null);
+    try {
+      await reviewBranchManager(rejectingManager.branch.id, rejectingManager.manager.id, {
+        status: "rejected",
+        reason,
+      });
+      toast({ title: "Manager request rejected", variant: "info" });
+      setRejectingManager(null);
+      setRejectReason("");
+      refetch();
+    } catch (err: unknown) {
+      setRejectError(getErrorMessage(err));
+    } finally {
+      setReviewingManagerId(null);
+    }
   }
 
   async function remove(branch: Branch) {
@@ -88,7 +194,11 @@ export function BranchesView() {
       toast({ title: "Branch deleted", variant: "success" });
       refetch();
     } catch (reason: unknown) {
-      toast({ title: "Could not delete branch", description: getErrorMessage(reason), variant: "error" });
+      toast({
+        title: "Could not delete branch",
+        description: getErrorMessage(reason),
+        variant: "error",
+      });
     } finally {
       setBusyId(null);
     }
@@ -115,7 +225,7 @@ export function BranchesView() {
         description={
           isManager
             ? "The branches where you are the assigned manager."
-            : "Create branches, assign one manager to each, and keep your whole network in view."
+            : "Create branches, share invitation codes with managers, and approve incoming manager requests."
         }
         actions={
           <>
@@ -134,8 +244,12 @@ export function BranchesView() {
       {pendingOwner ? (
         <Alert tone="warning" title="Business approval pending">
           Your verification is {VERIFICATION_LABELS[user.verification ?? "pending"]?.toLowerCase()}.
-          You can preview branches now, but creating and editing them opens once an admin approves
-          your business documents. Check your <Link href="/profile" className="font-semibold underline">profile</Link> for details.
+          Creating branches and inviting managers unlocks once an admin approves your business
+          documents. Check your{" "}
+          <Link href="/profile" className="font-semibold underline">
+            profile
+          </Link>{" "}
+          for details.
         </Alert>
       ) : null}
 
@@ -146,7 +260,11 @@ export function BranchesView() {
       ) : null}
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Total branches" value={String(branches.length)} icon={<Building size={17} />} />
+        <StatCard
+          label="Total branches"
+          value={String(branches.length)}
+          icon={<Building size={17} />}
+        />
         <StatCard
           label="With a manager"
           value={String(assigned)}
@@ -157,14 +275,14 @@ export function BranchesView() {
         <StatCard
           label="Unassigned"
           value={String(branches.length - assigned)}
-          hint="Waiting for a manager"
+          hint="Open for invitation"
           icon={<Users size={17} />}
           tone="amber"
         />
         <StatCard
-          label="Leading managers"
-          value={String(leadManagerIds.size)}
-          hint="Managers across your branches"
+          label="Pending managers"
+          value={String(pendingManagerCount)}
+          hint="Waiting for your approval"
           icon={<Users size={17} />}
           tone="blue"
         />
@@ -178,7 +296,7 @@ export function BranchesView() {
           title="No branches yet"
           description={
             canManage
-              ? "Add your first branch and assign a manager to lead it."
+              ? "Add your first branch — CropDirect will automatically create an invitation code for its manager."
               : "No branch has been assigned to you yet."
           }
           action={
@@ -193,6 +311,8 @@ export function BranchesView() {
         <div className="grid gap-4 xl:grid-cols-2">
           {branches.map((branch) => {
             const owner = branch.owner ?? owners.find((item) => item.id === branch.owner_id);
+            const pendingManagers = branch.pending_managers ?? [];
+
             return (
               <Card key={branch.id}>
                 <Link
@@ -237,7 +357,98 @@ export function BranchesView() {
                     </span>
                   </CardContent>
                 </Link>
+
                 <CardContent className="space-y-4">
+                  {/* Manager Invitation Code (only when branch has no manager yet) */}
+                  {canManage && !branch.manager_id ? (
+                    <div className="rounded-xl border border-brand-200 bg-brand-50/50 p-3.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-brand-800">
+                            Manager invitation code
+                          </p>
+                          <p className="mt-1 font-mono text-base font-bold tracking-wider text-stone-900">
+                            {branch.invitation_code || "No active code"}
+                          </p>
+                          {branch.invitation_expires_at ? (
+                            <p className="text-[11px] text-stone-500">
+                              Valid until {dateLabel(branch.invitation_expires_at)}
+                            </p>
+                          ) : null}
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {branch.invitation_code ? (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => copyCode(branch.invitation_code as string)}
+                            >
+                              Copy code
+                            </Button>
+                          ) : null}
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            loading={regenId === branch.id}
+                            onClick={() => handleRegenerateInvite(branch)}
+                          >
+                            <RefreshCw size={13} /> New code
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {/* Pending Manager Requests */}
+                  {canManage && pendingManagers.length > 0 ? (
+                    <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/60 p-3.5">
+                      <p className="text-xs font-semibold text-amber-950">
+                        Pending manager requests ({pendingManagers.length})
+                      </p>
+                      <ul className="space-y-2">
+                        {pendingManagers.map((candidate) => (
+                          <li
+                            key={candidate.id}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white p-2.5 text-xs shadow-sm"
+                          >
+                            <div className="min-w-0">
+                              <p className="font-semibold text-stone-900">
+                                {displayName(candidate)}
+                              </p>
+                              <p className="truncate text-[11px] text-stone-500">
+                                {candidate.email}
+                                {candidate.phone ? ` · ${candidate.phone}` : ""}
+                              </p>
+                            </div>
+                            <div className="flex gap-1.5">
+                              <Button
+                                size="sm"
+                                loading={reviewingManagerId === candidate.id}
+                                disabled={Boolean(branch.manager_id)}
+                                onClick={() => handleApproveManager(branch, candidate)}
+                              >
+                                <CheckCircle size={13} /> Approve
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={reviewingManagerId === candidate.id}
+                                onClick={() => {
+                                  setRejectingManager({ branch, manager: candidate });
+                                  setRejectReason("");
+                                  setRejectError(null);
+                                }}
+                                className="text-red-600 hover:bg-red-50"
+                              >
+                                <X size={13} /> Reject
+                              </Button>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+
                   <p className="text-[11px] text-stone-400">
                     Branch #{branch.id}
                     {branch.created_at ? ` · Added ${dateLabel(branch.created_at)}` : ""}
@@ -281,6 +492,51 @@ export function BranchesView() {
           refetch();
         }}
       />
+
+      <Modal
+        open={Boolean(rejectingManager)}
+        onClose={() => {
+          setRejectingManager(null);
+          setRejectReason("");
+          setRejectError(null);
+        }}
+        title={`Reject ${rejectingManager ? displayName(rejectingManager.manager) : "manager"}`}
+        description="Provide a short reason for declining this manager request."
+        footer={
+          <>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setRejectingManager(null);
+                setRejectReason("");
+                setRejectError(null);
+              }}
+              disabled={reviewingManagerId !== null}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={handleConfirmRejectManager}
+              loading={reviewingManagerId !== null}
+              className="bg-red-600 text-white hover:bg-red-700"
+            >
+              Confirm rejection
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          {rejectError ? <Alert tone="error">{rejectError}</Alert> : null}
+          <Field label="Reason" required>
+            <Input
+              required
+              value={rejectReason}
+              onChange={(event) => setRejectReason(event.target.value)}
+              placeholder="e.g., Incorrect branch or unverified details."
+            />
+          </Field>
+        </div>
+      </Modal>
     </div>
   );
 }
@@ -344,7 +600,13 @@ function BranchFormModal({
         toast({ title: "Branch updated", variant: "success" });
       } else {
         await createBranch(payload);
-        toast({ title: "Branch created", variant: "success" });
+        toast({
+          title: "Branch created",
+          description: managerId
+            ? "Manager assigned to the new branch."
+            : "An invitation code was generated for your branch manager.",
+          variant: "success",
+        });
       }
       onSaved();
     } catch (reason: unknown) {
@@ -359,7 +621,11 @@ function BranchFormModal({
       open={open}
       onClose={onClose}
       title={branch ? `Edit ${branch.name}` : "Add a branch"}
-      description={branch ? "Update the branch details or its assigned manager." : "Add a site to your branch network."}
+      description={
+        branch
+          ? "Update the branch details or its assigned manager."
+          : "Add a site to your branch network. Leave manager unassigned to generate an invitation code."
+      }
       footer={
         <>
           <Button variant="outline" onClick={onClose} disabled={saving}>
@@ -378,7 +644,7 @@ function BranchFormModal({
           <Input
             value={name}
             onChange={(event) => setName(event.target.value)}
-            placeholder="La Paz Mango Branch"
+            placeholder="e.g., La Paz Crop Branch"
           />
         </Field>
         <Field label="Address" hint="Optional">
@@ -400,9 +666,12 @@ function BranchFormModal({
             </Select>
           </Field>
         ) : null}
-        <Field label="Branch manager" hint="One manager per branch; leave unassigned if needed.">
+        <Field
+          label="Branch manager"
+          hint="One manager per branch. Leave unassigned to invite a new manager with a code."
+        >
           <Select value={managerId} onChange={(event) => setManagerId(event.target.value)}>
-            <option value="">Unassigned</option>
+            <option value="">Unassigned (generate invitation code)</option>
             {managers.map((manager) => (
               <option key={manager.id} value={manager.id}>
                 {displayName(manager)} · {manager.email}
