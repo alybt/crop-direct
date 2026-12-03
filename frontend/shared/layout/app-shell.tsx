@@ -276,8 +276,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </main>
 
         <footer className="mx-auto w-full max-w-7xl px-4 pb-8 pt-2 text-center text-[11px] text-stone-400 sm:px-6 lg:px-8">
-          CropDirect · Payments are recorded for tracking only. CropDirect does not process money
-          transfers.
+          {pathname === "/profile"
+            ? "CropDirect · Account & verification records are protected."
+            : "CropDirect · Payments are recorded for tracking only. CropDirect does not process money transfers."}
         </footer>
       </div>
     </div>

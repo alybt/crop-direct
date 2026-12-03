@@ -295,7 +295,7 @@ export function OffersView() {
             />
           ) : (
             <Card className="overflow-hidden rounded-[20px]">
-              <TableWrap className="rounded-none">
+              <div className="w-full overflow-x-auto">
                 <table className="w-full min-w-[1050px] border-collapse text-left text-sm">
                   <THead>
                     <TR className="hover:bg-transparent">
@@ -386,7 +386,7 @@ export function OffersView() {
                     })}
                   </TBody>
                 </table>
-              </TableWrap>
+              </div>
               <div className="flex flex-col gap-3 border-t border-stone-100 bg-stone-50/40 px-6 py-4 text-sm text-stone-500 sm:flex-row sm:items-center sm:justify-between">
                 <span>
                   Showing <strong className="font-semibold text-stone-800">{filteredBuyerOffers.length}</strong>{" "}

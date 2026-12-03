@@ -170,6 +170,24 @@ export async function submitSellerApplication(): Promise<User> {
   return data;
 }
 
+export interface IssuedSellerCode {
+  code: string;
+  recipient_email: string;
+  expires_at: string;
+}
+
+export async function issueSellerCode(recipientEmail: string): Promise<IssuedSellerCode> {
+  const { data } = await api.post<IssuedSellerCode>("/api/seller-codes", {
+    recipient_email: recipientEmail,
+  });
+  return data;
+}
+
+export async function redeemSellerCode(code: string): Promise<User> {
+  const { data } = await api.post<User>("/api/seller-codes/redeem", { code });
+  return data;
+}
+
 export async function listSellerApplications(): Promise<SellerApplication[]> {
   const { data } = await api.get<SellerApplication[]>("/api/seller-applications");
   return data;

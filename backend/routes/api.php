@@ -33,6 +33,7 @@ use App\Http\Controllers\RefundController;
 use App\Http\Controllers\PayrexController;
 use App\Http\Controllers\ChatController;
 use App\Http\Controllers\SellerApplicationController;
+use App\Http\Controllers\SellerCodeController;
 use App\Http\Middleware\SellerWorkspace;
 use App\Http\Middleware\TransactionAccess;
 
@@ -62,6 +63,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::patch('/user/active-role', [AuthController::class, 'switchRole']);
     Route::post('/seller-application', [SellerApplicationController::class, 'store']);
+    Route::post('/seller-codes', [SellerCodeController::class, 'issue'])->middleware('throttle:10,1');
+    Route::post('/seller-codes/redeem', [SellerCodeController::class, 'redeem'])->middleware('throttle:10,1');
     Route::middleware('can:administer-accounts')->group(function () {
         Route::get('/seller-applications', [SellerApplicationController::class, 'index']);
         Route::patch('/seller-applications/{user}', [SellerApplicationController::class, 'review']);
