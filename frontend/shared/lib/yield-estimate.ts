@@ -48,6 +48,22 @@ export interface YieldEstimate {
   source: YieldSource;
 }
 
+export type CycleYieldForecastModel =
+  | "trend"
+  | "historical-average"
+  | "reference"
+  | "mixed"
+  | "incomplete";
+
+export interface CycleYieldForecast {
+  lowKg: number | null;
+  expectedKg: number | null;
+  highKg: number | null;
+  complete: boolean;
+  recordsUsed: number;
+  model: CycleYieldForecastModel;
+}
+
 export type YieldCheckStatus = "no-estimate" | "within" | "below" | "above";
 
 export interface YieldCheck {
@@ -196,6 +212,92 @@ export function estimateYield(basis: CropYieldBasis[]): YieldEstimate {
     highKg: sum((crop) => crop.highPerPlantKg),
     complete,
     source,
+  };
+}
+
+function forecastPerPlantKg(crop: CropYieldBasis): number | null {
+  const average = crop.averagePerPlantKg;
+  if (average === null || crop.samples.length < 3) return average;
+
+  const samples = [...crop.samples].sort((a, b) => {
+    const aDate = a.dateFrom ? Date.parse(a.dateFrom) : Number.NaN;
+    const bDate = b.dateFrom ? Date.parse(b.dateFrom) : Number.NaN;
+    if (Number.isFinite(aDate) && Number.isFinite(bDate) && aDate !== bDate) {
+      return aDate - bDate;
+    }
+    return a.cycleId - b.cycleId;
+  });
+
+  const count = samples.length;
+  const meanX = (count - 1) / 2;
+  const meanY = samples.reduce((sum, sample) => sum + sample.perPlantKg, 0) / count;
+  const denominator = samples.reduce((sum, _, index) => sum + (index - meanX) ** 2, 0);
+  if (denominator === 0) return average;
+
+  const slope =
+    samples.reduce(
+      (sum, sample, index) => sum + (index - meanX) * (sample.perPlantKg - meanY),
+      0,
+    ) / denominator;
+  const projected = meanY + slope * (count - meanX);
+  const low = crop.lowPerPlantKg ?? average;
+  const high = crop.highPerPlantKg ?? average;
+
+  return round(Math.min(high, Math.max(low, projected)));
+}
+
+/**
+ * Forecasts the next cycle from completed same-crop harvests. A linear trend
+ * is used after three samples and kept within the observed yield range;
+ * otherwise the historical average or starter reference is used.
+ */
+export function forecastCycleYield(basis: CropYieldBasis[]): CycleYieldForecast {
+  const planted = basis.filter((crop) => crop.plants > 0);
+  const complete =
+    planted.length > 0 &&
+    planted.every(
+      (crop) =>
+        crop.averagePerPlantKg !== null &&
+        crop.lowPerPlantKg !== null &&
+        crop.highPerPlantKg !== null,
+    );
+  const recordsUsed = planted.reduce((sum, crop) => sum + crop.samples.length, 0);
+
+  if (!complete) {
+    return {
+      lowKg: null,
+      expectedKg: null,
+      highKg: null,
+      complete: false,
+      recordsUsed,
+      model: "incomplete",
+    };
+  }
+
+  const hasHistory = planted.some((crop) => crop.samples.length > 0);
+  const hasReference = planted.some((crop) => crop.source === "reference");
+  const hasTrend = planted.some((crop) => crop.samples.length >= 3);
+  const model: CycleYieldForecastModel = hasHistory && hasReference
+    ? "mixed"
+    : hasTrend
+      ? "trend"
+      : hasHistory
+        ? "historical-average"
+        : "reference";
+
+  return {
+    lowKg: round(
+      planted.reduce((sum, crop) => sum + crop.plants * (crop.lowPerPlantKg ?? 0), 0),
+    ),
+    expectedKg: round(
+      planted.reduce((sum, crop) => sum + crop.plants * (forecastPerPlantKg(crop) ?? 0), 0),
+    ),
+    highKg: round(
+      planted.reduce((sum, crop) => sum + crop.plants * (crop.highPerPlantKg ?? 0), 0),
+    ),
+    complete: true,
+    recordsUsed,
+    model,
   };
 }
 

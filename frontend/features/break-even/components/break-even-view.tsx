@@ -24,7 +24,7 @@ import {
   trueNetProfit,
 } from "@/shared/lib/finance";
 import { cycleCropNamesLabel, cycleCropSummary } from "@/shared/lib/cycles";
-import { buildYieldBasis, estimateYield } from "@/shared/lib/yield-estimate";
+import { buildYieldBasis, estimateYield, forecastCycleYield } from "@/shared/lib/yield-estimate";
 import { dateLabel, kg, num, percent, peso } from "@/shared/lib/format";
 import { YieldBasisPanel } from "@/features/break-even/components/yield-basis-panel";
 import { PageHeader } from "@/shared/ui/page-header";
@@ -62,6 +62,7 @@ export function BreakEvenView() {
   const [yieldInput, setYieldInput] = useState("");
   const [profitInput, setProfitInput] = useState("");
   const [transportInput, setTransportInput] = useState("0");
+  const [forecastPriceInput, setForecastPriceInput] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [metrics, setMetrics] = useState<CycleMetric | null>(null);
@@ -79,6 +80,7 @@ export function BreakEvenView() {
   // Plants x yield-per-plant basis, learned from the manager's own finished cycles.
   const yieldBasis = useMemo(() => buildYieldBasis(cycle, cycles ?? []), [cycle, cycles]);
   const yieldEstimate = useMemo(() => estimateYield(yieldBasis), [yieldBasis]);
+  const cycleForecast = useMemo(() => forecastCycleYield(yieldBasis), [yieldBasis]);
 
   useEffect(() => {
     if (!cycle) return;
@@ -89,6 +91,11 @@ export function BreakEvenView() {
     );
     setProfitInput(String(num(cycle.calculator?.desired_profit ?? cycle.target_profit ?? 0)));
     setTransportInput("0");
+    setForecastPriceInput(
+      cycle.calculator?.target_selling_price_per_kg
+        ? String(num(cycle.calculator.target_selling_price_per_kg))
+        : "",
+    );
     setSaveError(null);
   }, [cycle, yieldEstimate]);
 
@@ -142,6 +149,25 @@ export function BreakEvenView() {
   const projectedNet = trueNetProfit(projectedRevenue, puhunan, transport);
   const projectedRoi = roi(projectedNet, puhunan);
   const projectedMargin = profitMargin(projectedNet, projectedRevenue);
+  const forecastPrice = Number(forecastPriceInput) || 0;
+  const forecastScenarios =
+    cycleForecast.complete &&
+    cycleForecast.lowKg !== null &&
+    cycleForecast.expectedKg !== null &&
+    cycleForecast.highKg !== null
+      ? [
+          { label: "Conservative", yieldKg: cycleForecast.lowKg },
+          { label: "Expected", yieldKg: cycleForecast.expectedKg },
+          { label: "Optimistic", yieldKg: cycleForecast.highKg },
+        ].map((scenario) => ({
+          ...scenario,
+          net: trueNetProfit(
+            grossPayout(forecastPrice, scenario.yieldKg),
+            puhunan,
+            transport,
+          ),
+        }))
+      : [];
 
   const scenarios = (() => {
     if (yieldKg <= 0) return [];
@@ -499,6 +525,104 @@ export function BreakEvenView() {
                       Where each peso of the target price goes.
                     </p>
                   </div>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <div>
+                    <CardTitle>AI-assisted yield &amp; profit forecast</CardTitle>
+                    <p className="mt-1 text-sm text-stone-500">
+                      Uses completed same-crop harvests and your recorded cycle costs.
+                    </p>
+                  </div>
+                  <Badge
+                    tone={
+                      cycleForecast.model === "trend"
+                        ? "emerald"
+                        : cycleForecast.model === "incomplete"
+                          ? "amber"
+                          : "blue"
+                    }
+                  >
+                    {cycleForecast.model === "trend"
+                      ? "Trend model"
+                      : cycleForecast.model === "historical-average"
+                        ? "History"
+                        : cycleForecast.model === "reference"
+                          ? "Reference"
+                          : cycleForecast.model === "mixed"
+                            ? "Mixed data"
+                            : "Needs data"}
+                  </Badge>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <Field
+                    label="Assumed selling price (₱/kg)"
+                    hint="Enter a likely offer or market price. CropDirect does not predict prices."
+                  >
+                    <Input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={forecastPriceInput}
+                      onChange={(event) => setForecastPriceInput(event.target.value)}
+                      placeholder="e.g. 80"
+                    />
+                  </Field>
+
+                  {forecastScenarios.length > 0 ? (
+                    <>
+                      <div className="grid gap-3 sm:grid-cols-3">
+                        {forecastScenarios.map((scenario) => (
+                          <div key={scenario.label} className="rounded-xl bg-stone-50 p-4">
+                            <p className="text-xs font-medium text-stone-500">
+                              {scenario.label}
+                            </p>
+                            <p className="mt-1 text-sm font-semibold text-stone-900">
+                              {kg(scenario.yieldKg, 0)}
+                            </p>
+                            <p className="text-[11px] text-stone-500">estimated yield</p>
+                            <p
+                              className={`mt-3 text-sm font-semibold ${
+                                scenario.net >= 0 ? "text-emerald-700" : "text-red-600"
+                              }`}
+                            >
+                              {forecastPrice > 0 ? peso(scenario.net) : "—"}
+                            </p>
+                            <p className="text-[11px] text-stone-500">estimated net profit</p>
+                          </div>
+                        ))}
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          setYieldInput(String(cycleForecast.expectedKg ?? ""))
+                        }
+                      >
+                        <Leaf size={14} /> Use expected yield in calculator
+                      </Button>
+                    </>
+                  ) : (
+                    <Alert tone="info" title="Not enough yield data yet">
+                      Add plant counts and recorded harvests to completed cycles for these crops.
+                      A starter reference can be used when one is available.
+                    </Alert>
+                  )}
+
+                  <p className="text-xs leading-5 text-stone-500">
+                    {cycleForecast.model === "trend"
+                      ? `A local linear trend uses ${cycleForecast.recordsUsed} completed crop-cycle records, and keeps the forecast within observed yields.`
+                      : cycleForecast.model === "historical-average"
+                        ? `Using the historical average from ${cycleForecast.recordsUsed} completed crop-cycle record${cycleForecast.recordsUsed === 1 ? "" : "s"}; more cycles are needed to estimate a trend.`
+                        : cycleForecast.model === "reference"
+                          ? "Using starter crop references because there is no completed farm harvest history yet."
+                          : cycleForecast.model === "mixed"
+                            ? `Combines ${cycleForecast.recordsUsed} completed crop-cycle records with starter references where farm history is missing.`
+                            : "Forecasts are estimates, not guarantees. Record completed harvests to build a useful forecast."}
+                  </p>
                 </CardContent>
               </Card>
 
