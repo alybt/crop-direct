@@ -109,6 +109,9 @@ class BranchController extends Controller
         $validated['owner_id'] = $this->isAdmin($user)
             ? $validated['owner_id']
             : $user->id;
+        $validated['farm_business_id'] = FarmBusiness::where('owner_user_id', $validated['owner_id'])
+            ->orderBy('id')
+            ->value('id');
 
         $branch = Branch::create($validated);
 

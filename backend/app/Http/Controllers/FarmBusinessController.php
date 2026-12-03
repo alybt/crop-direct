@@ -40,6 +40,7 @@ class FarmBusinessController extends Controller
         $user = $request->user();
         $businesses = FarmBusiness::with(['branches', 'workers'])
             ->where('owner_user_id', $user->id)
+            ->orderBy('id')
             ->get();
 
         // Attach managers per business
