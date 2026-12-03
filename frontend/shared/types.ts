@@ -37,6 +37,7 @@ export interface User extends BusinessProfileFields {
   verification?: string | null;
   email_verified_at?: string | null;
   phone_verified_at?: string | null;
+  created_at?: string | null;
   full_name?: string;
   documents?: DocumentRecord[];
   ownedBranches?: Branch[];

@@ -11,6 +11,7 @@ import {
   listCycles,
   listDeals,
   listDocuments,
+  listDiscountVerifications,
   listFarmBusinesses,
   listListings,
   listOffers,
@@ -32,6 +33,7 @@ import type {
   Branch,
   Cycle,
   Deal,
+  DiscountVerification,
   DocumentRecord,
   FarmBusiness,
   Listing,
@@ -78,7 +80,6 @@ import {
   OFFER_STATUS_LABELS,
   OFFER_STATUS_TONES,
   VERIFICATION_LABELS,
-  VERIFICATION_TONES,
 } from "@/shared/constants";
 import { PageHeader } from "@/shared/ui/page-header";
 import { StatCard } from "@/shared/ui/stat-card";
@@ -99,7 +100,6 @@ import {
   Calculator,
   Calendar,
   CheckCircle,
-  Clock,
   Handshake,
   Leaf,
   Package,
@@ -121,6 +121,7 @@ interface DashboardData {
   documents: DocumentRecord[];
   branches: Branch[];
   businesses: FarmBusiness[];
+  discountVerifications: DiscountVerification[];
 }
 
 const emptyData: DashboardData = {
@@ -132,6 +133,7 @@ const emptyData: DashboardData = {
   documents: [],
   branches: [],
   businesses: [],
+  discountVerifications: [],
 };
 
 export function DashboardView() {
@@ -210,16 +212,27 @@ export function DashboardView() {
     }
 
     const isAdmin = user.role === "admin";
-    const [users, documents, deals, listings, cycles, businesses, branches] = await Promise.all([
+    const [users, documents, deals, listings, discountVerifications, cycles, businesses, branches] = await Promise.all([
       listUsers(),
       listDocuments(),
       listDeals(),
       listListings(),
+      listDiscountVerifications({ status: "pending" }),
       isAdmin ? listCycles() : Promise.resolve([]),
       isAdmin ? listFarmBusinesses() : Promise.resolve([]),
       isAdmin ? listBranches() : Promise.resolve([]),
     ]);
-    return { ...emptyData, users, documents, deals, listings, cycles, businesses, branches };
+    return {
+      ...emptyData,
+      users,
+      documents,
+      deals,
+      listings,
+      discountVerifications,
+      cycles,
+      businesses,
+      branches,
+    };
   }, [user?.id, user?.role, user?.seller_status]);
 
   const isAdmin = user?.role === "admin";
@@ -260,7 +273,13 @@ export function DashboardView() {
     <div className="space-y-6">
       <PageHeader
         eyebrow={greeting()}
-        title={`${user.first_name}, here is your farm today`}
+        title={
+          user.role === "admin"
+            ? "System overview"
+            : user.role === "assistant"
+              ? "Admin workspace"
+              : `${user.first_name}, here is your farm today`
+        }
         description={roleDescription(user.role)}
         actions={
           <>
@@ -294,7 +313,9 @@ export function DashboardView() {
         </Alert>
       ) : null}
 
-      <CycleSelector cycles={scopedSource.cycles} selection={selection} onSelect={setSelection} />
+      {user.role !== "admin" && user.role !== "assistant" ? (
+        <CycleSelector cycles={scopedSource.cycles} selection={selection} onSelect={setSelection} />
+      ) : null}
 
       {data ? (
         user.role === "manager" ? (
@@ -306,7 +327,6 @@ export function DashboardView() {
         ) : (
           <AdminDashboard
             data={data}
-            scope={scope}
             isAdmin={isAdmin}
             adminScopeMode={adminScopeMode}
             onAdminScopeModeChange={setAdminScopeMode}
@@ -339,9 +359,9 @@ function roleDescription(role: User["role"]): string {
     return "One place for your branches, crop portfolios, assigned managers, and marketplace activity.";
   }
   if (role === "admin") {
-    return "Monitor farm businesses, branch networks, marketplace activity, and verification queues.";
+    return "Platform-wide view of user reviews, farm businesses, and marketplace operations.";
   }
-  return "Monitor marketplace trust, verification queues, and seller discount approvals.";
+  return "Review user accounts, marketplace activity, and discount verification requests.";
 }
 
 /**
@@ -1332,7 +1352,6 @@ function BusinessOwnerDashboard({
 
 function AdminDashboard({
   data,
-  scope,
   isAdmin,
   adminScopeMode,
   onAdminScopeModeChange,
@@ -1342,7 +1361,6 @@ function AdminDashboard({
   onSelectBranch,
 }: {
   data: DashboardData;
-  scope: CycleScope;
   isAdmin: boolean;
   adminScopeMode: AdminScopeMode;
   onAdminScopeModeChange: (mode: AdminScopeMode) => void;
@@ -1351,151 +1369,194 @@ function AdminDashboard({
   selectedBranchId: number | null;
   onSelectBranch: (id: number | null) => void;
 }) {
-  const buyers = data.users.filter((user) => user.role === "buyer");
-  const pendingBuyers = buyers.filter((user) => user.verification === "pending");
-  const pendingDocs = data.documents.filter((doc) => doc.status === "pending");
-  const activeListings = scope.listings.filter((listing) => listing.status === "available");
-  const openDeals = scope.deals.filter(
+  const pendingDocs = data.documents.filter((doc) => !doc.status || doc.status === "pending");
+  const documentsByUser = new Map<number, DocumentRecord[]>();
+  for (const document of data.documents) {
+    const userDocuments = documentsByUser.get(document.user_id) ?? [];
+    userDocuments.push(document);
+    documentsByUser.set(document.user_id, userDocuments);
+  }
+  const pendingUserReviews = data.users.filter((account) => {
+    const documents = documentsByUser.get(account.id) ?? [];
+    if (documents.some((document) => !document.status || document.status === "pending")) return true;
+    if (account.verification === "rejected" || account.verification === "verified") return false;
+    if (documents.some((document) => document.status === "rejected")) return false;
+    if (documents.length > 0 && documents.every((document) => document.status === "approved")) return false;
+    return true;
+  });
+  const activeListings = data.listings.filter((listing) => listing.status === "available");
+  const openDeals = data.deals.filter(
     (deal) => !["cancelled", "returned", "completed"].includes(deal.status ?? ""),
   );
-  const selectedBusiness =
-    selectedBusinessId !== null
-      ? (data.businesses.find((b) => b.id === selectedBusinessId) ?? null)
-      : null;
-  const selectedBranch =
-    adminScopeMode === "branch" && selectedBranchId !== null
-      ? (data.branches.find((b) => b.id === selectedBranchId) ?? null)
-      : null;
-  const entityFilterLabel = selectedBranch
-    ? selectedBranch.name
-    : selectedBusiness
-      ? selectedBusiness.business_name
-      : null;
-  const baseCycleHint = scope.isAll
-    ? "All cycles"
-    : scope.selectedCycle
-      ? `Cycle #${scope.selectedCycle.id}`
-      : "No cycle selected";
-  const cycleHint = entityFilterLabel
-    ? `${baseCycleHint} · ${entityFilterLabel}`
-    : baseCycleHint;
-
-  const adminTasks = [
-    {
-      href: "/admin/users",
-      title: "User Management",
-      description: "Manage accounts, roles, and submitted verification documents.",
-      count: data.users.length,
-      icon: Users,
-      tone: "blue" as const,
-    },
-    ...(isAdmin
-      ? [
-          {
-            href: "/admin/businesses",
-            title: "Businesses & branches",
-            description: "Browse registered farm businesses, branches, and managers.",
-            count: data.businesses.length,
-            icon: Building,
-            tone: "emerald" as const,
-          },
-        ]
-      : []),
-  ];
-
+  const activeCycles = data.cycles.filter(
+    (cycle) => !["ended", "cancelled", "archived"].includes(cycleStatusKey(cycle.status)),
+  );
+  const pendingDiscounts = data.discountVerifications;
+  const recentUsers = [...data.users]
+    .filter((account) => Boolean(account.created_at))
+    .sort((a, b) => (b.created_at ?? "").localeCompare(a.created_at ?? ""))
+    .slice(0, 5);
+  const recentDeals = [...data.deals].sort((a, b) => b.id - a.id).slice(0, 6);
   return (
     <div className="space-y-6">
-      {isAdmin ? (
-        <AdminBusinessOverview
-          businesses={data.businesses}
-          branches={data.branches}
-          cycles={data.cycles}
-          listings={data.listings}
-          deals={data.deals}
-          mode={adminScopeMode}
-          onModeChange={onAdminScopeModeChange}
-          selectedBusinessId={selectedBusinessId}
-          onSelectBusiness={onSelectBusiness}
-          selectedBranchId={selectedBranchId}
-          onSelectBranch={onSelectBranch}
-        />
-      ) : null}
-
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard
-          label="Registered users"
-          value={String(data.users.length)}
-          hint={`${buyers.length} buyers · ${data.users.filter((u) => u.role === "manager").length} managers`}
-          icon={<Users size={17} />}
-        />
-        <StatCard
-          label="Buyers awaiting verification"
-          value={String(pendingBuyers.length)}
-          hint={`${pendingDocs.length} pending document${pendingDocs.length === 1 ? "" : "s"}`}
-          icon={<ShieldCheck size={17} />}
-          tone="mango"
-        />
-        <StatCard
-          label="Open deals"
-          value={scope.isNone ? "—" : String(openDeals.length)}
-          hint={scope.isNone ? "No cycle selected" : cycleHint}
-          icon={<Handshake size={17} />}
-          tone="violet"
-        />
-        <StatCard
-          label="Marketplace activity"
-          value={scope.isNone ? "—" : String(activeListings.length)}
-          hint={
-            scope.isNone
-              ? "No cycle selected"
-              : `${openDeals.length} open deal${openDeals.length === 1 ? "" : "s"} · ${cycleHint}`
-          }
-          icon={<Store size={17} />}
-          tone="blue"
-        />
-      </div>
-
-      <div className={`grid gap-4 sm:grid-cols-2 ${isAdmin ? "lg:grid-cols-3" : ""}`}>
-        {adminTasks.map((task) => {
-          const Icon = task.icon;
-          return (
-            <Link
-              key={task.href}
-              href={task.href}
-              className="group rounded-2xl border border-stone-200 bg-white p-5 transition hover:border-brand-300 hover:shadow-sm"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-stone-100 text-stone-600 transition group-hover:bg-brand-50 group-hover:text-brand-700">
-                  <Icon size={19} />
+      <section aria-labelledby="admin-attention-title">
+        <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <h2 id="admin-attention-title" className="text-lg font-semibold text-stone-900">
+              Needs attention
+            </h2>
+            <p className="mt-1 text-sm text-stone-500">Review items that are waiting for staff action.</p>
+          </div>
+          <Link href="/admin/users" className="text-xs font-semibold text-brand-700 hover:text-brand-900">
+            Open User Management <ArrowRight size={13} className="inline" />
+          </Link>
+        </div>
+        <div className="grid gap-3 md:grid-cols-3">
+          {[
+            {
+              href: "/admin/users",
+              label: "User reviews",
+              count: pendingUserReviews.length,
+              detail: "Accounts awaiting review",
+              icon: Users,
+              tone: "blue" as const,
+            },
+            {
+              href: "/admin/users",
+              label: "Documents",
+              count: pendingDocs.length,
+              detail: "Verification documents pending",
+              icon: ShieldCheck,
+              tone: "mango" as const,
+            },
+            {
+              href: "/admin/discount-verifications",
+              label: "Discount requests",
+              count: pendingDiscounts.length,
+              detail: "Requests awaiting decision",
+              icon: CheckCircle,
+              tone: "violet" as const,
+            },
+          ].map((item) => {
+            const Icon = item.icon;
+            return (
+              <Link
+                key={item.label}
+                href={item.href}
+                className="flex items-center gap-3 rounded-2xl border border-stone-200 bg-white p-4 transition hover:border-brand-300 hover:shadow-sm"
+              >
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-stone-100 text-stone-600">
+                  <Icon size={18} />
                 </span>
-                <Badge tone={task.tone}>{task.count}</Badge>
-              </div>
-              <p className="mt-3 text-sm font-semibold text-stone-900">{task.title}</p>
-              <p className="mt-1 text-xs leading-5 text-stone-500">{task.description}</p>
-            </Link>
-          );
-        })}
-      </div>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-semibold text-stone-900">{item.label}</span>
+                  <span className="mt-0.5 block text-xs text-stone-500">{item.detail}</span>
+                </span>
+                <Badge tone={item.count > 0 ? item.tone : "emerald"}>{item.count}</Badge>
+              </Link>
+            );
+          })}
+        </div>
+      </section>
 
-      <div className="grid gap-6 xl:grid-cols-[1.5fr_1fr]">
+      <section aria-labelledby="platform-snapshot-title">
+        <h2 id="platform-snapshot-title" className="mb-3 text-lg font-semibold text-stone-900">
+          Platform snapshot
+        </h2>
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+          <StatCard
+            label="Registered users"
+            value={String(data.users.length)}
+            hint="All user accounts"
+            icon={<Users size={17} />}
+          />
+          {isAdmin ? (
+            <>
+            <StatCard
+              label="Farm businesses"
+              value={String(data.businesses.length)}
+              hint={`${data.branches.length} branches registered`}
+              icon={<Building size={17} />}
+              tone="emerald"
+            />
+            <StatCard
+              label="Active production cycles"
+              value={String(activeCycles.length)}
+              hint={`${data.cycles.length} cycles total`}
+              icon={<Sprout size={17} />}
+              tone="mango"
+            />
+            </>
+          ) : null}
+          <StatCard
+            label="Open deals"
+            value={String(openDeals.length)}
+            hint="Platform-wide, across all cycles"
+            icon={<Handshake size={17} />}
+            tone="violet"
+          />
+          <StatCard
+            label="Live listings"
+            value={String(activeListings.length)}
+            hint="Available in the marketplace"
+            icon={<Store size={17} />}
+            tone="blue"
+          />
+        </div>
+      </section>
+
+      <div className="grid gap-6 xl:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle>Recent deals</CardTitle>
+            <div>
+              <CardTitle>Recent registrations</CardTitle>
+              <p className="mt-1 text-sm text-stone-500">Newest accounts by registration date.</p>
+            </div>
+            <Link href="/admin/users" className="text-xs font-semibold text-brand-700">
+              View users
+            </Link>
+          </CardHeader>
+          <CardContent className="space-y-2.5">
+            {recentUsers.length === 0 ? (
+              <EmptyState
+                icon={<Users size={22} />}
+                title="No recent registration data"
+                description="New accounts will appear here when registration dates are available."
+              />
+            ) : (
+              recentUsers.map((account) => (
+                <div key={account.id} className="flex items-center gap-3 rounded-xl border border-stone-200 p-3">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-stone-100 text-[11px] font-bold text-stone-600">
+                    {account.first_name[0]}{account.last_name[0]}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-semibold text-stone-800">{displayName(account)}</p>
+                    <p className="truncate text-[11px] text-stone-400">{account.email}</p>
+                  </div>
+                  <span className="shrink-0 text-[11px] text-stone-500">{dateLabel(account.created_at)}</span>
+                </div>
+              ))
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle>Latest deal records</CardTitle>
+              <p className="mt-1 text-sm text-stone-500">Platform-wide deals across all production cycles.</p>
+            </div>
             <Link href="/deals" className="text-xs font-semibold text-brand-700">
               View all
             </Link>
           </CardHeader>
           <CardContent className="px-0 pb-0 pt-3">
-            {scope.deals.length === 0 ? (
+            {recentDeals.length === 0 ? (
               <div className="px-5 pb-5 sm:px-6">
                 <EmptyState
                   icon={<Handshake size={22} />}
-                  title={scope.isNone ? "No cycle selected" : "No deals in this scope"}
-                  description={
-                    scope.isNone
-                      ? "Choose a cycle above, or open All cycles, to see marketplace deals."
-                      : undefined
-                  }
+                  title="No deals yet"
+                  description="New marketplace deals will appear here."
                 />
               </div>
             ) : (
@@ -1509,18 +1570,16 @@ function AdminDashboard({
                   </TR>
                 </THead>
                 <TBody>
-                  {[...scope.deals]
-                    .sort((a, b) => b.id - a.id)
-                    .slice(0, 6)
-                    .map((deal) => (
+                  {recentDeals.map((deal) => (
                       <TR key={deal.id}>
                         <TD>
                           <Link
                             href={`/deals/${deal.id}`}
                             className="font-semibold text-stone-900 hover:text-brand-700"
                           >
-                            {displayName(deal.offer?.buyer)}
+                            Deal #{deal.id}
                           </Link>
+                          <p className="text-[11px] text-stone-500">{displayName(deal.offer?.buyer)}</p>
                         </TD>
                         <TD>{peso(dealGrossValue(deal))}</TD>
                         <TD>
@@ -1530,57 +1589,40 @@ function AdminDashboard({
                         </TD>
                         <TD>{dateLabel(deal.delivery_date)}</TD>
                       </TR>
-                    ))}
+                  ))}
                 </TBody>
               </TableWrap>
             )}
           </CardContent>
         </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Verification review</CardTitle>
-            <Link href="/admin/users" className="text-xs font-semibold text-brand-700">
-              Open User Management
-            </Link>
-          </CardHeader>
-          <CardContent className="space-y-2.5">
-            {buyers.length === 0 ? (
-              <p className="text-xs text-stone-400">No buyer accounts yet.</p>
-            ) : (
-              buyers.slice(0, 5).map((buyer) => {
-                const verification = buyer.verification ?? "unverified";
-                return (
-                  <div
-                    key={buyer.id}
-                    className="flex items-center gap-3 rounded-xl border border-stone-200 p-3"
-                  >
-                    <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-stone-100 text-[11px] font-bold text-stone-600">
-                      {buyer.first_name[0]}
-                      {buyer.last_name[0]}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-xs font-semibold text-stone-800">
-                        {displayName(buyer)}
-                      </p>
-                      <p className="truncate text-[11px] text-stone-400">{buyer.email}</p>
-                    </div>
-                    <Badge tone={VERIFICATION_TONES[verification] ?? "stone"}>
-                      {VERIFICATION_LABELS[verification] ?? "Not submitted"}
-                    </Badge>
-                  </div>
-                );
-              })
-            )}
-            {pendingDocs.length > 0 ? (
-              <div className="flex items-center gap-2 rounded-lg bg-amber-50 p-2.5 text-[11px] font-medium text-amber-800">
-                <Clock size={14} /> {pendingDocs.length} document
-                {pendingDocs.length === 1 ? "" : "s"} waiting for review
-              </div>
-            ) : null}
-          </CardContent>
-        </Card>
       </div>
+
+      {isAdmin ? (
+        <section aria-labelledby="business-operations-title" className="space-y-3">
+          <div>
+            <h2 id="business-operations-title" className="text-lg font-semibold text-stone-900">
+              Business and branch operations
+            </h2>
+            <p className="mt-1 text-sm text-stone-500">
+              Explore registered businesses and their branch-level activity.
+            </p>
+          </div>
+          <AdminBusinessOverview
+            businesses={data.businesses}
+            branches={data.branches}
+            cycles={data.cycles}
+            listings={data.listings}
+            deals={data.deals}
+            mode={adminScopeMode}
+            onModeChange={onAdminScopeModeChange}
+            selectedBusinessId={selectedBusinessId}
+            onSelectBusiness={onSelectBusiness}
+            selectedBranchId={selectedBranchId}
+            onSelectBranch={onSelectBranch}
+          />
+        </section>
+      ) : null}
+
     </div>
   );
 }
