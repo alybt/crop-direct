@@ -45,6 +45,7 @@ import {
   Eye,
   Handshake,
   Leaf,
+  Lock,
   RefreshCw,
   ShieldCheck,
   Store,
@@ -262,6 +263,7 @@ export function OffersView() {
             <Tabs
               value={tab}
               onChange={(value) => setTab(value as OfferTab)}
+              className="w-fit rounded-2xl bg-stone-100 p-1.5"
               items={[
                 { value: "all", label: "All", count: offers.length },
                 { value: "pending", label: "Pending", count: pendingCount },
@@ -292,75 +294,110 @@ export function OffersView() {
               }
             />
           ) : (
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-              {filteredBuyerOffers.map((offer) => {
-                const quantity = num(offer.listing?.quantity_kg);
-                const value = num(offer.offered_price_per_kg) * quantity;
-                return (
-                  <Card key={offer.id} className="flex flex-col">
-                    <CardContent className="flex flex-1 flex-col">
-                      <div className="flex items-start justify-between gap-2">
-                        <Badge tone={gradeTone(offer.listing?.stock?.quality_grade)}>
-                          {gradeLabel(offer.listing?.stock?.quality_grade)}
-                        </Badge>
-                        <Badge tone={OFFER_STATUS_TONES[offer.status ?? ""] ?? "stone"} dot>
-                          {OFFER_STATUS_LABELS[offer.status ?? ""] ?? titleCase(offer.status)}
-                        </Badge>
-                      </div>
-                      <h3 className="mt-3 text-sm font-semibold text-stone-900">
-                        {offer.listing?.stock?.cycle?.crop?.crop_name ?? "Mango lot"}
-                      </h3>
-                      <p className="mt-0.5 text-xs text-stone-500">{kg(quantity)} lot</p>
-
-                      <div className="mt-4 grid grid-cols-2 gap-2">
-                        <div className="rounded-xl bg-stone-50 p-3">
-                          <p className="text-[10px] uppercase tracking-wide text-stone-400">
-                            Your price
-                          </p>
-                          <p className="mt-0.5 text-sm font-semibold text-stone-900">
-                            {peso(offer.offered_price_per_kg)}/kg
-                          </p>
-                        </div>
-                        <div className="rounded-xl bg-brand-50 p-3">
-                          <p className="text-[10px] uppercase tracking-wide text-brand-600">
-                            Offer value
-                          </p>
-                          <p className="mt-0.5 text-sm font-semibold text-brand-800">
-                            {peso(value)}
-                          </p>
-                        </div>
-                      </div>
-
-                      <p className="mt-3 text-[11px] text-stone-400">
-                        Valid until {dateLabel(offer.valid_until)}
-                      </p>
-
-                      <div className="mt-auto flex gap-2 pt-4">
-                        <LinkButton
-                          href={`/marketplace/${offer.listing_id}`}
-                          variant="outline"
-                          size="sm"
-                          className="flex-1"
-                        >
-                          {offerWasReopened(offer) ? "Submit new offer" : "View lot"}
-                        </LinkButton>
-                        {offer.status === "pending" ? (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            loading={withdrawingId === offer.id}
-                            onClick={() => handleWithdraw(offer)}
-                            className="text-stone-500 hover:text-red-600"
-                          >
-                            <X size={14} /> Withdraw
-                          </Button>
-                        ) : null}
-                      </div>
-                    </CardContent>
-                  </Card>
-                );
-              })}
-            </div>
+            <Card className="overflow-hidden rounded-[20px]">
+              <TableWrap className="rounded-none">
+                <table className="w-full min-w-[1050px] border-collapse text-left text-sm">
+                  <THead>
+                    <TR className="hover:bg-transparent">
+                      <TH className="px-6 py-4">Crop lot &amp; grade</TH>
+                      <TH className="px-5 py-4">Lot volume</TH>
+                      <TH className="px-5 py-4">Your price</TH>
+                      <TH className="px-5 py-4">Total offer value</TH>
+                      <TH className="px-5 py-4">Valid until</TH>
+                      <TH className="px-5 py-4">Status</TH>
+                      <TH className="px-6 py-4 text-right">Action</TH>
+                    </TR>
+                  </THead>
+                  <TBody>
+                    {filteredBuyerOffers.map((offer) => {
+                      const listing = offer.listing;
+                      const quantity = num(listing?.quantity_kg);
+                      const value = num(offer.offered_price_per_kg) * quantity;
+                      const farmer = listing?.stock?.cycle?.farmer;
+                      const location = [farmer?.city_municipality, farmer?.province]
+                        .filter(Boolean)
+                        .join(" · ");
+                      return (
+                        <TR key={offer.id} className="bg-white">
+                          <TD className="px-6 py-4">
+                            <div className="min-w-[260px]">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-semibold text-stone-900">
+                                  {listing?.stock?.cycle?.crop?.crop_name ?? "Mango lot"}
+                                </span>
+                                <Badge tone={gradeTone(listing?.stock?.quality_grade)}>
+                                  {gradeLabel(listing?.stock?.quality_grade)}
+                                </Badge>
+                              </div>
+                              <p className="mt-1 text-sm text-stone-400">
+                                {displayName(farmer)}
+                                {location ? ` · ${location}` : ""}
+                              </p>
+                            </div>
+                          </TD>
+                          <TD className="whitespace-nowrap px-5 py-4 text-base font-medium text-stone-900">
+                            {kg(quantity)}
+                          </TD>
+                          <TD className="whitespace-nowrap px-5 py-4">
+                            <span className="font-semibold text-stone-900">
+                              {peso(offer.offered_price_per_kg)}
+                            </span>
+                            <span className="text-stone-400">/kg</span>
+                          </TD>
+                          <TD className="whitespace-nowrap px-5 py-4">
+                            <span className="inline-flex rounded-lg border border-emerald-100 bg-emerald-50 px-3 py-1 font-semibold text-emerald-700">
+                              {peso(value)}
+                            </span>
+                          </TD>
+                          <TD className="whitespace-nowrap px-5 py-4 text-stone-500">
+                            {dateLabel(offer.valid_until)}
+                          </TD>
+                          <TD className="whitespace-nowrap px-5 py-4">
+                            <Badge tone={OFFER_STATUS_TONES[offer.status ?? ""] ?? "stone"} dot>
+                              {OFFER_STATUS_LABELS[offer.status ?? ""] ?? titleCase(offer.status)}
+                            </Badge>
+                          </TD>
+                          <TD className="whitespace-nowrap px-6 py-4 text-right">
+                            <div className="flex flex-col items-end gap-1">
+                              <LinkButton
+                                href={`/marketplace/${offer.listing_id}`}
+                                variant="outline"
+                                size="sm"
+                                className="rounded-full border-stone-200 px-4 font-medium text-stone-800"
+                              >
+                                {offerWasReopened(offer) ? "Submit new offer" : "View lot"}{" "}
+                                <ArrowRight size={13} />
+                              </LinkButton>
+                              {offer.status === "pending" ? (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  loading={withdrawingId === offer.id}
+                                  onClick={() => handleWithdraw(offer)}
+                                  className="h-7 px-2 text-xs text-stone-400 hover:text-red-600"
+                                >
+                                  <X size={12} /> Withdraw offer
+                                </Button>
+                              ) : null}
+                            </div>
+                          </TD>
+                        </TR>
+                      );
+                    })}
+                  </TBody>
+                </table>
+              </TableWrap>
+              <div className="flex flex-col gap-3 border-t border-stone-100 bg-stone-50/40 px-6 py-4 text-sm text-stone-500 sm:flex-row sm:items-center sm:justify-between">
+                <span>
+                  Showing <strong className="font-semibold text-stone-800">{filteredBuyerOffers.length}</strong>{" "}
+                  of <strong className="font-semibold text-stone-800">{offers.length}</strong> submitted offers
+                </span>
+                <span className="inline-flex items-center gap-2 text-xs text-stone-400 sm:text-sm">
+                  <Lock size={15} className="shrink-0 text-emerald-600" />
+                  Private bids are visible only to you, the lot seller, and CropDirect admins
+                </span>
+              </div>
+            </Card>
           )}
         </>
       ) : (
