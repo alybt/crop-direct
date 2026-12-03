@@ -7,8 +7,10 @@ import { useToast } from "@/shared/providers/toast-provider";
 import { useAsync } from "@/shared/hooks/use-async";
 import {
   createBranch,
+  createBranchManager,
   deleteBranch,
   listBranches,
+  listBranchManagers,
   listUsers,
   updateBranch,
 } from "@/shared/api/resources";
@@ -49,6 +51,7 @@ export function BranchesView() {
   const { toast } = useToast();
   const [editing, setEditing] = useState<Branch | null>(null);
   const [creating, setCreating] = useState(false);
+  const [creatingManager, setCreatingManager] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
 
   const isAdmin = user?.role === "admin";
@@ -61,7 +64,8 @@ export function BranchesView() {
     if (!user) return { branches: [], managers: [], owners: [] };
     const [branches, managers, owners] = await Promise.all([
       listBranches(),
-      canManage ? listUsers({ role: "manager" }) : Promise.resolve([]),
+      // Owners only see the managers they created; admins see every manager.
+      isAdmin ? listUsers({ role: "manager" }) : canManage ? listBranchManagers() : Promise.resolve([]),
       isAdmin ? listUsers({ role: "business_owner" }) : Promise.resolve([]),
     ]);
     return { branches, managers, owners };
@@ -122,6 +126,11 @@ export function BranchesView() {
             <Button variant="outline" size="sm" onClick={refetch}>
               <RefreshCw size={14} /> Refresh
             </Button>
+            {isOwner && canManage ? (
+              <Button variant="outline" size="sm" onClick={() => setCreatingManager(true)}>
+                <Users size={14} /> Add manager
+              </Button>
+            ) : null}
             {canManage ? (
               <Button size="sm" onClick={() => setCreating(true)}>
                 <Plus size={14} /> Add branch
@@ -265,6 +274,15 @@ export function BranchesView() {
         </div>
       )}
 
+      <ManagerFormModal
+        open={creatingManager}
+        onClose={() => setCreatingManager(false)}
+        onSaved={() => {
+          setCreatingManager(false);
+          refetch();
+        }}
+      />
+
       <BranchFormModal
         open={creating || Boolean(editing)}
         branch={editing}
@@ -282,6 +300,116 @@ export function BranchesView() {
         }}
       />
     </div>
+  );
+}
+
+function ManagerFormModal({
+  open,
+  onClose,
+  onSaved,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const { toast } = useToast();
+  const [form, setForm] = useState({
+    first_name: "",
+    middle_name: "",
+    last_name: "",
+    email: "",
+    phone: "",
+    password: "",
+  });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setForm({ first_name: "", middle_name: "", last_name: "", email: "", phone: "", password: "" });
+    setError(null);
+  }, [open]);
+
+  function set(field: keyof typeof form) {
+    return (event: React.ChangeEvent<HTMLInputElement>) =>
+      setForm((current) => ({ ...current, [field]: event.target.value }));
+  }
+
+  async function handleSave() {
+    if (!form.first_name.trim() || !form.last_name.trim() || !form.email.trim()) {
+      setError("First name, last name, and email are required.");
+      return;
+    }
+    if (form.password.length < 6) {
+      setError("Set a temporary password of at least 6 characters.");
+      return;
+    }
+
+    setSaving(true);
+    setError(null);
+    try {
+      await createBranchManager({
+        first_name: form.first_name.trim(),
+        middle_name: form.middle_name.trim() || null,
+        last_name: form.last_name.trim(),
+        email: form.email.trim(),
+        phone: form.phone.trim() || null,
+        password: form.password,
+      });
+      toast({
+        title: "Manager account created",
+        description: "You can now assign this manager to a branch.",
+        variant: "success",
+      });
+      onSaved();
+    } catch (reason: unknown) {
+      setError(getErrorMessage(reason));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Create a manager account"
+      description="Create the login for your branch manager/seller, then assign them to a branch."
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose} disabled={saving}>
+            Cancel
+          </Button>
+          <Button onClick={handleSave} loading={saving}>
+            <Plus size={15} /> Create account
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {error ? <Alert tone="error">{error}</Alert> : null}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="First name" required>
+            <Input value={form.first_name} onChange={set("first_name")} />
+          </Field>
+          <Field label="Last name" required>
+            <Input value={form.last_name} onChange={set("last_name")} />
+          </Field>
+        </div>
+        <Field label="Middle name" hint="Optional">
+          <Input value={form.middle_name} onChange={set("middle_name")} />
+        </Field>
+        <Field label="Email" required>
+          <Input type="email" value={form.email} onChange={set("email")} placeholder="manager@example.com" />
+        </Field>
+        <Field label="Mobile number" hint="Optional. The manager can add it when they first sign in.">
+          <Input value={form.phone} onChange={set("phone")} placeholder="09XXXXXXXXX" />
+        </Field>
+        <Field label="Temporary password" required hint="Share it with the manager so they can sign in.">
+          <Input type="text" value={form.password} onChange={set("password")} autoComplete="off" />
+        </Field>
+      </div>
+    </Modal>
   );
 }
 
@@ -403,6 +531,11 @@ function BranchFormModal({
         <Field label="Branch manager" hint="One manager per branch; leave unassigned if needed.">
           <Select value={managerId} onChange={(event) => setManagerId(event.target.value)}>
             <option value="">Unassigned</option>
+            {managers.length === 0 && !isAdmin ? (
+              <option value="" disabled>
+                No managers yet — use “Add manager” first
+              </option>
+            ) : null}
             {managers.map((manager) => (
               <option key={manager.id} value={manager.id}>
                 {displayName(manager)} · {manager.email}

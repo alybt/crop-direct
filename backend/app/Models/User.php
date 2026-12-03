@@ -159,6 +159,12 @@ class User extends Authenticatable
             ->exists();
     }
 
+    /** Manager accounts this business owner created. */
+    public function createdManagers(): HasMany
+    {
+        return $this->hasMany(User::class, 'created_by_owner_id');
+    }
+
     /** Branches this user owns as a business owner. */
     public function ownedBranches(): HasMany
     {
