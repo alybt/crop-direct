@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { BreakEvenView } from "@/features/break-even";
 
@@ -6,5 +7,5 @@ export const metadata: Metadata = {
 };
 
 export default function BreakEvenPage() {
-  return <BreakEvenView />;
+  return <Suspense fallback={null}><BreakEvenView /></Suspense>;
 }

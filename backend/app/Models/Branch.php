@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Branch extends Model
 {
@@ -13,10 +14,12 @@ class Branch extends Model
     protected $table = 'branches';
 
     protected $fillable = [
+        'farm_business_id',
         'owner_id',
         'manager_id',
         'name',
         'address',
+        'status',
     ];
 
     protected function casts(): array
@@ -27,6 +30,11 @@ class Branch extends Model
         ];
     }
 
+    public function farmBusiness(): BelongsTo
+    {
+        return $this->belongsTo(FarmBusiness::class, 'farm_business_id');
+    }
+
     public function owner(): BelongsTo
     {
         return $this->belongsTo(User::class, 'owner_id');
@@ -35,5 +43,10 @@ class Branch extends Model
     public function manager(): BelongsTo
     {
         return $this->belongsTo(User::class, 'manager_id');
+    }
+
+    public function plantings(): HasMany
+    {
+        return $this->hasMany(FarmPlanting::class, 'branch_id');
     }
 }

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Offer;
 use App\Models\Listing;
+use App\Models\Branch;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
@@ -54,7 +55,7 @@ class OfferController extends Controller
 
         $validated = $request->validate([
             'listing_id' => 'required|exists:listings,id',
-            'offered_price_per_kg' => 'required|numeric|min:0',
+            'offered_price_per_kg' => 'required|numeric|decimal:0,2|min:0|max:99999999.99',
             'valid_until' => 'nullable|date',
             'status' => 'sometimes|in:pending',
         ]);
@@ -62,10 +63,16 @@ class OfferController extends Controller
         $offer = DB::transaction(function () use ($buyer, $validated) {
             $listing = Listing::lockForUpdate()->findOrFail($validated['listing_id']);
             abort_unless($listing->stock?->cycle, 409, 'Bidding is closed for this listing.');
-            abort_if($listing->stock?->cycle?->farmer_id === $buyer->id, 403, 'You cannot bid on your own listing.');
+            $cycle = $listing->stock->cycle;
+            $branchId = $cycle->branch_id ?? $cycle->farmPlanting?->branch_id;
+            $selfDealing = $branchId && Branch::query()->whereKey($branchId)
+                ->where(fn ($branch) => $branch->where('owner_id', $buyer->id)->orWhere('manager_id', $buyer->id))->exists();
+            abort_if($cycle->farmer_id === $buyer->id || $selfDealing, 403, 'You cannot bid on your own listing.');
             abort_if($this->hasActiveOffer($buyer->id, $listing->id), 422,
                 'You already have an active offer on this lot. Update or withdraw it before bidding again.');
             abort_if(($listing->status ?? 'available') !== 'available' || $listing->hasAwardedOffer(), 409, 'Bidding is closed for this listing.');
+
+            $this->validateMinimum($listing, $validated['offered_price_per_kg']);
 
             return $listing->offers()->create([
                 ...$validated,
@@ -88,7 +95,7 @@ class OfferController extends Controller
 
     public function show(Request $request, Offer $offer): JsonResponse
     {
-        abort_unless(Offer::forParticipant($request->user())->whereKey($offer->id)->exists(), 404);
+        abort_unless($offer->buyer_id === $request->user()->id || $offer->listing?->visibleToSeller($request->user()), 404);
         $offer->load([
             'buyer',
             'listing.stock.cycle.crop',
@@ -104,13 +111,13 @@ class OfferController extends Controller
     public function update(Request $request, Offer $offer): JsonResponse
     {
         $user = $request->user();
-        abort_unless($user->activeRole() === 'buyer' || $user->actingAsSeller(), 403);
+        abort_unless($user->activeRole() === 'buyer' || $offer->listing?->visibleToSeller($user), 403);
         abort_unless(Offer::visibleTo($user)->whereKey($offer->id)->exists(), 404);
 
-        $validated = $user->actingAsSeller()
+        $validated = $user->activeRole() !== 'buyer'
             ? $request->validate(['status' => 'required|in:rejected'])
             : $request->validate([
-                'offered_price_per_kg' => 'sometimes|required|numeric|min:0',
+                'offered_price_per_kg' => 'sometimes|required|numeric|decimal:0,2|min:0|max:99999999.99',
                 'valid_until' => 'nullable|date',
                 'status' => 'sometimes|in:pending,withdrawn',
             ]);
@@ -119,6 +126,9 @@ class OfferController extends Controller
             $listing = Listing::lockForUpdate()->findOrFail($offer->listing_id);
             $current = $listing->offers()->visibleTo($user)->findOrFail($offer->id);
             abort_if($current->status !== Offer::PENDING || $listing->hasAwardedOffer(), 409, 'This offer is no longer open.');
+            if (array_key_exists('offered_price_per_kg', $validated)) {
+                $this->validateMinimum($listing, $validated['offered_price_per_kg']);
+            }
             $current->update($validated);
 
             return $current;
@@ -157,6 +167,15 @@ class OfferController extends Controller
      * was returned. Pending offers and offers with an active deal still block
      * a duplicate bid.
      */
+    private function validateMinimum(Listing $listing, float|string $price): void
+    {
+        if ($listing->minimum_bid_per_kg !== null && round((float) $price, 2) < (float) $listing->minimum_bid_per_kg) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'offered_price_per_kg' => ['Enter an offer at or above the confirmed minimum price.'],
+            ]);
+        }
+    }
+
     private function hasActiveOffer(int $buyerId, int $listingId): bool
     {
         return Offer::where('buyer_id', $buyerId)

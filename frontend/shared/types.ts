@@ -21,6 +21,7 @@ export interface BusinessProfileFields {
 }
 
 export interface User extends BusinessProfileFields {
+  managed_branch_id?: number | null;
   id: number;
   first_name: string;
   middle_name?: string | null;
@@ -43,17 +44,99 @@ export interface User extends BusinessProfileFields {
   managedBranches?: Branch[];
 }
 
+export interface FarmPlanting {
+  id: number;
+  branch_id?: number | null;
+  business_id?: number | null;
+  crop_id?: number | null;
+  cycle_id?: number | null;
+  batch_label?: string | null;
+  planting_date?: string | null;
+  initial_planted_count?: number | null;
+  current_alive_count?: number | null;
+  bearing_count?: number | null;
+  area_hectares?: Numeric;
+  management_level?: string | null;
+  status?: string | null;
+  crop?: Crop | null;
+  branch?: Pick<Branch, "id" | "name" | "address" | "manager_id"> | null;
+  cycle?: Cycle | null;
+}
+
+export interface FarmBusiness {
+  id: number;
+  owner_user_id: number;
+  business_name: string;
+  referral_code?: string | null;
+  municipality?: string | null;
+  province?: string | null;
+  latitude?: Numeric;
+  longitude?: Numeric;
+  created_at?: string | null;
+  updated_at?: string | null;
+  branches_count?: number;
+  workers_count?: number;
+  managers_count?: number;
+  plantings_count?: number;
+  owner?: User;
+  branches?: Branch[];
+  workers?: Worker[];
+  managers?: RoleAssignment[];
+  plantings?: FarmPlanting[];
+}
+
 /** One branch belongs to a business owner and has at most one manager. */
 export interface Branch {
+  manager_can_sell?: boolean;
   id: number;
+  farm_business_id?: number | null;
   owner_id: number;
   manager_id?: number | null;
   name: string;
   address?: string | null;
+  status?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
   owner?: User;
   manager?: User | null;
+  farm_business?: FarmBusiness | null;
+  plantings?: FarmPlanting[];
+}
+
+export interface StatusChangeLog {
+  id: number;
+  entity_type: "branch" | "cycle";
+  entity_id: number;
+  old_status?: string | null;
+  new_status: string;
+  changed_by: number;
+  note?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  changed_by_user?: Pick<User, "id" | "first_name" | "middle_name" | "last_name" | "email">;
+  changedBy?: Pick<User, "id" | "first_name" | "middle_name" | "last_name" | "email">;
+}
+
+export interface RoleRecord {
+  id: number;
+  name: string;
+}
+
+export interface RoleAssignment {
+  id: number;
+  user_id: number;
+  role_id: number;
+  status: "pending" | "approved" | "rejected";
+  business_id?: number | null;
+  referral_code_used?: string | null;
+  rejection_reason?: string | null;
+  reviewed_at?: string | null;
+  reviewed_by?: number | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  role?: RoleRecord;
+  business?: Pick<FarmBusiness, "id" | "business_name" | "referral_code"> | null;
+  user?: Pick<User, "id" | "first_name" | "middle_name" | "last_name" | "email" | "phone" | "role">;
 }
 
 export interface SellerApplication {
@@ -96,17 +179,83 @@ export interface CropCategory {
   updated_at?: string | null;
 }
 
+export interface CropVariety {
+  id: number;
+  created_by?: number | null;
+  name: string;
+  type?: string | null;
+  code?: string | null;
+  description?: string | null;
+  crops_count?: number;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface YieldCalculationModel {
+  id: number;
+  code: string;
+  name: string;
+  description?: string | null;
+  required_inputs?: string[] | null;
+  formula_config?: Record<string, unknown> | null;
+  crops_count?: number;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface CropAgronomyProfile {
+  id?: number;
+  crop_id?: number;
+  days_to_maturity?: number | null;
+  years_to_first_bearing?: number | string | null;
+  productive_lifespan_years?: number | null;
+  row_spacing_m?: number | string | null;
+  plant_spacing_m?: number | string | null;
+  plants_per_hectare?: number | null;
+  min_yield_kg_per_plant_year?: number | string | null;
+  max_yield_kg_per_plant_year?: number | string | null;
+  min_yield_kg_per_ha?: number | string | null;
+  max_yield_kg_per_ha?: number | string | null;
+  min_temp_c?: number | string | null;
+  max_temp_c?: number | string | null;
+  min_rainfall_mm?: number | null;
+  max_rainfall_mm?: number | null;
+  min_altitude_m?: number | null;
+  max_altitude_m?: number | null;
+  soil_ph_min?: number | string | null;
+  soil_ph_max?: number | string | null;
+  soil_types?: string[] | null;
+  sunlight?: string | null;
+  water_requirement?: string | null;
+  planting_months?: number[] | null;
+  harvest_months?: number[] | null;
+  propagation_methods?: string[] | null;
+  notes?: string | null;
+}
+
 /** Generic catalogue entry: any harvestable produce that can be listed for bidding. */
 export interface Crop {
   id: number;
-  crop_name: string;
+  crop_name?: string | null;
   crop_category_id?: number | null;
+  crop_variety_id?: number | null;
+  calculation_model_id?: number | null;
   /** Convenience field returned by the API from the category relation. */
   category_name?: string | null;
   category?: CropCategory | null;
+  variety?: CropVariety | null;
   scientific_name?: string | null;
+  local_name?: string | null;
+  family?: string | null;
+  growth_habit?: string | null;
+  life_cycle?: string | null;
+  description?: string | null;
+  image_path?: string | null;
+  is_active?: boolean | null;
   crop_type?: CropType | string | null;
   harvest_model?: HarvestModel | string | null;
+  agronomy_profile?: CropAgronomyProfile | null;
+  agronomyProfile?: CropAgronomyProfile | null;
   created_at?: string | null;
   updated_at?: string | null;
   cycles?: Cycle[];
@@ -146,7 +295,9 @@ export interface ProductionStage {
 }
 
 export interface Cycle {
+  branch_id?: number | null;
   id: number;
+  farm_planting_id?: number | null;
   crop_id: number;
   farmer_id: number;
   tree_count?: Numeric;
@@ -160,6 +311,12 @@ export interface Cycle {
   date_from?: string | null;
   date_to?: string | null;
   duration_days?: number | null;
+  farm_planting?: {
+    id: number;
+    branch_id?: number | null;
+    business_id?: number | null;
+    batch_label?: string | null;
+  } | null;
   crop?: Crop;
   /** Crops attached through the cycle_crop pivot, each with its own quantity. */
   crops?: CycleCropEntry[];
@@ -175,11 +332,14 @@ export interface Cycle {
 
 export interface Worker {
   id: number;
+  business_id?: number | null;
   name: string;
   first_name?: string | null;
   middle_name?: string | null;
   last_name?: string | null;
+  role_title?: string | null;
   salary?: Numeric;
+  status?: string | null;
   expenses_count?: number;
   expenses?: Expense[];
 }
@@ -279,14 +439,32 @@ export interface ListingStockComponent {
 }
 
 export interface Listing {
+  forecast_cycle_id?: number | null;
+  forecast_cycle?: Cycle | null;
+  expected_harvest_on?: string | null;
+  has_crop_photo?: boolean;
+  can_manage_listing?: boolean;
   id: number;
-  stock_id: number;
+  stock_id: number | null;
+  yield_log_id?: number | null;
   quantity_kg?: Numeric;
   asking_price_per_kg?: Numeric;
+  minimum_bid_per_kg?: Numeric;
   is_transportation_avail?: boolean | null;
   status?: string | null;
   bidding_closed?: boolean;
   stock?: Stock;
+  yield_log?: {
+    id: number;
+    planting_id?: number | null;
+    cycle_id?: number | null;
+    planting?: {
+      id: number;
+      branch_id?: number | null;
+      business_id?: number | null;
+    } | null;
+    cycle?: Cycle | null;
+  } | null;
   components?: ListingStockComponent[];
   offers?: Offer[];
 }
@@ -419,6 +597,7 @@ export interface PayrexCheckoutResponse {
 }
 
 export interface Deal {
+  can_manage_fulfillment?: boolean;
   id: number;
   offer_id: number;
   agreed_price_per_kg?: Numeric;
@@ -539,5 +718,79 @@ export interface RankedOffer {
   breakEvenPrice: number;
   priceGap: number;
   belowBreakEven: boolean;
+  belowConfirmedMinimum: boolean;
   rank: number;
+}
+
+
+export interface DiscountVerification {
+  id: number;
+  user_id: number;
+  discount_type: string;
+  status: 'pending' | 'approved' | 'rejected' | string;
+  reference_number?: string | null;
+  document_path?: string | null;
+  notes?: string | null;
+  reviewed_by?: number | null;
+  reviewed_at?: string | null;
+  rejection_reason?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  user?: Pick<User, 'id' | 'first_name' | 'middle_name' | 'last_name' | 'email'>;
+  reviewer?: Pick<User, 'id' | 'first_name' | 'middle_name' | 'last_name' | 'email'> | null;
+}
+
+export interface AppNotification {
+  id: number;
+  user_id?: number | null;
+  type: string;
+  title: string;
+  body?: string | null;
+  data?: Record<string, unknown> | null;
+  read_at?: string | null;
+  created_by?: number | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  creator?: Pick<User, 'id' | 'first_name' | 'middle_name' | 'last_name' | 'email'> | null;
+}
+
+export interface ProductionTemplate {
+  id: number;
+  crop_id?: number | null;
+  crop_category_id?: number | null;
+  name: string;
+  description?: string | null;
+  stages?: Array<Record<string, unknown>> | null;
+  estimated_duration_days?: number | null;
+  is_active?: boolean;
+  created_by?: number | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  crop?: Pick<Crop, 'id' | 'crop_name'> | null;
+  category?: Pick<CropCategory, 'id' | 'name'> | null;
+  creator?: Pick<User, 'id' | 'first_name' | 'middle_name' | 'last_name' | 'email'> | null;
+}
+
+export interface HarvestYieldReference {
+  id: number;
+  crop_id?: number | null;
+  crop_variety_id?: number | null;
+  crop_name: string;
+  variety_name?: string | null;
+  region?: string | null;
+  season?: string | null;
+  min_yield?: Numeric;
+  max_yield?: Numeric;
+  avg_yield?: Numeric;
+  yield_unit?: string | null;
+  source?: string | null;
+  is_validated?: boolean;
+  validated_by?: number | null;
+  validated_at?: string | null;
+  notes?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  crop?: Pick<Crop, 'id' | 'crop_name'> | null;
+  variety?: Pick<CropVariety, 'id' | 'name'> | null;
+  validator?: Pick<User, 'id' | 'first_name' | 'middle_name' | 'last_name' | 'email'> | null;
 }

@@ -6,15 +6,15 @@ use App\Models\Stock;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use App\Support\BranchAccess;
 
 class StockController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
         $query = Stock::with(['cycle.crop', 'cycle.farmer']);
-        if ($sellerId = $request->attributes->get('seller_id')) {
-            $query->whereHas('cycle', fn ($cycle) => $cycle->where('farmer_id', $sellerId));
-        }
+        BranchAccess::scopeCycleRelation($query, $request, 'cycle');
 
         if ($request->filled('cycle_id')) {
             $query->where('cycle_id', $request->cycle_id);
@@ -48,6 +48,8 @@ class StockController extends Controller
             $validated['quantity_remaining_kg'] = $validated['quantity_harvested_kg'];
         }
 
+        abort_if((float) $validated['quantity_remaining_kg'] > (float) $validated['quantity_harvested_kg'],
+            422, 'Available stock cannot exceed actual harvested quantity.');
         $stock = Stock::create($validated);
 
         return response()->json($stock->load('cycle'), 201);
@@ -71,7 +73,17 @@ class StockController extends Controller
             'quality_grade' => 'nullable|string|max:50',
         ]);
 
-        $stock->update($validated);
+        $stock = DB::transaction(function () use ($stock, $validated) {
+            $stock = Stock::query()->lockForUpdate()->findOrFail($stock->id);
+            $harvested = (float) ($validated['quantity_harvested_kg'] ?? $stock->quantity_harvested_kg);
+            $remaining = (float) ($validated['quantity_remaining_kg'] ?? $stock->quantity_remaining_kg);
+            $committed = max(0, (float) $stock->quantity_harvested_kg - (float) $stock->quantity_remaining_kg);
+            abort_if(round($remaining + $committed, 2) > round($harvested, 2),
+                422, 'The correction would make committed inventory available again.');
+            $stock->update($validated);
+
+            return $stock;
+        }, 3);
 
         return response()->json($stock->load('cycle'));
     }

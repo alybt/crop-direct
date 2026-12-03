@@ -39,6 +39,7 @@ export function CycleFormModal({
   crops,
   initialCropId,
   managerId,
+  branchId,
   cycle = null,
   onSaved,
 }: {
@@ -47,6 +48,7 @@ export function CycleFormModal({
   crops: Crop[];
   initialCropId: number | null;
   managerId: number;
+  branchId?: number;
   cycle?: Cycle | null;
   onSaved: (cycle: Cycle) => void;
 }) {
@@ -95,7 +97,13 @@ export function CycleFormModal({
   }, [open, initialCropId, cycle?.id]);
 
   const startDay = calendarDay(startingDate);
-  const endDay = calendarDay(endDate);
+  const crop = crops.find((item) => String(item.id) === cropRows[0]?.cropId);
+  const maturityDays = crop?.agronomy_profile?.days_to_maturity ?? crop?.agronomyProfile?.days_to_maturity;
+  const estimatedEnd = branchId && !cycle && startDay !== null && maturityDays && maturityDays > 0
+    ? new Date((startDay + maturityDays - 1) * 86_400_000).toISOString().slice(0, 10)
+    : "";
+  const plannedEnd = endDate || (!endDateCleared ? estimatedEnd : "");
+  const endDay = calendarDay(plannedEnd);
   const datesReversed =
     startDay !== null && endDay !== null && endDay < startDay;
   const lengthDays =
@@ -105,6 +113,7 @@ export function CycleFormModal({
   const cropIds = cropRows.map((row) => row.cropId);
   const cropsValid =
     cropIds.length > 0 &&
+    (!branchId || cropIds.length === 1) &&
     new Set(cropIds).size === cropIds.length &&
     cropIds.every((id) => crops.some((crop) => String(crop.id) === id));
   const quantitiesValid = cropRows.every(({ quantity }) => {
@@ -162,13 +171,14 @@ export function CycleFormModal({
         crops: cropRowsPayload,
         total_puhunan: totalPuhunan === "" ? null : Number(totalPuhunan),
         starting_date: startingDate,
-        end_date: endDate,
+        end_date: plannedEnd,
       };
       const savedCycle = cycle
         ? await updateCycle(cycle.id, payload)
         : await createCycle({
             ...payload,
             farmer_id: managerId,
+            branch_id: branchId,
             status: "planning",
           });
       onSaved(savedCycle);
@@ -328,7 +338,7 @@ export function CycleFormModal({
               aria-describedby={
                 endDateError ? "cycle-end-date-error" : undefined
               }
-              value={endDate}
+              value={plannedEnd}
               onChange={(event) => {
                 setEndDate(event.target.value);
                 setEndDateCleared(false);

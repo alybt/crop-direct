@@ -19,7 +19,8 @@ export function SellerApplicationCard() {
   if (!user || user.role === "admin") return null;
 
   const status = user.seller_status ?? "not_applied";
-  const canApply = ["not_applied", "rejected", "revoked"].includes(status);
+  const canApply = ["not_applied", "rejected", "revoked"].includes(status)
+    && (user.role !== "business_owner" || user.verification === "verified");
 
   async function submit() {
     if (saving) return;

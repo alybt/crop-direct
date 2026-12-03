@@ -40,7 +40,6 @@ import {
 
 interface BranchData {
   branches: Branch[];
-  managers: User[];
   owners: User[];
 }
 
@@ -53,22 +52,20 @@ export function BranchesView() {
 
   const isAdmin = user?.role === "admin";
   const isOwner = user?.role === "business_owner";
-  const isManager = user?.role === "manager";
+  const isManager = user?.role === "manager" || Boolean(user?.managed_branch_id);
   const canManage = isAdmin || (isOwner && user?.verification === "verified");
   const pendingOwner = isOwner && user?.verification !== "verified";
 
   const { data, loading, error, refetch } = useAsync<BranchData>(async () => {
-    if (!user) return { branches: [], managers: [], owners: [] };
-    const [branches, managers, owners] = await Promise.all([
+    if (!user) return { branches: [], owners: [] };
+    const [branches, owners] = await Promise.all([
       listBranches(),
-      canManage ? listUsers({ role: "manager" }) : Promise.resolve([]),
       isAdmin ? listUsers({ role: "business_owner" }) : Promise.resolve([]),
     ]);
-    return { branches, managers, owners };
+    return { branches, owners };
   }, [user?.id, user?.role, user?.verification]);
 
   const branches = useMemo(() => data?.branches ?? [], [data]);
-  const managers = useMemo(() => data?.managers ?? [], [data]);
   const owners = useMemo(() => data?.owners ?? [], [data]);
 
   const assigned = branches.filter((branch) => branch.manager_id).length;
@@ -76,8 +73,7 @@ export function BranchesView() {
 
   function managerName(branch: Branch): string {
     if (branch.manager) return displayName(branch.manager);
-    const manager = managers.find((item) => item.id === branch.manager_id);
-    return manager ? displayName(manager) : "Unassigned";
+    return branch.manager_id ? "Assigned Manager" : "Unassigned";
   }
 
   async function remove(branch: Branch) {
@@ -268,7 +264,6 @@ export function BranchesView() {
       <BranchFormModal
         open={creating || Boolean(editing)}
         branch={editing}
-        managers={managers}
         owners={owners}
         isAdmin={isAdmin}
         onClose={() => {
@@ -288,7 +283,6 @@ export function BranchesView() {
 function BranchFormModal({
   open,
   branch,
-  managers,
   owners,
   isAdmin,
   onClose,
@@ -296,7 +290,6 @@ function BranchFormModal({
 }: {
   open: boolean;
   branch: Branch | null;
-  managers: User[];
   owners: User[];
   isAdmin: boolean;
   onClose: () => void;
@@ -305,7 +298,6 @@ function BranchFormModal({
   const { toast } = useToast();
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
-  const [managerId, setManagerId] = useState("");
   const [ownerId, setOwnerId] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -314,7 +306,6 @@ function BranchFormModal({
     if (!open) return;
     setName(branch?.name ?? "");
     setAddress(branch?.address ?? "");
-    setManagerId(branch?.manager_id ? String(branch.manager_id) : "");
     setOwnerId(branch ? String(branch.owner_id) : owners[0] ? String(owners[0].id) : "");
     setError(null);
   }, [open, branch, owners]);
@@ -334,7 +325,6 @@ function BranchFormModal({
     const payload = {
       name: name.trim(),
       address: address.trim() || null,
-      manager_id: managerId ? Number(managerId) : null,
       ...(isAdmin ? { owner_id: Number(ownerId) } : {}),
     };
 
@@ -359,7 +349,7 @@ function BranchFormModal({
       open={open}
       onClose={onClose}
       title={branch ? `Edit ${branch.name}` : "Add a branch"}
-      description={branch ? "Update the branch details or its assigned manager." : "Add a site to your branch network."}
+      description={branch ? "Update the branch name and address." : "Add a site to your branch network."}
       footer={
         <>
           <Button variant="outline" onClick={onClose} disabled={saving}>
@@ -400,16 +390,6 @@ function BranchFormModal({
             </Select>
           </Field>
         ) : null}
-        <Field label="Branch manager" hint="One manager per branch; leave unassigned if needed.">
-          <Select value={managerId} onChange={(event) => setManagerId(event.target.value)}>
-            <option value="">Unassigned</option>
-            {managers.map((manager) => (
-              <option key={manager.id} value={manager.id}>
-                {displayName(manager)} · {manager.email}
-              </option>
-            ))}
-          </Select>
-        </Field>
       </div>
     </Modal>
   );

@@ -4,6 +4,7 @@ export const DEVICE_TOKEN_KEY = "cropdirect_device_token";
 import type {
   BusinessProfileFields,
   Role,
+  RoleAssignment,
   SellerApplication,
   User,
   VerificationChannel,
@@ -193,4 +194,36 @@ export async function logoutRequest(): Promise<void> {
       window.localStorage.removeItem(DEVICE_TOKEN_KEY);
     }
   }
+}
+
+export async function myRoleAssignments(): Promise<RoleAssignment[]> {
+  const { data } = await api.get<{ data: RoleAssignment[] }>("/api/my-roles");
+  return data.data;
+}
+
+export async function applyBusinessOwner(payload: {
+  business_name: string;
+  municipality?: string | null;
+  province?: string | null;
+}): Promise<RoleAssignment> {
+  const { data } = await api.post<{ data: RoleAssignment }>("/api/role-applications/business-owner", payload);
+  return data.data;
+}
+
+export async function applyManagerRole(payload: { referral_code: string }): Promise<RoleAssignment> {
+  const { data } = await api.post<{ data: RoleAssignment }>("/api/role-applications/manager", payload);
+  return data.data;
+}
+
+export async function listRoleAssignments(status?: string): Promise<RoleAssignment[]> {
+  const { data } = await api.get<{ data: RoleAssignment[] }>("/api/role-assignments", { params: status ? { status } : undefined });
+  return data.data;
+}
+
+export async function reviewRoleAssignment(
+  id: number,
+  payload: { status: "approved" | "rejected"; rejection_reason?: string | null },
+): Promise<RoleAssignment> {
+  const { data } = await api.patch<{ data: RoleAssignment }>(`/api/role-assignments/${id}`, payload);
+  return data.data;
 }

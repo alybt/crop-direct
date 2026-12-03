@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { useToast } from "@/shared/providers/toast-provider";
 import { switchRoleRequest } from "@/shared/api/auth";
@@ -26,6 +26,8 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   const [signingOut, setSigningOut] = useState(false);
   const [switching, setSwitching] = useState(false);
   const sections = navForRole(user?.role, user?.seller_status);
+  const showAssignedBranchLink = Boolean(user?.managed_branch_id)
+    && !sections.some((section) => section.items.some((item) => item.href === "/branches"));
   const verification = user?.role === "manager"
     ? user.seller_status === "approved" ? "verified" : user.seller_status === "revoked" ? "rejected" : user.seller_status ?? "unverified"
     : user?.verification ?? "unverified";
@@ -67,6 +69,12 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
       </div>
 
       <nav className="flex-1 space-y-5 overflow-y-auto px-3 pb-4 pt-2">
+        {showAssignedBranchLink && (
+          <Link href={"/branches/" + user?.managed_branch_id} onClick={onNavigate}
+            className="block rounded-xl px-3 py-2 text-sm font-medium text-stone-700 hover:bg-stone-100">
+            Assigned branch
+          </Link>
+        )}
         {sections.map((section) => (
           <div key={section.title}>
             <p className="px-3 pb-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-stone-400">
@@ -161,12 +169,30 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
+function isAllowedRoute(pathname: string, role: string | undefined) {
+  if (!role) return false;
+  if (role === "admin" || role === "assistant") {
+    return pathname === "/branches" || pathname.startsWith("/branches/");
+  }
+  if (role === "business_owner") {
+    return pathname === "/branches" || pathname.startsWith("/branches/");
+  }
+  return false;
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
   const current = user ? activeNavItem(pathname, user.role, user.seller_status) : undefined;
+  const branchId = Number(useSearchParams().get("branch_id"));
+  const assigned = Boolean(user?.managed_branch_id);
+  const branchWorkspace = branchId > 0
+    && (user?.role === "business_owner" || user?.managed_branch_id === branchId)
+    && ["/puhunan", "/break-even", "/harvest", "/offers", "/analytics"].includes(pathname);
+  const assignedBranchPage = assigned && (pathname === "/branches" || pathname.startsWith("/branches/"));
+  const routeAllowed = Boolean(current) || isAllowedRoute(pathname, user?.role) || branchWorkspace || assignedBranchPage;
 
   useEffect(() => {
     setMobileOpen(false);
@@ -176,12 +202,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (!loading && !user) {
       const next = encodeURIComponent(pathname || "/dashboard");
       router.replace(`/login?next=${next}`);
-    } else if (!loading && user && !current) {
+    } else if (!loading && user && !routeAllowed) {
       router.replace("/dashboard");
     }
-  }, [loading, user, current, pathname, router]);
+  }, [loading, user, routeAllowed, pathname, router]);
 
-  if (loading || !user || !current) {
+  if (loading || !user || !routeAllowed) {
     return (
       <>
         <div className="flex min-h-screen items-center justify-center">

@@ -1,0 +1,130 @@
+"use client";
+
+import { useState } from "react";
+import { useAuth } from "@/shared/providers/auth-provider";
+import { useToast } from "@/shared/providers/toast-provider";
+import { useAsync } from "@/shared/hooks/use-async";
+import { getErrorMessage } from "@/shared/api/client";
+import { createHarvestYieldReference, deleteHarvestYieldReference, listCrops, listHarvestYieldReferences, updateHarvestYieldReference, validateHarvestYieldReference } from "@/shared/api/resources";
+import type { HarvestYieldReference } from "@/shared/types";
+import { num, plainNumber } from "@/shared/lib/format";
+import { PageHeader } from "@/shared/ui/page-header";
+import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
+import { Badge } from "@/shared/ui/badge";
+import { Button } from "@/shared/ui/button";
+import { Field, Input, Select, Textarea } from "@/shared/ui/input";
+import { Alert } from "@/shared/ui/alert";
+import { PageLoading } from "@/shared/ui/spinner";
+import { EmptyState } from "@/shared/ui/empty-state";
+import { Modal } from "@/shared/ui/modal";
+import { CheckCircle, Leaf, Pencil, Plus, RefreshCw, Trash } from "@/shared/ui/icons";
+
+const empty = { crop_id: "", crop_name: "", variety_name: "", region: "", season: "", min_yield: "", max_yield: "", avg_yield: "", yield_unit: "kg/ha", source: "", notes: "" };
+
+export function HarvestYieldReferencesView({ embedded = false }: { embedded?: boolean } = {}) {
+  const { user, isStaff } = useAuth();
+  const { toast } = useToast();
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<HarvestYieldReference | null>(null);
+  const [form, setForm] = useState(empty);
+  const [saving, setSaving] = useState(false);
+  const [busyId, setBusyId] = useState<number | null>(null);
+
+  const { data, loading, error, refetch, setData } = useAsync(() => listHarvestYieldReferences(), []);
+  const { data: crops } = useAsync(() => listCrops(), []);
+
+  if (!user) return null;
+  if (!isStaff) return embedded ? <Alert tone="warning" title="Staff access required">Only administrators and assistants can manage yield references.</Alert> : <div className="space-y-4"><PageHeader eyebrow="Administration" title="Harvest yield references" /><Alert tone="warning" title="Staff access required">Only administrators and assistants can manage yield references.</Alert></div>;
+  if (loading && !data) return <PageLoading label="Loading yield references..." />;
+
+  function openCreate() { setEditing(null); setForm(empty); setOpen(true); }
+  function openEdit(r: HarvestYieldReference) { setEditing(r); setForm({ crop_id: r.crop_id ? String(r.crop_id) : "", crop_name: r.crop_name ?? "", variety_name: r.variety_name ?? "", region: r.region ?? "", season: r.season ?? "", min_yield: r.min_yield != null ? String(r.min_yield) : "", max_yield: r.max_yield != null ? String(r.max_yield) : "", avg_yield: r.avg_yield != null ? String(r.avg_yield) : "", yield_unit: r.yield_unit ?? "kg/ha", source: r.source ?? "", notes: r.notes ?? "" }); setOpen(true); }
+
+  async function save() {
+    const cropName = form.crop_name.trim() || (crops ?? []).find((c) => String(c.id) === form.crop_id)?.crop_name || "";
+    if (!cropName) { toast({ title: "Crop name required", variant: "error" }); return; }
+    setSaving(true);
+    try {
+      const payload = { crop_id: form.crop_id ? Number(form.crop_id) : null, crop_name: cropName, variety_name: form.variety_name.trim() || null, region: form.region.trim() || null, season: form.season.trim() || null, min_yield: form.min_yield ? Number(form.min_yield) : null, max_yield: form.max_yield ? Number(form.max_yield) : null, avg_yield: form.avg_yield ? Number(form.avg_yield) : null, yield_unit: form.yield_unit.trim() || "kg/ha", source: form.source.trim() || null, notes: form.notes.trim() || null };
+      const saved = editing ? await updateHarvestYieldReference(editing.id, payload) : await createHarvestYieldReference(payload);
+      setData((prev) => { const list = prev ?? []; return editing ? list.map((x) => x.id === saved.id ? saved : x) : [saved, ...list]; });
+      setOpen(false); toast({ title: editing ? "Reference updated" : "Reference created", variant: "success" });
+    } catch (e) { toast({ title: "Could not save", description: getErrorMessage(e), variant: "error" }); }
+    finally { setSaving(false); }
+  }
+
+  async function toggleValidate(r: HarvestYieldReference) {
+    setBusyId(r.id);
+    try { const saved = await validateHarvestYieldReference(r.id, { is_validated: !r.is_validated }); setData((prev) => (prev ?? []).map((x) => x.id === saved.id ? saved : x)); }
+    catch (e) { toast({ title: "Could not validate", description: getErrorMessage(e), variant: "error" }); }
+    finally { setBusyId(null); }
+  }
+
+  async function remove(id: number) {
+    if (!window.confirm("Delete this reference?")) return;
+    setBusyId(id);
+    try { await deleteHarvestYieldReference(id); setData((prev) => (prev ?? []).filter((x) => x.id !== id)); toast({ title: "Deleted", variant: "success" }); }
+    catch (e) { toast({ title: "Could not delete", description: getErrorMessage(e), variant: "error" }); }
+    finally { setBusyId(null); }
+  }
+
+  const actions = <><Button variant="outline" size="sm" onClick={refetch}><RefreshCw size={14} /> Refresh</Button><Button size="sm" onClick={openCreate}><Plus size={14} /> Add reference</Button></>;
+
+  return (
+    <div className={embedded ? "space-y-4" : "space-y-6"}>
+      {embedded ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-sm font-medium text-stone-900">Harvest yield references</p>
+            <p className="text-xs text-stone-500">Validated harvest yield references by crop, variety, region, and season.</p>
+          </div>
+          <div className="flex gap-2">{actions}</div>
+        </div>
+      ) : (
+        <PageHeader eyebrow="Administration" title="Harvest yield references" description="Validated harvest yield references by crop, variety, region, and season." actions={actions} />
+      )}
+      {error ? <Alert tone="error" title="Could not load">{error}</Alert> : null}
+      <Card><CardHeader><CardTitle>Yield references</CardTitle></CardHeader><CardContent className="space-y-3">
+        {(data ?? []).length === 0 ? <EmptyState icon={<Leaf size={22} />} title="No yield references" description="Add a validated harvest yield reference." /> : (data ?? []).map((r) => (
+          <div key={r.id} className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-stone-200 p-3.5">
+            <div>
+              <div className="flex flex-wrap items-center gap-2"><p className="font-semibold text-stone-900">{r.crop_name}{r.variety_name ? ` · ${r.variety_name}` : ""}</p><Badge tone={r.is_validated ? "emerald" : "amber"} dot>{r.is_validated ? "Validated" : "Unvalidated"}</Badge></div>
+              <p className="text-xs text-stone-500">{r.region || "All regions"} · {r.season || "Any season"} · {r.min_yield != null || r.max_yield != null || r.avg_yield != null ? `${plainNumber(num(r.min_yield ?? 0), 0)}-${plainNumber(num(r.max_yield ?? 0), 0)} (avg ${plainNumber(num(r.avg_yield ?? 0), 0)}) ${r.yield_unit || "kg/ha"}` : "No yield values"}</p>
+              {r.source ? <p className="text-xs text-stone-400">Source: {r.source}</p> : null}
+            </div>
+            <div className="flex gap-2">
+              <Button size="sm" variant="outline" loading={busyId === r.id} onClick={() => toggleValidate(r)}><CheckCircle size={14} /> {r.is_validated ? "Unvalidate" : "Validate"}</Button>
+              <Button size="sm" variant="outline" onClick={() => openEdit(r)}><Pencil size={14} /></Button>
+              <Button size="sm" variant="ghost" className="text-red-600 hover:bg-red-50" loading={busyId === r.id} onClick={() => remove(r.id)}><Trash size={14} /></Button>
+            </div>
+          </div>
+        ))}
+      </CardContent></Card>
+
+      <Modal open={open} onClose={() => !saving && setOpen(false)} title={editing ? "Edit yield reference" : "Add yield reference"}
+        footer={<><Button variant="outline" onClick={() => setOpen(false)} disabled={saving}>Cancel</Button><Button onClick={save} loading={saving}>{editing ? "Save" : "Create"}</Button></>}>
+        <div className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Crop"><Select value={form.crop_id} onChange={(e) => { const id = e.target.value; const c = (crops ?? []).find((x) => String(x.id) === id); setForm({ ...form, crop_id: id, crop_name: c?.crop_name ?? form.crop_name }); }}><option value="">Select crop</option>{(crops ?? []).map((c) => <option key={c.id} value={c.id}>{c.crop_name}</option>)}</Select></Field>
+            <Field label="Crop name" required><Input value={form.crop_name} onChange={(e) => setForm({ ...form, crop_name: e.target.value })} /></Field>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Variety"><Input value={form.variety_name} onChange={(e) => setForm({ ...form, variety_name: e.target.value })} /></Field>
+            <Field label="Region"><Input value={form.region} onChange={(e) => setForm({ ...form, region: e.target.value })} /></Field>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field label="Min yield"><Input type="number" step="0.01" value={form.min_yield} onChange={(e) => setForm({ ...form, min_yield: e.target.value })} /></Field>
+            <Field label="Max yield"><Input type="number" step="0.01" value={form.max_yield} onChange={(e) => setForm({ ...form, max_yield: e.target.value })} /></Field>
+            <Field label="Avg yield"><Input type="number" step="0.01" value={form.avg_yield} onChange={(e) => setForm({ ...form, avg_yield: e.target.value })} /></Field>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Unit"><Input value={form.yield_unit} onChange={(e) => setForm({ ...form, yield_unit: e.target.value })} /></Field>
+            <Field label="Season"><Input value={form.season} onChange={(e) => setForm({ ...form, season: e.target.value })} /></Field>
+          </div>
+          <Field label="Source"><Input value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })} /></Field>
+          <Field label="Notes"><Textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} rows={3} /></Field>
+        </div>
+      </Modal>
+    </div>
+  );
+}

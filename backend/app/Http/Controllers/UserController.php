@@ -181,6 +181,9 @@ class UserController extends Controller
 
         abort_if($request->has('role') && ! $isAdmin, 403, 'Only administrators can change roles.');
 
+        abort_if(Roles::isAssistant($actor->role) && $target->role === 'business_owner'
+            && $request->has('verification'), 403, 'Only administrators can verify a Business Owner.');
+
         if (! $isStaff && $request->has('verification')) {
             abort_unless(
                 in_array($request->input('verification'), ['pending', 'unverified'], true),

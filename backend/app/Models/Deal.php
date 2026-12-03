@@ -179,6 +179,35 @@ class Deal extends Model
             ->sum('amount');
     }
 
+    public function readyForCompletion(): bool
+    {
+        if ($this->status !== 'inspected' || $this->orderQuantity() <= 0) {
+            return false;
+        }
+
+        $deliveries = $this->deliveries()->get();
+        if ($deliveries->isNotEmpty()) {
+            if ($deliveries->contains(fn (DealDelivery $trip) => ! in_array($trip->status, ['inspected', 'returned'], true))) {
+                return false;
+            }
+
+            $acceptedQuantity = $deliveries->filter(fn (DealDelivery $trip) => $trip->status === 'inspected' && $trip->accepted === true)
+                ->sum('quantity_kg');
+            if (round((float) $acceptedQuantity, 2) < round($this->orderQuantity(), 2)) {
+                return false;
+            }
+        } elseif (! $this->dealInspections()->latest('id')->first()?->accepted) {
+            return false;
+        }
+
+        $transport = $this->adjustments()->get()
+            ->filter(fn (Adjustment $adjustment) => str_starts_with(strtolower(trim((string) $adjustment->reason)), '[transport]'))
+            ->sum('revised_price');
+        $interest = $this->payments()->whereRaw('LOWER(payment_type) = ?', ['interest'])->sum('amount');
+
+        return round($this->countablePaidAmount(), 2) >= round($this->grossValue() + $transport + $interest, 2);
+    }
+
     /** Gross bill after inspection deductions, using the price source as payment flows. */
     public function grossValue(): float
     {

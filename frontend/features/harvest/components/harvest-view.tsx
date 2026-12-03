@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { useToast } from "@/shared/providers/toast-provider";
+import { useBranchWorkspace } from "@/shared/hooks/use-branch-workspace";
 import { useAsync } from "@/shared/hooks/use-async";
 import { loadFullCycles, loadManagerListings } from "@/shared/api/aggregate";
 import {
@@ -14,7 +15,7 @@ import {
   listCrops,
   updateStock,
 } from "@/shared/api/resources";
-import { getErrorMessage } from "@/shared/api/client";
+import { api, getErrorMessage } from "@/shared/api/client";
 import type { Crop, Cycle, Listing, Stock } from "@/shared/types";
 import { GRADES } from "@/shared/constants";
 import { canCancelListing } from "@/shared/lib/listings";
@@ -82,21 +83,27 @@ interface ListingSource {
 export function HarvestView() {
   const router = useRouter();
   const { user } = useAuth();
+  const branchId = useBranchWorkspace();
   const { toast } = useToast();
 
   const { data: cycles, loading, error, refetch } = useAsync<Cycle[]>(
-    () => (user ? loadFullCycles(user.id) : Promise.resolve([])),
-    [user?.id],
+    () => (user ? loadFullCycles(user.id, branchId) : Promise.resolve([])),
+    [user?.id, branchId],
   );
   const { data: crops } = useAsync<Crop[]>(() => listCrops(), []);
   const { data: managerListings } = useAsync<Listing[]>(
-    () => (user ? loadManagerListings(user.id) : Promise.resolve([])),
-    [user?.id],
+    () => (user ? loadManagerListings(user.id, branchId) : Promise.resolve([])),
+    [user?.id, branchId],
   );
 
   const [cropId, setCropId] = useState<CropSelection>(ALL_CROPS);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [stockOpen, setStockOpen] = useState(false);
+  const [forecastOpen, setForecastOpen] = useState(false);
+  const [forecastDate, setForecastDate] = useState("");
+  const [forecastQuantity, setForecastQuantity] = useState("");
+  const [forecastBusy, setForecastBusy] = useState(false);
+  const [forecastError, setForecastError] = useState("");
   const [listingStock, setListingStock] = useState<Stock | null>(null);
   const [localBuyStock, setLocalBuyStock] = useState<Stock | null>(null);
   const [adjustStock, setAdjustStock] = useState<Stock | null>(null);
@@ -140,7 +147,7 @@ export function HarvestView() {
     () =>
       (managerListings ?? []).filter((listing) =>
         listing.components?.some((component) => cycleStockIds.has(component.stock_id))
-        || cycleStockIds.has(listing.stock_id),
+        || (listing.stock_id !== null && cycleStockIds.has(listing.stock_id)),
       ),
     [managerListings, cycleStockIds],
   );
@@ -198,6 +205,14 @@ export function HarvestView() {
             >
               <Store size={14} /> Create listing
             </Button>
+            {cycle?.branch_id && !(cycle.stocks?.length) && (
+              <Button variant="outline" size="sm" onClick={() => {
+                setForecastDate("");
+                setForecastQuantity("");
+                setForecastError("");
+                setForecastOpen(true);
+              }}>List upcoming harvest</Button>
+            )}
           </>
         }
       />
@@ -616,6 +631,33 @@ export function HarvestView() {
         }}
       />
 
+      <Modal open={forecastOpen} title="List upcoming harvest" onClose={() => setForecastOpen(false)}
+        footer={<Button type="submit" form="harvest-forecast" loading={forecastBusy}>Publish forecast</Button>}>
+        {forecastError && <Alert tone="error">{forecastError}</Alert>}
+        <form id="harvest-forecast" className="space-y-3" onSubmit={async (event) => {
+          event.preventDefault();
+          if (!cycle || forecastBusy) return;
+          setForecastBusy(true);
+          setForecastError("");
+          try {
+            await api.post("/api/harvest-forecasts", {
+              cycle_id: cycle.id,
+              expected_harvest_on: forecastDate,
+              quantity_kg: Number(forecastQuantity),
+            });
+            setForecastOpen(false);
+            toast({ title: "Harvest forecast published", variant: "success" });
+          } catch (failure) {
+            setForecastError(getErrorMessage(failure));
+          } finally {
+            setForecastBusy(false);
+          }
+        }}>
+          <Field label="Expected harvest date" required><Input type="date" required value={forecastDate} onChange={(event) => setForecastDate(event.target.value)} /></Field>
+          <Field label="Estimated quantity (kg)" required><Input type="number" min="0.01" step="0.01" required value={forecastQuantity} onChange={(event) => setForecastQuantity(event.target.value)} /></Field>
+        </form>
+      </Modal>
+
       <ListingModal
         stock={listingStock}
         sources={listingSources}
@@ -787,6 +829,7 @@ function ListingModal({
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [quantities, setQuantities] = useState<Record<number, string>>({});
   const [puhunanRates, setPuhunanRates] = useState<Record<number, string>>({});
+  const [minimumBid, setMinimumBid] = useState("");
   const [price, setPrice] = useState("");
   const [transport, setTransport] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -808,6 +851,7 @@ function ListingModal({
         ),
       );
       setPrice("");
+      setMinimumBid("");
       setTransport(true);
       setError(null);
     }
@@ -816,7 +860,29 @@ function ListingModal({
   const selectedSources = sources.filter(({ stock: sourceStock }) =>
     selectedIds.includes(sourceStock.id),
   );
-  const selectedCropId = selectedSources[0]?.cycle.crop_id;
+  const sourceCycle = selectedSources[0]?.cycle;
+  const selectedCropId = sourceCycle?.crop_id;
+  const { data: marketReferences } = useAsync(async () => {
+    if (!selectedCropId) return [];
+    const response = await api.get<Array<{
+      id: number; crop_id: number; avg_price?: string | number | null;
+      region?: string | null; unit?: string | null; currency?: string | null;
+      source?: string | null; price_date?: string | null;
+    }>>("/api/crop-market-prices", { params: { crop_id: selectedCropId } });
+    return response.data;
+  }, [selectedCropId]);
+  const region = sourceCycle?.farmer?.region?.trim().toLowerCase();
+  const province = sourceCycle?.farmer?.province?.trim().toLowerCase();
+  const usable = (marketReferences ?? []).filter((item) => item.crop_id === selectedCropId
+    && item.unit?.trim().toLowerCase() === "kg"
+    && ["php", ""].includes(item.currency?.trim().toLowerCase() ?? "")
+    && item.source && !/sample|demo/i.test(item.source) && item.price_date && num(item.avg_price) > 0);
+  const regional = usable.find((item) => {
+    const label = item.region?.trim().toLowerCase();
+    return Boolean(label && (label === region || label === province));
+  });
+  const national = usable.find((item) => item.region?.trim().toLowerCase() === "national");
+  const marketPrice = regional ?? national;
   const totalQuantity = selectedSources.reduce(
     (total, { stock: sourceStock }) => total + (Number(quantities[sourceStock.id]) || 0),
     0,
@@ -829,6 +895,7 @@ function ListingModal({
     0,
   );
   const breakEven = totalQuantity > 0 ? totalPuhunan / totalQuantity : 0;
+  const suggestedMinimum = Math.ceil(Math.max(breakEven, num(marketPrice?.avg_price)) * 100) / 100;
 
   function toggleSource(source: ListingSource, checked: boolean) {
     const sourceId = source.stock.id;
@@ -882,6 +949,7 @@ function ListingModal({
       await createListing({
         components,
         asking_price_per_kg: Number(price),
+        minimum_bid_per_kg: minimumBid.trim() ? Number(minimumBid) : undefined,
         is_transportation_avail: transport,
         status: "available",
       });
@@ -978,6 +1046,25 @@ function ListingModal({
           })}
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
+          {suggestedMinimum > 0 && (
+            <div className="space-y-1 rounded-lg border p-3 text-sm">
+              <p>Suggested minimum {peso(suggestedMinimum)}/kg</p>
+              <p className="text-xs text-stone-600">
+                {marketPrice
+                  ? "Production cost and " + (regional ? "regional" : "national") + " reference · " + marketPrice.source + " · " + dateLabel(marketPrice.price_date)
+                  : "Production cost only. No applicable dated market reference."}
+              </p>
+              {sourceCycle?.crop?.agronomy_profile?.harvest_months?.length ? (
+                <p className="text-xs text-stone-600">Reference harvest months · {sourceCycle.crop.agronomy_profile.harvest_months.map((month) =>
+                  new Intl.DateTimeFormat("en-PH", { month: "short", timeZone: "UTC" }).format(new Date(Date.UTC(2000, month - 1, 1)))
+                ).join(", ")}</p>
+              ) : null}
+              <Button type="button" size="sm" variant="outline" onClick={() => setMinimumBid(suggestedMinimum.toFixed(2))}>Use as minimum</Button>
+            </div>
+          )}
+          <Field label="Confirmed minimum bid (₱/kg)" hint="Optional. Bids below this amount are rejected.">
+            <Input type="number" min="0.01" max="99999999.99" step="0.01" value={minimumBid} onChange={(event) => setMinimumBid(event.target.value)} />
+          </Field>
           <Field label="Asking price (₱/kg)" required>
             <Input
               type="number"
@@ -1053,9 +1140,6 @@ function LocalBuyModal({
         stock_id: stock.id,
         quantity: quantityValue,
         price_per_kg: Number(price),
-      });
-      await updateStock(stock.id, {
-        quantity_remaining_kg: Math.max(0, maxAvailable - quantityValue),
       });
       onSaved();
     } catch (reason: unknown) {

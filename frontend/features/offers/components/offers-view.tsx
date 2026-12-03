@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { useToast } from "@/shared/providers/toast-provider";
+import { useBranchWorkspace } from "@/shared/hooks/use-branch-workspace";
 import { useAsync } from "@/shared/hooks/use-async";
 import { loadManagerListings, loadFullCycles } from "@/shared/api/aggregate";
 import { createDeal, listOffers, updateOffer } from "@/shared/api/resources";
@@ -65,6 +66,7 @@ type OfferTab = "all" | "pending" | "accepted" | "lost" | "rejected";
 export function OffersView() {
   const router = useRouter();
   const { user } = useAuth();
+  const branchId = useBranchWorkspace();
   const { toast } = useToast();
 
   const { data, loading, error, refetch } = useAsync<OffersData>(async () => {
@@ -75,10 +77,10 @@ export function OffersView() {
       return { listings: [], offers, cycles: [] };
     }
 
-    if (user.role === "manager") {
+    if (user.role === "manager" || (user.role === "business_owner" && branchId)) {
       const [cycles, listings, offers] = await Promise.all([
-        loadFullCycles(user.id),
-        loadManagerListings(user.id),
+        loadFullCycles(user.id, branchId),
+        loadManagerListings(user.id, branchId),
         listOffers(),
       ]);
       const listingIds = new Set(listings.map((listing) => listing.id));
@@ -103,7 +105,7 @@ export function OffersView() {
 
     const offers = await listOffers();
     return { listings: [], offers, cycles: [] };
-  }, [user?.id, user?.role]);
+  }, [user?.id, user?.role, branchId]);
 
   const [tab, setTab] = useState<OfferTab>("all");
   const [acceptTarget, setAcceptTarget] = useState<Offer | null>(null);
@@ -116,7 +118,7 @@ export function OffersView() {
   const [withdrawingId, setWithdrawingId] = useState<number | null>(null);
 
   const isBuyer = user?.role === "buyer";
-  const isManager = user?.role === "manager";
+  const isManager = user?.role === "manager" || (user?.role === "business_owner" && Boolean(branchId));
   const offers = useMemo(() => data?.offers ?? [], [data]);
 
   const groups = useMemo(() => {

@@ -6,15 +6,14 @@ use App\Models\Cycle;
 use App\Models\CycleProfitShare;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use App\Support\BranchAccess;
 
 class CycleProfitShareController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
         $query = CycleProfitShare::with('cycle');
-        if ($sellerId = $request->attributes->get('seller_id')) {
-            $query->whereHas('cycle', fn ($cycle) => $cycle->where('farmer_id', $sellerId));
-        }
+        BranchAccess::scopeCycleRelation($query, $request, 'cycle');
 
         if ($request->filled('cycle_id')) {
             $query->where('cycle_id', $request->cycle_id);

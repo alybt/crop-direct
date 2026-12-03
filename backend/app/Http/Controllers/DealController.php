@@ -7,6 +7,7 @@ use App\Models\Deal;
 use App\Models\DealInspection;
 use App\Models\Listing;
 use App\Models\Offer;
+use App\Support\BranchAccess;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -25,6 +26,13 @@ class DealController extends Controller
             'offer.listing.stock.cycle.crop',
             'offer.listing.stock.cycle.crops',
             'offer.listing.stock.cycle.farmer',
+            'offer.listing.stock.cycle.farmPlanting:id,branch_id,business_id',
+            'offer.listing.yieldLog:id,planting_id,cycle_id',
+            'offer.listing.yieldLog.planting:id,branch_id,business_id',
+            'offer.listing.yieldLog.cycle:id,crop_id,farmer_id,farm_planting_id',
+            'offer.listing.yieldLog.cycle.crop',
+            'offer.listing.yieldLog.cycle.crops',
+            'offer.listing.yieldLog.cycle.farmer',
             'offer.listing.components.stock.cycle.crop',
             'offer.listing.components.stock.cycle.crops',
         ]);
@@ -57,7 +65,7 @@ class DealController extends Controller
     {
         $seller = $request->user();
         abort_unless($seller, 401);
-        abort_unless($seller->actingAsSeller(), 403);
+        abort_unless($seller->actingAsSeller() || ($seller->role === 'business_owner' && $seller->sellerApproved()), 403);
 
         $validated = $request->validate([
             'offer_id' => 'required|exists:offers,id',
@@ -74,8 +82,15 @@ class DealController extends Controller
         $deal = DB::transaction(function () use ($seller, $candidate, $validated) {
             // Serialize each award and bid change on the listing row.
             $listing = Listing::lockForUpdate()->findOrFail($candidate->listing_id);
+            if ($branch = $listing->branch()) {
+                BranchAccess::requireSeller($seller, $branch->id, lock: true);
+            }
             $offer = $listing->offers()->visibleTo($seller)->findOrFail($candidate->id);
             abort_if($offer->buyer_id === $seller->id, 403, 'You cannot award your own offer.');
+            abort_unless($listing->stock && (float) $listing->stock->quantity_harvested_kg > 0, 409, 'Actual harvested stock is required before awarding.');
+            abort_if($listing->minimum_bid_per_kg !== null
+                && (float) $offer->offered_price_per_kg < (float) $listing->minimum_bid_per_kg,
+                422, 'The offer is below the confirmed minimum price.');
             $now = now();
             abort_if(
                 ($listing->status ?? 'available') !== 'available' || $listing->hasAwardedOffer(),
@@ -97,6 +112,9 @@ class DealController extends Controller
                 'collect_on_delivery' => $validated['collect_on_delivery'] ?? false,
                 'status' => 'pending_downpayment',
             ]);
+            if ($branch) {
+                $listing->update(['status' => 'completed']);
+            }
             $offer->update(['status' => Offer::AWARDED]);
             $listing->offers()->pendingAt($now)->update(['status' => Offer::LOST]);
 
@@ -121,6 +139,8 @@ class DealController extends Controller
         if ($user) {
             abort_unless($deal->offer()->forParticipant($user)->exists(), 404);
         }
+        $deal->setAttribute('can_manage_fulfillment', $user && in_array($user->activeRole(), ['manager', 'business_owner'], true)
+            && $deal->offer()->forFulfillment($user)->exists());
         $deal->load([
                 'offer.buyer',
                 'offer.listing.stock.cycle.crop',
@@ -159,12 +179,24 @@ class DealController extends Controller
             'return_reason' => 'nullable|string|max:2000',
         ]);
 
-        $previousStatus = $deal->status;
-        $deal->update($validated);
+        $deal = DB::transaction(function () use ($request, $deal, $validated) {
+            $deal = Deal::query()->lockForUpdate()->findOrFail($deal->id);
+            $this->requireDealAccess($request, $deal);
 
-        if ($previousStatus !== 'inspected' && $deal->status === 'inspected') {
-            $deal->activateDeliveryBalance();
-        }
+            if (($validated['status'] ?? null) === 'completed') {
+                abort_unless(count($validated) === 1, 422, 'Complete the deal in a separate request.');
+                abort_unless($deal->status === 'completed' || $deal->readyForCompletion(),
+                    409, 'Confirm fulfillment and settle the adjusted balance before completing this deal.');
+            }
+
+            $previousStatus = $deal->status;
+            $deal->update($validated);
+            if ($previousStatus !== 'inspected' && $deal->status === 'inspected') {
+                $deal->activateDeliveryBalance();
+            }
+
+            return $deal;
+        }, 3);
 
         $deal->load([
             'offer.buyer',
@@ -331,7 +363,7 @@ class DealController extends Controller
             return;
         }
 
-        abort_unless($deal->offer()->visibleTo($user)->exists(), 404);
+        abort_unless($deal->offer()->forFulfillment($user)->exists(), 404);
     }
 
     private function exposeListingPuhunan($deals, Request $request): void

@@ -12,7 +12,7 @@ import {
   updateDeal,
   updateDealDelivery,
 } from "@/shared/api/resources";
-import { getErrorMessage } from "@/shared/api/client";
+import { api, getErrorMessage } from "@/shared/api/client";
 import type { Deal, DealDelivery, DealInstallment, Payment } from "@/shared/types";
 import { listingCropLabel } from "@/shared/lib/listings";
 import {
@@ -229,7 +229,7 @@ export function DealDetailView({ dealId }: { dealId: number }) {
   const ownsBuyerSide = Boolean(user && user.id === buyer?.id);
   const ownsSellerSide = Boolean(user && user.id === seller?.id);
   const isBuyer = ownsBuyerSide && user?.role === "buyer";
-  const isSeller = ownsSellerSide && user?.role === "manager" && user.seller_status === "approved";
+  const isSeller = deal.can_manage_fulfillment ?? (ownsSellerSide && user?.role === "manager" && user.seller_status === "approved");
   const isAdmin = user?.role === "admin";
   const isParticipant = ownsBuyerSide || ownsSellerSide || isAdmin;
 
@@ -415,6 +415,19 @@ export function DealDetailView({ dealId }: { dealId: number }) {
     }
   }
 
+  async function confirmReceipt(paymentId: number) {
+    setUpdating(true);
+    try {
+      await api.patch("/api/payments/" + paymentId + "/confirm-receipt");
+      await refetch();
+      toast({ title: "Payment verified", variant: "success" });
+    } catch (failure) {
+      toast({ title: "Payment could not be verified", description: getErrorMessage(failure), variant: "error" });
+    } finally {
+      setUpdating(false);
+    }
+  }
+
   function openResolution(mode: "cancel" | "reject" | "return", arrivalDate = "") {
     setRejectArrivalDate(arrivalDate);
     setResolutionMode(mode);
@@ -428,6 +441,10 @@ export function DealDetailView({ dealId }: { dealId: number }) {
       >
         <ArrowLeft size={13} /> All deals
       </Link>
+
+      {status === "inspected" && outstanding <= 0 && (isBuyer || isSeller || isAdmin) && (
+        <Button size="sm" disabled={updating} onClick={() => void changeStatus("completed", "Deal completed")}>Complete transaction</Button>
+      )}
 
       <PageHeader
         eyebrow={`Deal #${deal.id} · ${listingCropLabel(deal.offer?.listing)}`}
@@ -1109,6 +1126,9 @@ export function DealDetailView({ dealId }: { dealId: number }) {
                             {PAYMENT_STATUS_LABELS[payment.payment_status ?? "recorded"] ??
                               titleCase(payment.payment_status ?? "")}
                           </Badge>
+                          {payment.payment_status === "pending_confirmation" && (isSeller || isAdmin) && (
+                            <Button variant="outline" size="sm" disabled={updating} onClick={() => void confirmReceipt(payment.id)}>Verify receipt</Button>
+                          )}
                         </TD>
                         <TD>
                           {payment.proof_url ? (

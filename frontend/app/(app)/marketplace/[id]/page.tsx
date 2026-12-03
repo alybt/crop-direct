@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { ListingDetailView } from "@/features/marketplace";
 
+export const instant = false;
+
 export const metadata: Metadata = {
   title: "Listing details",
 };

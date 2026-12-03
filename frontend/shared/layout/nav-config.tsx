@@ -5,9 +5,11 @@ import {
   Calculator,
   Handshake,
   LayoutDashboard,
+  Leaf,
   MessageCircle,
   Package,
   ShieldCheck,
+  Bell,
   Store,
   UserCircle,
   Users,
@@ -31,7 +33,7 @@ export interface NavSection {
 
 const ALL: Role[] = ["manager", "buyer", "business_owner", "admin", "assistant"];
 const SELLER: Role[] = ["manager"];
-const BRANCH_ROLES: Role[] = ["business_owner", "manager", "admin"];
+const BRANCH_ROLES: Role[] = ["manager", "admin"];
 
 export const NAV_SECTIONS: NavSection[] = [
   {
@@ -45,11 +47,18 @@ export const NAV_SECTIONS: NavSection[] = [
         hint: "Overview",
       },
       {
+        href: "/business",
+        label: "Business",
+        icon: Building,
+        roles: ["business_owner"],
+        hint: "Branches, managers & workers",
+      },
+      {
         href: "/branches",
         label: "Branches",
         icon: Building,
-        roles: BRANCH_ROLES,
-        hint: "Owners, managers & sites",
+        roles: ["manager"],
+        hint: "Your assigned sites",
       },
       {
         href: "/puhunan",
@@ -123,6 +132,48 @@ export const NAV_SECTIONS: NavSection[] = [
         icon: Users,
         roles: ["admin", "assistant"],
         hint: "Accounts & roles",
+      },
+      {
+        href: "/admin/businesses",
+        label: "Businesses",
+        icon: Building,
+        roles: ["admin", "assistant"],
+        hint: "Business list & branches",
+      },
+      {
+        href: "/admin/crops",
+        label: "Crops & varieties",
+        icon: Leaf,
+        roles: ["admin", "assistant"],
+        hint: "Crop catalog & varieties",
+      },
+      {
+        href: "/admin/production-templates",
+        label: "Production templates",
+        icon: Leaf,
+        roles: ["admin", "assistant"],
+        hint: "Crop production templates",
+      },
+      {
+        href: "/admin/yield-references",
+        label: "Yield references",
+        icon: BarChart,
+        roles: ["admin", "assistant"],
+        hint: "Validated harvest yields",
+      },
+      {
+        href: "/admin/discount-verifications",
+        label: "Discount verification",
+        icon: ShieldCheck,
+        roles: ["admin", "assistant"],
+        hint: "Review discount requests",
+      },
+      {
+        href: "/admin/notifications",
+        label: "Notifications",
+        icon: Bell,
+        roles: ["admin", "assistant"],
+        hint: "Shared announcements",
       },
     ],
   },

@@ -86,6 +86,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (previous?.id !== accountId) return previous;
           return previous.role === current.role && previous.seller_status === current.seller_status
             && previous.seller_rejection_reason === current.seller_rejection_reason
+            && previous.managed_branch_id === current.managed_branch_id
+            && previous.verification === current.verification
             && previous.assigned_roles?.join() === current.assigned_roles?.join() ? previous : current;
         });
       } catch {

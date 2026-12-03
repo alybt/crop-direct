@@ -2,6 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Models\Branch;
+use App\Models\FarmBusiness;
+use App\Models\Cycle;
+use App\Models\Listing;
+use App\Models\Stock;
 use App\Models\Crop;
 use App\Models\Deal;
 use App\Models\Offer;
@@ -33,7 +38,7 @@ class DualRoleTest extends TestCase
             'email' => 'jamie@example.com',
             'phone' => '09181234567',
             'password' => 'test-password',
-            'role' => 'manager',
+            'role' => 'buyer',
             'verification' => 'verified',
             'company_name' => 'Jamie Farm',
             'business_type' => 'Farm',
@@ -101,8 +106,19 @@ class DualRoleTest extends TestCase
             ->assertOk()->assertJsonPath('id', $id)->assertJsonPath('role', 'manager');
         $this->useToken($buyerToken);
         $this->getJson('/api/user')->assertJsonPath('active_role', 'manager');
+        $owner = User::create([
+            'first_name' => 'Test', 'last_name' => 'Owner', 'email' => 'branch-owner@example.test',
+            'password' => 'fixture-password', 'role' => 'business_owner', 'verification' => 'verified',
+        ]);
+        $business = FarmBusiness::create(['owner_user_id' => $owner->id, 'business_name' => 'Fixture Farm']);
+        $branch = Branch::create([
+            'farm_business_id' => $business->id, 'owner_id' => $owner->id,
+            'manager_id' => $id, 'name' => 'Fixture Branch',
+        ]);
+        $branch->forceFill(['manager_can_sell' => true])->save();
         $this->getJson('/api/workers')->assertOk();
         $cycle = $this->postJson('/api/cycles', [
+            'branch_id' => $branch->id,
             'crop_id' => Crop::create(['crop_name' => 'Mango'])->id,
             'farmer_id' => $id,
             'total_puhunan' => 200,
@@ -118,13 +134,16 @@ class DualRoleTest extends TestCase
 
         $ownOffer = Offer::create(['listing_id' => $listing, 'buyer_id' => $id, 'status' => 'pending']);
         $this->postJson('/api/deals', ['offer_id' => $ownOffer->id])->assertForbidden();
-        $otherOffer = Offer::create(['listing_id' => $listing, 'buyer_id' => $admin->id, 'status' => 'pending']);
+        $legacyCycle = Cycle::create(['crop_id' => Cycle::findOrFail($cycle)->crop_id, 'farmer_id' => $id]);
+        $legacyStock = Stock::create(['cycle_id' => $legacyCycle->id, 'quantity_harvested_kg' => 10]);
+        $legacyListing = Listing::create(['stock_id' => $legacyStock->id, 'quantity_kg' => 10]);
+        $otherOffer = Offer::create(['listing_id' => $legacyListing->id, 'buyer_id' => $admin->id, 'status' => 'pending']);
         $history = Deal::create(['offer_id' => $otherOffer->id, 'status' => 'cancelled']);
 
         $this->patchJson('/api/user/active-role', ['role' => 'buyer'])->assertOk();
         $this->useToken($buyerToken);
         $this->getJson('/api/user')->assertJsonPath('role', 'buyer');
-        $this->getJson("/api/cycles/{$cycle}")->assertForbidden();
+        $this->getJson("/api/cycles/{$cycle}")->assertNotFound();
         $this->getJson("/api/listings/{$listing}")->assertJsonMissingPath('stock.cycle.total_puhunan');
         $this->getJson("/api/deals/{$history->id}")->assertOk();
         $this->patchJson("/api/deals/{$history->id}", ['status' => 'completed'])->assertNotFound();

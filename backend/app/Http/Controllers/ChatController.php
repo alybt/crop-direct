@@ -10,7 +10,9 @@ class ChatController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $query = Chat::with(['sender', 'receiver']);
+        $userId = $request->user()->id;
+        $query = Chat::with(['sender', 'receiver'])
+            ->where(fn ($messages) => $messages->where('from_id', $userId)->orWhere('to_id', $userId));
 
         if ($request->filled('user_id')) {
             $userId = (int) $request->user_id;
@@ -44,15 +46,18 @@ class ChatController extends Controller
 
     public function store(Request $request): JsonResponse
     {
+        $sender = $request->user()->id;
+        abort_if($request->filled('from_id') && $request->integer('from_id') !== $sender, 403);
         $validated = $request->validate([
-            'from_id' => 'required|exists:users,id',
-            'to_id' => 'required|exists:users,id|different:from_id',
+            'to_id' => 'required|exists:users,id',
             'messages' => 'required|string',
             'time_stamp' => 'nullable|date',
             'seen' => 'nullable|boolean',
             'status' => 'nullable|string|max:50',
         ]);
 
+        abort_if((int) $validated['to_id'] === $sender, 422);
+        $validated['from_id'] = $sender;
         if (empty($validated['time_stamp'])) {
             $validated['time_stamp'] = now();
         }
@@ -66,29 +71,32 @@ class ChatController extends Controller
         return response()->json($chat->load(['sender', 'receiver']), 201);
     }
 
-    public function show(Chat $chat): JsonResponse
+    public function show(Request $request, Chat $chat): JsonResponse
     {
+        abort_unless(in_array($request->user()->id, [(int) $chat->from_id, (int) $chat->to_id], true), 404);
         return response()->json($chat->load(['sender', 'receiver']));
     }
 
     public function update(Request $request, Chat $chat): JsonResponse
     {
         $validated = $request->validate([
-            'from_id' => 'sometimes|required|exists:users,id',
-            'to_id' => 'sometimes|required|exists:users,id',
+            'from_id' => 'prohibited',
+            'to_id' => 'prohibited',
             'messages' => 'sometimes|required|string',
             'time_stamp' => 'nullable|date',
             'seen' => 'nullable|boolean',
             'status' => 'nullable|string|max:50',
         ]);
 
+        abort_unless((int) $chat->from_id === $request->user()->id, 404);
         $chat->update($validated);
 
         return response()->json($chat->load(['sender', 'receiver']));
     }
 
-    public function destroy(Chat $chat): JsonResponse
+    public function destroy(Request $request, Chat $chat): JsonResponse
     {
+        abort_unless((int) $chat->from_id === $request->user()->id, 404);
         $chat->delete();
 
         return response()->json(null, 204);
@@ -96,6 +104,7 @@ class ChatController extends Controller
 
     public function conversation(Request $request, int $userOne, int $userTwo): JsonResponse
     {
+        abort_unless(in_array($request->user()->id, [$userOne, $userTwo], true), 404);
         $messages = Chat::with(['sender', 'receiver'])
             ->where(function ($q) use ($userOne, $userTwo) {
                 $q->where('from_id', $userOne)->where('to_id', $userTwo);
@@ -111,6 +120,7 @@ class ChatController extends Controller
 
     public function markAsSeen(Request $request, int $fromId, int $toId): JsonResponse
     {
+        abort_unless($request->user()->id === $toId, 404);
         $updated = Chat::where('from_id', $fromId)
             ->where('to_id', $toId)
             ->where('seen', false)

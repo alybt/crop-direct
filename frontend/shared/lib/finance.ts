@@ -153,11 +153,12 @@ export function rankOffers(offers: Offer[], transportByListing?: Record<number, 
       breakEvenPrice: breakEven,
       priceGap: round(price - breakEven),
       belowBreakEven: breakEven > 0 && price < breakEven,
+      belowConfirmedMinimum: listing?.minimum_bid_per_kg != null && price < num(listing.minimum_bid_per_kg),
       rank: 0,
     } satisfies RankedOffer;
   });
 
-  ranked.sort((a, b) => b.trueNetProfit - a.trueNetProfit);
+  ranked.sort((a, b) => Number(a.belowConfirmedMinimum) - Number(b.belowConfirmedMinimum) || b.trueNetProfit - a.trueNetProfit);
   return ranked.map((entry, index) => ({ ...entry, rank: index + 1 }));
 }
 
@@ -292,11 +293,8 @@ export function dealNetProfit(deal: Deal): number {
 
 /** Pending, expired and failed PayRex checkouts must not count as money received. */
 function countedPayments(deal: Deal) {
-  const uncounted = ["pending", "expired", "failed"];
-
   return (deal.payments ?? []).filter(
-    (payment) =>
-      !payment.payment_status || !uncounted.includes(payment.payment_status.toLowerCase()),
+    (payment) => !payment.payment_status || ["recorded", "succeeded"].includes(payment.payment_status.toLowerCase()),
   );
 }
 

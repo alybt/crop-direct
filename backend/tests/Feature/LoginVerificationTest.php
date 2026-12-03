@@ -26,7 +26,7 @@ class LoginVerificationTest extends TestCase
             'email' => 'ana@example.com',
             'phone' => '09181234567',
             'password' => 'secret123',
-            'role' => 'manager',
+            'role' => 'business_owner',
             'company_name' => 'Farm Group',
             'business_type' => 'Farm',
             'tin_dti_number' => '123456789',

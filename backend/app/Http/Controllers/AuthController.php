@@ -38,12 +38,11 @@ class AuthController extends Controller
             'email' => 'required|email|max:255|unique:users,email',
             'phone' => ['required', 'regex:/^(?:\+?63|0)?9\d{9}$/', 'unique:users,phone'],
             'password' => 'required|string|min:6',
-            'role' => 'required|in:manager,buyer,business_owner',
+            'role' => 'required|in:buyer,business_owner',
             'verification' => 'nullable|string|max:50',
         ], BusinessProfile::rules($presence)));
 
         $validated['phone'] = app(SmsService::class)->normalize($validated['phone']);
-        $validated['role'] = $validated['role'] === 'manager' ? 'buyer' : $validated['role'];
         $validated['verification'] = 'pending';
         $user = User::create($validated);
 
@@ -97,7 +96,7 @@ class AuthController extends Controller
     {
         $data = $request->validate([
             'access_token' => ['required', 'string'],
-            'role' => ['nullable', 'in:manager,buyer,business_owner'],
+            'role' => ['nullable', 'in:buyer,business_owner'],
         ]);
 
         $profile = $supabase->userFromToken($data['access_token']);

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { useAsync } from "@/shared/hooks/use-async";
 import { loadManagerListings, loadFullCycles } from "@/shared/api/aggregate";
@@ -11,6 +11,7 @@ import {
   listCycles,
   listDeals,
   listDocuments,
+  listFarmBusinesses,
   listListings,
   listOffers,
   listUsers,
@@ -21,7 +22,22 @@ import {
   listingCycleId,
   type CycleScope,
 } from "@/shared/lib/cycle-scope";
-import type { Branch, Cycle, Deal, DocumentRecord, Listing, Offer, User } from "@/shared/types";
+import { AdminBusinessOverview } from "@/features/dashboard/components/admin-business-overview";
+import {
+  buildEntityLookup,
+  filterEntitiesBySelection,
+  type AdminScopeMode,
+} from "@/features/dashboard/lib/admin-business-scope";
+import type {
+  Branch,
+  Cycle,
+  Deal,
+  DocumentRecord,
+  FarmBusiness,
+  Listing,
+  Offer,
+  User,
+} from "@/shared/types";
 import {
   breakEvenPrice,
   cyclePuhunan,
@@ -104,6 +120,7 @@ interface DashboardData {
   users: User[];
   documents: DocumentRecord[];
   branches: Branch[];
+  businesses: FarmBusiness[];
 }
 
 const emptyData: DashboardData = {
@@ -114,10 +131,14 @@ const emptyData: DashboardData = {
   users: [],
   documents: [],
   branches: [],
+  businesses: [],
 };
 
 export function DashboardView() {
   const { user } = useAuth();
+  const [adminScopeMode, setAdminScopeMode] = useState<AdminScopeMode>("business");
+  const [selectedBusinessId, setSelectedBusinessId] = useState<number | null>(null);
+  const [selectedBranchId, setSelectedBranchId] = useState<number | null>(null);
 
   const { data, loading, error, refetch } = useAsync<DashboardData>(async () => {
     if (!user) return emptyData;
@@ -188,19 +209,39 @@ export function DashboardView() {
       return { ...emptyData, branches, listings, deals, cycles };
     }
 
-    const [users, documents, deals, listings, cycles] = await Promise.all([
+    const isAdmin = user.role === "admin";
+    const [users, documents, deals, listings, cycles, businesses, branches] = await Promise.all([
       listUsers(),
       listDocuments(),
       listDeals(),
       listListings(),
-      user.role === "admin" ? listCycles() : Promise.resolve([]),
+      isAdmin ? listCycles() : Promise.resolve([]),
+      isAdmin ? listFarmBusinesses() : Promise.resolve([]),
+      isAdmin ? listBranches() : Promise.resolve([]),
     ]);
-    return { ...emptyData, users, documents, deals, listings, cycles };
+    return { ...emptyData, users, documents, deals, listings, cycles, businesses, branches };
   }, [user?.id, user?.role, user?.seller_status]);
 
+  const isAdmin = user?.role === "admin";
   const source = useMemo(() => data ?? emptyData, [data]);
-  const { selection, setSelection } = useCycleSelection(source.cycles);
-  const scope = useMemo(() => buildCycleScope(source, selection), [source, selection]);
+  const adminLookup = useMemo(
+    () => buildEntityLookup(source.businesses, source.branches, source.cycles),
+    [source.businesses, source.branches, source.cycles],
+  );
+  const scopedSource = useMemo(() => {
+    if (!isAdmin) return source;
+    const filtered = filterEntitiesBySelection(
+      source,
+      adminScopeMode,
+      selectedBusinessId,
+      selectedBranchId,
+      adminLookup,
+    );
+    return { ...source, ...filtered };
+  }, [isAdmin, source, adminScopeMode, selectedBusinessId, selectedBranchId, adminLookup]);
+
+  const { selection, setSelection } = useCycleSelection(scopedSource.cycles);
+  const scope = useMemo(() => buildCycleScope(scopedSource, selection), [scopedSource, selection]);
 
   if (!user) return null;
   if (user.role === "manager" && user.seller_status !== "approved") {
@@ -253,7 +294,7 @@ export function DashboardView() {
         </Alert>
       ) : null}
 
-      <CycleSelector cycles={source.cycles} selection={selection} onSelect={setSelection} />
+      <CycleSelector cycles={scopedSource.cycles} selection={selection} onSelect={setSelection} />
 
       {data ? (
         user.role === "manager" ? (
@@ -263,7 +304,17 @@ export function DashboardView() {
         ) : user.role === "business_owner" ? (
           <BusinessOwnerDashboard data={data} scope={scope} user={user} />
         ) : (
-          <AdminDashboard data={data} scope={scope} />
+          <AdminDashboard
+            data={data}
+            scope={scope}
+            isAdmin={isAdmin}
+            adminScopeMode={adminScopeMode}
+            onAdminScopeModeChange={setAdminScopeMode}
+            selectedBusinessId={selectedBusinessId}
+            onSelectBusiness={setSelectedBusinessId}
+            selectedBranchId={selectedBranchId}
+            onSelectBranch={setSelectedBranchId}
+          />
         )
       ) : null}
     </div>
@@ -286,6 +337,9 @@ function roleDescription(role: User["role"]): string {
   }
   if (role === "business_owner") {
     return "One place for your branches, crop portfolios, assigned managers, and marketplace activity.";
+  }
+  if (role === "admin") {
+    return "Monitor farm businesses, branch networks, marketplace activity, and verification queues.";
   }
   return "Monitor marketplace trust, verification queues, and seller discount approvals.";
 }
@@ -1276,7 +1330,27 @@ function BusinessOwnerDashboard({
 /* Admin                                                                      */
 /* -------------------------------------------------------------------------- */
 
-function AdminDashboard({ data, scope }: { data: DashboardData; scope: CycleScope }) {
+function AdminDashboard({
+  data,
+  scope,
+  isAdmin,
+  adminScopeMode,
+  onAdminScopeModeChange,
+  selectedBusinessId,
+  onSelectBusiness,
+  selectedBranchId,
+  onSelectBranch,
+}: {
+  data: DashboardData;
+  scope: CycleScope;
+  isAdmin: boolean;
+  adminScopeMode: AdminScopeMode;
+  onAdminScopeModeChange: (mode: AdminScopeMode) => void;
+  selectedBusinessId: number | null;
+  onSelectBusiness: (id: number | null) => void;
+  selectedBranchId: number | null;
+  onSelectBranch: (id: number | null) => void;
+}) {
   const buyers = data.users.filter((user) => user.role === "buyer");
   const pendingBuyers = buyers.filter((user) => user.verification === "pending");
   const pendingDocs = data.documents.filter((doc) => doc.status === "pending");
@@ -1284,14 +1358,77 @@ function AdminDashboard({ data, scope }: { data: DashboardData; scope: CycleScop
   const openDeals = scope.deals.filter(
     (deal) => !["cancelled", "returned", "completed"].includes(deal.status ?? ""),
   );
-  const cycleHint = scope.isAll
+  const selectedBusiness =
+    selectedBusinessId !== null
+      ? (data.businesses.find((b) => b.id === selectedBusinessId) ?? null)
+      : null;
+  const selectedBranch =
+    adminScopeMode === "branch" && selectedBranchId !== null
+      ? (data.branches.find((b) => b.id === selectedBranchId) ?? null)
+      : null;
+  const entityFilterLabel = selectedBranch
+    ? selectedBranch.name
+    : selectedBusiness
+      ? selectedBusiness.business_name
+      : null;
+  const baseCycleHint = scope.isAll
     ? "All cycles"
     : scope.selectedCycle
       ? `Cycle #${scope.selectedCycle.id}`
       : "No cycle selected";
+  const cycleHint = entityFilterLabel
+    ? `${baseCycleHint} · ${entityFilterLabel}`
+    : baseCycleHint;
+
+  const adminTasks = [
+    {
+      href: "/admin/verifications",
+      title: "Review buyer documents",
+      description: "Approve or reject submitted buyer verification.",
+      count: pendingBuyers.length,
+      icon: ShieldCheck,
+      tone: "amber" as const,
+    },
+    {
+      href: "/admin/users",
+      title: "Manage users",
+      description: "Inspect accounts, roles, and verification status.",
+      count: data.users.length,
+      icon: Users,
+      tone: "blue" as const,
+    },
+    ...(isAdmin
+      ? [
+          {
+            href: "/admin/businesses",
+            title: "Businesses & branches",
+            description: "Browse registered farm businesses, branches, and managers.",
+            count: data.businesses.length,
+            icon: Building,
+            tone: "emerald" as const,
+          },
+        ]
+      : []),
+  ];
 
   return (
     <div className="space-y-6">
+      {isAdmin ? (
+        <AdminBusinessOverview
+          businesses={data.businesses}
+          branches={data.branches}
+          cycles={data.cycles}
+          listings={data.listings}
+          deals={data.deals}
+          mode={adminScopeMode}
+          onModeChange={onAdminScopeModeChange}
+          selectedBusinessId={selectedBusinessId}
+          onSelectBusiness={onSelectBusiness}
+          selectedBranchId={selectedBranchId}
+          onSelectBranch={onSelectBranch}
+        />
+      ) : null}
+
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="Registered users"
@@ -1326,25 +1463,8 @@ function AdminDashboard({ data, scope }: { data: DashboardData; scope: CycleScop
         />
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        {[
-          {
-            href: "/admin/verifications",
-            title: "Review buyer documents",
-            description: "Approve or reject submitted buyer verification.",
-            count: pendingBuyers.length,
-            icon: ShieldCheck,
-            tone: "amber" as const,
-          },
-          {
-            href: "/admin/users",
-            title: "Manage users",
-            description: "Inspect accounts, roles, and verification status.",
-            count: data.users.length,
-            icon: Users,
-            tone: "blue" as const,
-          },
-        ].map((task) => {
+      <div className={`grid gap-4 sm:grid-cols-2 ${isAdmin ? "lg:grid-cols-3" : ""}`}>
+        {adminTasks.map((task) => {
           const Icon = task.icon;
           return (
             <Link

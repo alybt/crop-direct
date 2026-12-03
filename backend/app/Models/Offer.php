@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\BranchAccess;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -65,23 +66,56 @@ class Offer extends Model
         return match ($user->activeRole()) {
             'admin' => $query,
             'buyer' => $query->where('buyer_id', $user->id),
-            'manager' => $user->actingAsSeller()
-                ? $query->whereHas('listing.stock.cycle', fn (Builder $cycle) => $cycle->where('farmer_id', $user->id))
-                : $query->whereRaw('1 = 0'),
+            'manager', 'business_owner' => $this->sellerSide($query, $user),
             default => $query->whereRaw('1 = 0'),
         };
     }
 
     public function scopeForParticipant(Builder $query, User $user): Builder
     {
-        if ($user->activeRole() === 'business_owner') {
-            $managerIds = $user->ownedBranches()->whereNotNull('manager_id')->select('manager_id')->getQuery();
-
-            return $query->whereHas('listing.stock.cycle', fn (Builder $cycle) => $cycle->withTrashed()->whereIn('farmer_id', $managerIds));
+        if ($user->activeRole() === 'admin') {
+            return $query;
         }
-        return $user->activeRole() === 'admin' ? $query : $query->where(fn (Builder $offer) => $offer
-            ->where('buyer_id', $user->id)
-            ->orWhereHas('listing.stock.cycle', fn (Builder $cycle) => $cycle->withTrashed()->where('farmer_id', $user->id)));
+
+        return $query->where(fn (Builder $offer) => $offer->where('buyer_id', $user->id)
+            ->orWhere(fn (Builder $seller) => $this->sellerSide($seller, $user, fulfillment: true, history: true)));
+    }
+
+    public function scopeForFulfillment(Builder $query, User $user): Builder
+    {
+        return match ($user->activeRole()) {
+            'admin' => $query,
+            'buyer' => $query->where('buyer_id', $user->id),
+            'manager', 'business_owner' => $this->sellerSide($query, $user, fulfillment: true),
+            default => $query->whereRaw('1 = 0'),
+        };
+    }
+
+    private function sellerSide(Builder $query, User $user, bool $fulfillment = false, bool $history = false): Builder
+    {
+        $branchIds = Branch::with(['owner', 'farmBusiness'])
+            ->where(fn ($branches) => $branches->where('owner_id', $user->id)->orWhere('manager_id', $user->id))
+            ->get()
+            ->filter(fn (Branch $branch) => BranchAccess::canSell($user, $branch)
+                || ($fulfillment && $user->role === 'business_owner' && BranchAccess::canOperate($user, $branch)))
+            ->modelKeys();
+
+        return $query->whereHas('listing', function (Builder $listing) use ($user, $branchIds, $history) {
+            $listing->where(function (Builder $sources) use ($user, $branchIds, $history) {
+                $sources->whereHas('stock.cycle', function (Builder $cycle) use ($user, $branchIds, $history) {
+                    $cycle->withTrashed()->where(function (Builder $scope) use ($user, $branchIds, $history) {
+                        $scope->whereIn('branch_id', $branchIds)
+                            ->orWhere(fn (Builder $planting) => $planting->whereNull('branch_id')
+                                ->whereHas('farmPlanting', fn (Builder $farm) => $farm->whereIn('branch_id', $branchIds)));
+                        if ($history || $user->actingAsSeller()) {
+                            $scope->orWhere(fn (Builder $legacy) => $legacy->whereNull('branch_id')
+                                ->whereNull('farm_planting_id')->where('farmer_id', $user->id));
+                        }
+                    });
+                })->orWhere(fn (Builder $stockless) => $stockless->whereNull('stock_id')
+                    ->whereHas('yieldLog.planting', fn (Builder $planting) => $planting->whereIn('branch_id', $branchIds)));
+            });
+        });
     }
 
     public function scopePendingAt(Builder $query, \DateTimeInterface $time): Builder

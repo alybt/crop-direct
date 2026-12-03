@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { AnalyticsView } from "@/features/analytics";
 
@@ -6,5 +7,5 @@ export const metadata: Metadata = {
 };
 
 export default function AnalyticsPage() {
-  return <AnalyticsView />;
+  return <Suspense fallback={null}><AnalyticsView /></Suspense>;
 }

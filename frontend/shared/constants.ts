@@ -297,6 +297,7 @@ export const PAYMENT_TERMS_PRESETS = PAYMENT_TERM_SCENARIOS.map((scenario) => sc
 
 /** Null/recorded payments are manual. PayRex uses the remaining statuses. */
 export const PAYMENT_STATUS_LABELS: Record<string, string> = {
+  pending_confirmation: "Awaiting verification",
   recorded: "Recorded",
   pending: "Awaiting payment",
   succeeded: "Paid via PayRex",

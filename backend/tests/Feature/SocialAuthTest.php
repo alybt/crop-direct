@@ -88,18 +88,16 @@ class SocialAuthTest extends TestCase
             ->assertJsonPath('email', 'google.user@gmail.com');
     }
 
-    public function test_social_signup_with_manager_intent_requires_seller_approval(): void
+    public function test_public_social_signup_rejects_manager_role(): void
     {
         $this->fakeSupabaseUser();
 
         $this->postJson('/api/auth/social', [
             'access_token' => 'supabase-jwt',
             'role' => 'manager',
-        ])->assertOk();
+        ])->assertUnprocessable()->assertJsonValidationErrors('role');
 
-        $user = User::where('email', 'google.user@gmail.com')->firstOrFail();
-        $this->assertSame('buyer', $user->role);
-        $this->assertSame('pending', $user->verification);
+        $this->assertDatabaseMissing('users', ['email' => 'google.user@gmail.com']);
     }
 
     public function test_existing_social_user_with_phone_gets_a_token_immediately(): void

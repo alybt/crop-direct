@@ -6,6 +6,7 @@ use App\Models\Payment;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\DB;
 
 class PaymentController extends Controller
 {
@@ -52,10 +53,27 @@ class PaymentController extends Controller
         }
 
         unset($validated['proof']);
+        $actor = $request->user();
+        $validated['payment_status'] = $actor->activeRole() === 'buyer' ? 'pending_confirmation' : 'recorded';
+        abort_if($actor->activeRole() === 'buyer' && strtolower((string) ($validated['payment_type'] ?? '')) === 'interest', 403);
         $payment = Payment::create($validated);
         $this->storeProof($payment, $request);
 
         return response()->json($payment->fresh(), 201);
+    }
+
+    public function confirmReceipt(Request $request, Payment $payment): JsonResponse
+    {
+        abort_if($request->user()->activeRole() === 'buyer', 403);
+        $payment = DB::transaction(function () use ($payment) {
+            $payment = Payment::query()->lockForUpdate()->findOrFail($payment->id);
+            abort_unless($payment->payment_status === 'pending_confirmation', 409);
+            $payment->update(['payment_status' => 'recorded']);
+
+            return $payment;
+        }, 3);
+
+        return response()->json($payment);
     }
 
     public function show(Payment $payment): JsonResponse
@@ -65,6 +83,7 @@ class PaymentController extends Controller
 
     public function update(Request $request, Payment $payment): JsonResponse
     {
+        abort_if($request->user()->activeRole() === 'buyer', 403);
         $validated = $request->validate([
             'deal_id_local_id' => 'sometimes|required|exists:deals,id',
             'payment_type' => 'nullable|string|max:50',
@@ -107,8 +126,9 @@ class PaymentController extends Controller
         return response()->json($payment->fresh());
     }
 
-    public function destroy(Payment $payment): JsonResponse
+    public function destroy(Request $request, Payment $payment): JsonResponse
     {
+        abort_if($request->user()->activeRole() === 'buyer', 403);
         $this->deleteProofFile($payment);
         $payment->delete();
 

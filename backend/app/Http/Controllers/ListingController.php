@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Listing;
 use App\Models\Stock;
 use App\Services\ListingCompositionService;
+use App\Support\BranchAccess;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -17,15 +18,28 @@ class ListingController extends Controller
     public function index(Request $request): JsonResponse
     {
         $query = Listing::with([
-            'stock.cycle.crop',
+            'forecastCycle:id,crop_id,branch_id,farmer_id',
+            'forecastCycle.crop.variety',
+            'forecastCycle.farmer:id,first_name,last_name,city_municipality,province,region',
+            'stock.cycle.crop.variety',
             'stock.cycle.crops',
-            'stock.cycle.farmer',
+            'stock.cycle.farmer:id,first_name,middle_name,last_name,city_municipality,province,region,verification',
+            'stock.cycle.farmPlanting:id,branch_id,business_id',
+            'yieldLog:id,planting_id,cycle_id',
+            'yieldLog.planting:id,branch_id,business_id',
+            'yieldLog.cycle:id,crop_id,farmer_id,farm_planting_id',
+            'yieldLog.cycle.crop',
+            'yieldLog.cycle.crops',
+            'yieldLog.cycle.farmer:id,first_name,last_name,city_municipality,province,region,verification',
             'components.stock.cycle.crop',
             'components.stock.cycle.crops',
         ]);
 
         if ($request->filled('status')) {
             $query->where('status', $request->status);
+            if ($request->status === 'available') {
+                $query->whereDoesntHave('activeWinningOffers');
+            }
         }
 
         if ($request->filled('stock_id')) {
@@ -64,6 +78,7 @@ class ListingController extends Controller
             'components.*.quantity_kg' => 'required|numeric|min:0.01',
             'components.*.puhunan_per_kg' => 'required|numeric|min:0',
             'asking_price_per_kg' => 'required|numeric|min:0',
+            'minimum_bid_per_kg' => 'sometimes|nullable|numeric|decimal:0,2|min:0.01|max:99999999.99',
             'is_transportation_avail' => 'nullable|boolean',
             'status' => 'nullable|in:available,active,paused',
         ]);
@@ -79,10 +94,16 @@ class ListingController extends Controller
             ]];
         }
 
+        $components = array_values($components);
+        $primaryStock = Stock::with('cycle.farmPlanting')->findOrFail($components[0]['stock_id']);
+        $branchId = $primaryStock->cycle?->branch_id ?? $primaryStock->cycle?->farmPlanting?->branch_id;
+        abort_unless($branchId, 403, 'Complete branch onboarding before publishing new listings.');
+        BranchAccess::requireSeller($request->user(), (int) $branchId);
         $listing = $this->composition->create(
             (int) $request->user()->id,
             $components,
             $validated,
+            (int) $branchId,
         );
         $listing->exposePuhunanTo($request->user('sanctum'));
 
@@ -93,21 +114,24 @@ class ListingController extends Controller
     {
         $viewer = $request->user('sanctum') ?? $request->user();
         $listing->load([
-            'stock.cycle.crop',
+            'forecastCycle:id,crop_id,branch_id,farmer_id',
+            'forecastCycle.crop.variety',
+            'forecastCycle.farmer:id,first_name,last_name,city_municipality,province,region',
+            'stock.cycle.crop.variety',
             'stock.cycle.crops',
-            'stock.cycle.farmer',
+            'stock.cycle.farmer:id,first_name,middle_name,last_name,city_municipality,province,region,verification',
             'components.stock.cycle.crop',
             'components.stock.cycle.crops',
             'offers.buyer',
         ]);
-        $listing->setAttribute('bidding_closed', $listing->hasAwardedOffer());
+        $listing->setAttribute('bidding_closed', $listing->forecast_cycle_id !== null || $listing->hasAwardedOffer());
+        $listing->setAttribute('can_manage_listing', $listing->visibleToSeller($viewer));
 
-        $isOwner = $viewer && (int) $viewer->id === (int) $listing->stock?->cycle?->farmer_id;
+        $isOwner = $listing->visibleToSeller($viewer);
         if (! $viewer || ($viewer->role !== 'admin' && ! $isOwner)) {
             $listing->unsetRelation('offers');
         }
 
-        $listing->stock?->cycle?->hideFinancialsFor($viewer);
         $listing->exposePuhunanTo($viewer);
 
         return response()->json($listing);
@@ -116,11 +140,13 @@ class ListingController extends Controller
     public function update(Request $request, Listing $listing): JsonResponse
     {
         $this->assertOwner($request, $listing);
+        abort_if($listing->forecast_cycle_id, 409, 'Use the harvest forecast action for this listing.');
 
         $validated = $request->validate([
             'stock_id' => 'sometimes|required|integer|min:1|exists:stocks,id',
             'quantity_kg' => 'sometimes|required|numeric|min:0.01',
             'asking_price_per_kg' => 'sometimes|required|numeric|min:0',
+            'minimum_bid_per_kg' => 'sometimes|nullable|numeric|decimal:0,2|min:0.01|max:99999999.99',
             'is_transportation_avail' => 'nullable|boolean',
             'status' => 'nullable|in:available,active,paused,completed,cancelled',
         ]);
@@ -193,10 +219,6 @@ class ListingController extends Controller
 
     private function assertOwner(Request $request, Listing $listing): void
     {
-        $listing->loadMissing('stock.cycle');
-        $user = $request->user();
-        if (! $user || ($user->role !== 'admin' && (int) $listing->stock?->cycle?->farmer_id !== (int) $user->id)) {
-            abort(404);
-        }
+        abort_unless($listing->visibleToSeller($request->user()), 404);
     }
 }

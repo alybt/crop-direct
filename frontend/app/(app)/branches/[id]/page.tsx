@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { BranchDetailView } from "@/features/branches";
 
+export const instant = false;
+
 export const metadata: Metadata = {
   title: "Branch details",
 };

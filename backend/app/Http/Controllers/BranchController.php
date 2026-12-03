@@ -3,10 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Models\Branch;
+use App\Models\FarmBusiness;
+use App\Models\StatusChangeLog;
 use App\Models\User;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class BranchController extends Controller
@@ -19,7 +22,11 @@ class BranchController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $query = Branch::with(['owner', 'manager']);
+        $query = Branch::with([
+            'owner',
+            'manager',
+            'farmBusiness:id,owner_user_id,business_name,municipality,province',
+        ]);
 
         if (! $this->isAdmin($user)) {
             if ($this->isBusinessOwner($user)) {
@@ -55,7 +62,28 @@ class BranchController extends Controller
             return $this->forbidden('You do not have access to this branch.');
         }
 
-        return response()->json($branch->load(['owner', 'manager']));
+        $branch->load([
+            'owner',
+            'manager',
+            'farmBusiness',
+            'plantings' => fn ($q) => $q->with([
+                'crop.category',
+                'crop.variety',
+                'cycle.crop',
+                'cycle.crops',
+            ])->orderBy('id'),
+        ]);
+
+        if (! $branch->farmBusiness && $branch->owner_id) {
+            $fallbackBusiness = FarmBusiness::query()
+                ->where('owner_user_id', $branch->owner_id)
+                ->first();
+            if ($fallbackBusiness) {
+                $branch->setRelation('farmBusiness', $fallbackBusiness);
+            }
+        }
+
+        return response()->json($branch);
     }
 
     public function store(Request $request): JsonResponse
@@ -74,7 +102,7 @@ class BranchController extends Controller
         $validated = $request->validate([
             'name' => 'required|string|max:150',
             'address' => 'nullable|string|max:255',
-            'manager_id' => ['nullable', $this->managerRule()],
+            'manager_id' => 'prohibited',
             'owner_id' => [$this->isAdmin($user) ? 'required' : 'sometimes', $this->ownerRule()],
         ]);
 
@@ -83,7 +111,31 @@ class BranchController extends Controller
             ? $validated['owner_id']
             : $user->id;
 
-        $branch = Branch::create($validated);
+        unset($validated['manager_id']);
+        $branch = DB::transaction(function () use ($request, $validated) {
+            $owner = User::query()->lockForUpdate()->findOrFail($validated['owner_id']);
+            abort_unless($owner->role === 'business_owner' && $owner->verification === 'verified', 403);
+            $businesses = FarmBusiness::query()->where('owner_user_id', $owner->id);
+            if ($request->filled('farm_business_id')) {
+                $businessId = $request->validate(['farm_business_id' => 'required|integer'])['farm_business_id'];
+                $business = $businesses->findOrFail($businessId);
+            } else {
+                $matches = $businesses->limit(2)->get();
+                abort_if($matches->count() > 1, 422, 'Select the business that owns this branch.');
+                $business = $matches->first();
+                if (! $business) {
+                    abort_unless(filled($owner->company_name), 422, 'Set your business name before creating a branch.');
+                    $business = FarmBusiness::create([
+                        'owner_user_id' => $owner->id,
+                        'business_name' => $owner->company_name,
+                        'municipality' => $owner->city_municipality,
+                        'province' => $owner->province,
+                    ]);
+                }
+            }
+
+            return Branch::create([...$validated, 'farm_business_id' => $business->id]);
+        }, 3);
 
         return response()->json($branch->load(['owner', 'manager']), 201);
     }
@@ -104,7 +156,7 @@ class BranchController extends Controller
         $validated = $request->validate([
             'name' => 'sometimes|required|string|max:150',
             'address' => 'nullable|string|max:255',
-            'manager_id' => ['nullable', $this->managerRule()],
+            'manager_id' => 'prohibited',
             'owner_id' => ['sometimes', $this->ownerRule()],
         ]);
 
@@ -112,9 +164,31 @@ class BranchController extends Controller
             unset($validated['owner_id']);
         }
 
+        unset($validated['manager_id']);
         $branch->update($validated);
 
-        return response()->json($branch->load(['owner', 'manager']));
+        $branch->load([
+            'owner',
+            'manager',
+            'farmBusiness',
+            'plantings' => fn ($q) => $q->with([
+                'crop.category',
+                'crop.variety',
+                'cycle.crop',
+                'cycle.crops',
+            ])->orderBy('id'),
+        ]);
+
+        if (! $branch->farmBusiness && $branch->owner_id) {
+            $fallbackBusiness = FarmBusiness::query()
+                ->where('owner_user_id', $branch->owner_id)
+                ->first();
+            if ($fallbackBusiness) {
+                $branch->setRelation('farmBusiness', $fallbackBusiness);
+            }
+        }
+
+        return response()->json($branch);
     }
 
     public function destroy(Request $request, Branch $branch): JsonResponse
@@ -140,6 +214,55 @@ class BranchController extends Controller
                 'error' => $exception->getMessage(),
             ], 409);
         }
+    }
+
+    public function updateStatus(Request $request, Branch $branch): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        if (! $this->isAdmin($user)) {
+            return $this->forbidden('Only administrators can change branch status.');
+        }
+
+        $validated = $request->validate([
+            'status' => ['required', 'string', Rule::in(['active', 'inactive', 'suspended'])],
+            'note' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $oldStatus = $branch->status ?? 'active';
+        $newStatus = $validated['status'];
+
+        if ($oldStatus !== $newStatus) {
+            $branch->update(['status' => $newStatus]);
+            StatusChangeLog::create([
+                'entity_type' => 'branch',
+                'entity_id' => $branch->id,
+                'old_status' => $oldStatus,
+                'new_status' => $newStatus,
+                'changed_by' => $user->id,
+                'note' => $validated['note'] ?? null,
+            ]);
+        }
+
+        return response()->json($branch->fresh(['owner', 'manager', 'farmBusiness:id,owner_user_id,business_name,municipality,province']));
+    }
+
+    public function statusLogs(Request $request, Branch $branch): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        if (! $this->isAdmin($user)) {
+            return $this->forbidden('Only administrators can view status logs.');
+        }
+
+        $logs = StatusChangeLog::with('changedBy:id,first_name,middle_name,last_name,email')
+            ->where('entity_type', 'branch')
+            ->where('entity_id', $branch->id)
+            ->orderByDesc('created_at')
+            ->get();
+
+        return response()->json($logs);
     }
 
     private function canView(User $user, Branch $branch): bool
@@ -173,20 +296,7 @@ class BranchController extends Controller
 
     private function isManager(User $user): bool
     {
-        return $user->actingAsSeller();
-    }
-
-    private function managerRule(): \Illuminate\Validation\Rules\Exists
-    {
-        return Rule::exists('users', 'id')->where(function ($query) {
-            $query->whereExists(fn ($applications) => $applications->selectRaw('1')
-                ->from('seller_applications')->whereColumn('seller_applications.user_id', 'users.id')
-                ->where('seller_applications.status', 'approved'))
-                ->where(fn ($managers) => $managers->where('role', 'manager')
-                    ->orWhere(fn ($buyers) => $buyers->where('role', 'buyer')
-                        ->whereExists(fn ($grants) => $grants->selectRaw('1')->from('user_role_grants')
-                            ->whereColumn('user_role_grants.user_id', 'users.id')->where('user_role_grants.role', 'manager'))));
-        });
+        return $user->actingAsSeller() || in_array($user->role, ['buyer', 'manager'], true);
     }
 
     private function ownerRule(): \Illuminate\Validation\Rules\Exists

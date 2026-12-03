@@ -4,7 +4,7 @@ import type {
   Branch,
   BusinessProfileFields,
   ChatMessage,
-  Crop,
+  Crop, CropAgronomyProfile,
   CropCategory,
   CropType,
   Cycle,
@@ -18,6 +18,8 @@ import type {
   DocumentRecord,
   Expense,
   ExpenseItem,
+  CropVariety,
+  FarmBusiness,
   HarvestModel,
   Listing,
   LocalBuy,
@@ -28,9 +30,15 @@ import type {
   Refund,
   ResultRecord,
   Role,
+  StatusChangeLog,
   Stock,
   User,
   Worker,
+  DiscountVerification,
+  AppNotification,
+  ProductionTemplate,
+  HarvestYieldReference,
+  YieldCalculationModel,
 } from "@/shared/types";
 
 type Params = Record<string, string | number | boolean | undefined>;
@@ -138,6 +146,7 @@ export function getBranch(id: number): Promise<Branch> {
 }
 
 export function createBranch(payload: {
+  farm_business_id?: number;
   name: string;
   address?: string | null;
   manager_id?: number | null;
@@ -157,16 +166,37 @@ export function deleteBranch(id: number): Promise<void> {
   return remove(`/api/branches/${id}`);
 }
 
+export function updateBranchStatus(
+  id: number,
+  payload: { status: string; note?: string | null },
+): Promise<Branch> {
+  return patchOne<Branch>(`/api/branches/${id}/status`, payload);
+}
+
+export function listBranchStatusLogs(id: number): Promise<StatusChangeLog[]> {
+  return getList<StatusChangeLog>(`/api/branches/${id}/status-logs`);
+}
+
 /* -------------------------------------------------------------------------- */
 /* Crops, cycles and calculators                                              */
 /* -------------------------------------------------------------------------- */
 
 export interface CropInput {
-  crop_name: string;
+  crop_name?: string | null;
   crop_category_id?: number | null;
+  crop_variety_id?: number | null;
+  calculation_model_id?: number | null;
   scientific_name?: string | null;
+  local_name?: string | null;
+  family?: string | null;
+  growth_habit?: string | null;
+  life_cycle?: string | null;
+  description?: string | null;
+  image_path?: string | null;
+  is_active?: boolean | null;
   crop_type?: CropType;
   harvest_model?: HarvestModel;
+  agronomy_profile?: Partial<CropAgronomyProfile> | null;
 }
 
 export function listCrops(params?: Params): Promise<Crop[]> {
@@ -175,6 +205,14 @@ export function listCrops(params?: Params): Promise<Crop[]> {
 
 export function createCrop(payload: CropInput): Promise<Crop> {
   return postOne<Crop>("/api/crops", payload);
+}
+
+export function updateCrop(id: number, payload: Partial<CropInput>): Promise<Crop> {
+  return patchOne<Crop>(`/api/crops/${id}`, payload);
+}
+
+export function deleteCrop(id: number): Promise<void> {
+  return remove(`/api/crops/${id}`);
 }
 
 export function listCropCategories(params?: Params): Promise<CropCategory[]> {
@@ -189,6 +227,58 @@ export function createCropCategory(payload: {
   return postOne<CropCategory>("/api/crop-categories", payload);
 }
 
+export function updateCropCategory(id: number, payload: { name?: string; slug?: string; description?: string | null }): Promise<CropCategory> {
+  return patchOne<CropCategory>(`/api/crop-categories/${id}`, payload);
+}
+
+export function deleteCropCategory(id: number): Promise<void> {
+  return remove(`/api/crop-categories/${id}`);
+}
+
+export function listCropVarieties(params?: Params): Promise<CropVariety[]> {
+  return getList<CropVariety>("/api/crop-varieties", params);
+}
+
+export function createCropVariety(payload: { name: string; type?: string | null; code?: string | null; description?: string | null }): Promise<CropVariety> {
+  return postOne<CropVariety>("/api/crop-varieties", payload);
+}
+
+export function updateCropVariety(id: number, payload: { name?: string; type?: string | null; code?: string | null; description?: string | null }): Promise<CropVariety> {
+  return patchOne<CropVariety>(`/api/crop-varieties/${id}`, payload);
+}
+
+export function deleteCropVariety(id: number): Promise<void> {
+  return remove(`/api/crop-varieties/${id}`);
+}
+
+export function listYieldCalculationModels(params?: Params): Promise<YieldCalculationModel[]> {
+  return getList<YieldCalculationModel>("/api/yield-calculation-models", params);
+}
+
+export function createYieldCalculationModel(payload: {
+  code: string;
+  name: string;
+  description?: string | null;
+  required_inputs?: string[] | null;
+  formula_config?: Record<string, unknown> | null;
+}): Promise<YieldCalculationModel> {
+  return postOne<YieldCalculationModel>("/api/yield-calculation-models", payload);
+}
+
+export function updateYieldCalculationModel(id: number, payload: {
+  code?: string;
+  name?: string;
+  description?: string | null;
+  required_inputs?: string[] | null;
+  formula_config?: Record<string, unknown> | null;
+}): Promise<YieldCalculationModel> {
+  return patchOne<YieldCalculationModel>(`/api/yield-calculation-models/${id}`, payload);
+}
+
+export function deleteYieldCalculationModel(id: number): Promise<void> {
+  return remove(`/api/yield-calculation-models/${id}`);
+}
+
 export function listCycles(params?: Params): Promise<Cycle[]> {
   return getList<Cycle>("/api/cycles", params);
 }
@@ -198,6 +288,7 @@ export function getCycle(id: number): Promise<Cycle> {
 }
 
 export function createCycle(payload: {
+  branch_id?: number;
   crop_id: number;
   farmer_id: number;
   /** Legacy single-crop count; use `crops` for per-crop quantities. */
@@ -238,6 +329,21 @@ export function deleteCycle(id: number): Promise<void> {
   return remove(`/api/cycles/${id}`);
 }
 
+export function updateCycleStatus(
+  id: number,
+  payload: { status: string; note?: string | null },
+): Promise<Cycle> {
+  return patchOne<Cycle>(`/api/cycles/${id}/status`, payload);
+}
+
+export function listCycleStatusLogs(id: number): Promise<StatusChangeLog[]> {
+  return getList<StatusChangeLog>(`/api/cycles/${id}/status-logs`);
+}
+
+export function listStatusChangeLogs(params?: Params): Promise<StatusChangeLog[]> {
+  return getList<StatusChangeLog>("/api/status-change-logs", params);
+}
+
 export function createCalculator(payload: {
   cycle_id: number;
   desired_profit: number;
@@ -265,16 +371,16 @@ export function listWorkers(params?: Params): Promise<Worker[]> {
 
 type WorkerNameInput = { first_name: string; middle_name?: string | null; last_name: string } | { name: string };
 
-export function createWorker(payload: WorkerNameInput & { salary?: number | null }): Promise<Worker> {
+export function createWorker(payload: WorkerNameInput & { salary?: number | null; branch_id?: number }): Promise<Worker> {
   return postOne<Worker>("/api/workers", payload);
 }
 
-export function updateWorker(id: number, payload: Partial<Worker>): Promise<Worker> {
+export function updateWorker(id: number, payload: Partial<Worker> & { branch_id?: number }): Promise<Worker> {
   return patchOne<Worker>(`/api/workers/${id}`, payload);
 }
 
-export function deleteWorker(id: number): Promise<void> {
-  return remove(`/api/workers/${id}`);
+export function deleteWorker(id: number, branchId?: number): Promise<void> {
+  return remove("/api/workers/" + id + (branchId ? "?branch_id=" + branchId : ""));
 }
 
 export function listExpenses(params?: Params): Promise<Expense[]> {
@@ -446,6 +552,7 @@ export function createListing(payload: {
     puhunan_per_kg: number;
   }>;
   asking_price_per_kg: number;
+  minimum_bid_per_kg?: number;
   is_transportation_avail?: boolean;
   status?: string;
 }): Promise<Listing> {
@@ -749,4 +856,147 @@ export function markChatsSeen(
   toId: number,
 ): Promise<{ message: string }> {
   return postOne<{ message: string }>(`/api/chats/seen/${fromId}/${toId}`, {});
+}
+
+/* -------------------------------------------------------------------------- */
+/* Farm businesses / role-based business management                            */
+/* -------------------------------------------------------------------------- */
+
+export async function listFarmBusinesses(): Promise<FarmBusiness[]> {
+  const { data } = await api.get<{ data: FarmBusiness[] }>("/api/farm-businesses");
+  return data.data;
+}
+
+export async function myBusinesses(): Promise<FarmBusiness[]> {
+  const { data } = await api.get<{ data: FarmBusiness[] }>("/api/my-businesses");
+  return data.data;
+}
+
+export async function getFarmBusiness(id: number): Promise<FarmBusiness> {
+  const { data } = await api.get<{ data: FarmBusiness }>(`/api/farm-businesses/${id}`);
+  return data.data;
+}
+
+export async function createFarmBusiness(payload: {
+  business_name: string;
+  municipality?: string | null;
+  province?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+}): Promise<FarmBusiness> {
+  const { data } = await api.post<{ data: FarmBusiness }>("/api/farm-businesses", payload);
+  return data.data;
+}
+
+export async function listBusinessWorkers(businessId: number): Promise<Worker[]> {
+  const { data } = await api.get<{ data: Worker[] }>(`/api/farm-businesses/${businessId}/workers`);
+  return data.data;
+}
+
+export async function addBusinessWorker(
+  businessId: number,
+  payload: { name?: string; first_name?: string; middle_name?: string | null; last_name?: string; role_title?: string | null; salary?: number | null; status?: string },
+): Promise<Worker> {
+  const { data } = await api.post<{ data: Worker }>(`/api/farm-businesses/${businessId}/workers`, payload);
+  return data.data;
+}
+
+
+/* -------------------------------------------------------------------------- */
+/* Discount verifications                                                     */
+/* -------------------------------------------------------------------------- */
+
+export function listDiscountVerifications(params?: Params): Promise<DiscountVerification[]> {
+  return getList<DiscountVerification>("/api/discount-verifications", params);
+}
+
+export function createDiscountVerification(payload: {
+  discount_type: string;
+  reference_number?: string | null;
+  document_path?: string | null;
+  notes?: string | null;
+}): Promise<DiscountVerification> {
+  return postOne<DiscountVerification>("/api/discount-verifications", payload);
+}
+
+export function reviewDiscountVerification(id: number, payload: {
+  status: "approved" | "rejected";
+  rejection_reason?: string | null;
+  notes?: string | null;
+}): Promise<DiscountVerification> {
+  return patchOne<DiscountVerification>(`/api/discount-verifications/${id}/review`, payload);
+}
+
+export function deleteDiscountVerification(id: number): Promise<void> {
+  return remove(`/api/discount-verifications/${id}`);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Notifications                                                              */
+/* -------------------------------------------------------------------------- */
+
+export function listNotifications(params?: Params): Promise<AppNotification[]> {
+  return getList<AppNotification>("/api/notifications", params);
+}
+
+export function createNotification(payload: {
+  user_id?: number | null;
+  type: string;
+  title: string;
+  body?: string | null;
+  data?: Record<string, unknown> | null;
+}): Promise<AppNotification> {
+  return postOne<AppNotification>("/api/notifications", payload);
+}
+
+export function markNotificationRead(id: number): Promise<AppNotification> {
+  return patchOne<AppNotification>(`/api/notifications/${id}/read`, {});
+}
+
+export function deleteNotification(id: number): Promise<void> {
+  return remove(`/api/notifications/${id}`);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Production templates                                                       */
+/* -------------------------------------------------------------------------- */
+
+export function listProductionTemplates(params?: Params): Promise<ProductionTemplate[]> {
+  return getList<ProductionTemplate>("/api/production-templates", params);
+}
+
+export function createProductionTemplate(payload: Partial<ProductionTemplate>): Promise<ProductionTemplate> {
+  return postOne<ProductionTemplate>("/api/production-templates", payload);
+}
+
+export function updateProductionTemplate(id: number, payload: Partial<ProductionTemplate>): Promise<ProductionTemplate> {
+  return patchOne<ProductionTemplate>(`/api/production-templates/${id}`, payload);
+}
+
+export function deleteProductionTemplate(id: number): Promise<void> {
+  return remove(`/api/production-templates/${id}`);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Harvest yield references                                                   */
+/* -------------------------------------------------------------------------- */
+
+export function listHarvestYieldReferences(params?: Params): Promise<HarvestYieldReference[]> {
+  return getList<HarvestYieldReference>("/api/harvest-yield-references", params);
+}
+
+export function createHarvestYieldReference(payload: Partial<HarvestYieldReference>): Promise<HarvestYieldReference> {
+  return postOne<HarvestYieldReference>("/api/harvest-yield-references", payload);
+}
+
+export function updateHarvestYieldReference(id: number, payload: Partial<HarvestYieldReference>): Promise<HarvestYieldReference> {
+  return patchOne<HarvestYieldReference>(`/api/harvest-yield-references/${id}`, payload);
+}
+
+export function validateHarvestYieldReference(id: number, payload: { is_validated: boolean; notes?: string | null }): Promise<HarvestYieldReference> {
+  return patchOne<HarvestYieldReference>(`/api/harvest-yield-references/${id}/validate`, payload);
+}
+
+export function deleteHarvestYieldReference(id: number): Promise<void> {
+  return remove(`/api/harvest-yield-references/${id}`);
 }

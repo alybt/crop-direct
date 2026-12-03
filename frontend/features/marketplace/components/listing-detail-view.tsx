@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { useToast } from "@/shared/providers/toast-provider";
@@ -13,7 +14,7 @@ import {
   listOffers,
   updateOffer,
 } from "@/shared/api/resources";
-import { getErrorMessage } from "@/shared/api/client";
+import { API_URL, api, getErrorMessage } from "@/shared/api/client";
 import type { Cycle, Listing, Offer } from "@/shared/types";
 import {
   buyerCanSubmitOffer,
@@ -83,15 +84,29 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
   const { user } = useAuth();
   const { toast } = useToast();
   const [cancelOpen, setCancelOpen] = useState(false);
+  const [harvestActionBusy, setHarvestActionBusy] = useState(false);
+  const [harvestActionError, setHarvestActionError] = useState("");
+  const [interestSent, setInterestSent] = useState(false);
+  async function harvestAction(action: () => Promise<void>) {
+    setHarvestActionBusy(true);
+    setHarvestActionError("");
+    try {
+      await action();
+    } catch (failure) {
+      setHarvestActionError(getErrorMessage(failure));
+    } finally {
+      setHarvestActionBusy(false);
+    }
+  }
 
   const { data, loading, error, refetch } = useAsync<ListingDetailData>(async () => {
     const listing = await getListing(listingId);
-    const ownsListing = listing.stock?.cycle?.farmer_id === user?.id;
-    const cycleId = user?.role === "admin" || (ownsListing && user?.role === "manager" && user.seller_status === "approved")
+    const ownsListing = listing.can_manage_listing;
+    const cycleId = user?.role === "admin" || ownsListing
       ? listing.stock?.cycle_id
       : undefined;
     const [offers, cycle] = await Promise.all([
-      user ? listOffers({ listing_id: listingId }) : Promise.resolve([]),
+      user && !listing.forecast_cycle_id ? listOffers({ listing_id: listingId }) : Promise.resolve([]),
       cycleId ? getCycle(cycleId) : Promise.resolve(null),
     ]);
     return { listing, offers, cycle };
@@ -134,6 +149,25 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
   const visibleOffers = isOwner || isAdmin ? offers : myOffer ? [myOffer] : [];
   const verification = manager?.verification ?? "unverified";
 
+  if (listing.forecast_cycle_id) {
+    return <div className="space-y-4">
+      <Link href="/marketplace" className="text-sm font-medium text-brand-700">Back to marketplace</Link>
+      <PageHeader eyebrow="Upcoming harvest" title={listing.forecast_cycle?.crop?.crop_name ?? "Crop forecast"}
+        description={kg(listing.quantity_kg) + " estimated · Expected " + dateLabel(listing.expected_harvest_on)} />
+      {harvestActionError && <Alert tone="error">{harvestActionError}</Alert>}
+      {listing.status !== "available" ? <Alert tone="info">This forecast is closed.</Alert> :
+        user?.role === "buyer" && <Button disabled={interestSent || harvestActionBusy} onClick={() => void harvestAction(async () => {
+          await api.post("/api/listings/" + listingId + "/interest");
+          setInterestSent(true);
+        })}>{interestSent ? "Interest recorded" : "Express interest"}</Button>}
+      {listing.status === "available" && isOwner && <Button variant="outline" disabled={harvestActionBusy} onClick={() => void harvestAction(async () => {
+        await api.delete("/api/harvest-forecasts/" + listingId);
+        await refetch();
+      })}>Close forecast</Button>}
+      <p className="text-sm text-stone-600">Private offers open only on harvested lots.</p>
+    </div>;
+  }
+
   return (
     <div className="space-y-6">
       <Link
@@ -154,7 +188,7 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
         actions={
           isOwner ? (
             <>
-              <LinkButton href="/offers" variant="outline" size="sm">
+              <LinkButton href={listing.stock?.cycle?.branch_id ? "/offers?branch_id=" + listing.stock.cycle.branch_id : "/offers"} variant="outline" size="sm">
                 <Handshake size={14} /> Manage offers
               </LinkButton>
               {canCancelListing(listing) && listing.stock ? (
@@ -174,6 +208,21 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
           ) : null
         }
       />
+
+      {listing.has_crop_photo && <Image unoptimized src={API_URL + "/api/listings/" + listingId + "/photo"} alt="Actual harvested crop" width={640} height={480} className="max-h-80 w-auto rounded-xl object-contain" />}
+      {harvestActionError && <Alert tone="error">{harvestActionError}</Alert>}
+      {isOwner && <Field label="Actual crop photo">
+        <Input type="file" accept="image/jpeg,image/png,image/webp" disabled={harvestActionBusy} onChange={(event) => {
+          const photo = event.target.files?.[0];
+          if (!photo) return;
+          void harvestAction(async () => {
+            const body = new FormData();
+            body.append("photo", photo);
+            await api.post("/api/listings/" + listingId + "/photo", body, { headers: { "Content-Type": undefined } });
+            await refetch();
+          });
+        }} />
+      </Field>}
 
       {listing.status && listing.status !== "available" ? (
         <Alert tone="warning" title={`This listing is ${titleCase(listing.status)}`}>

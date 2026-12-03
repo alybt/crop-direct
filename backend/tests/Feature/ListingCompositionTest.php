@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Models\Branch;
+use App\Models\FarmBusiness;
 use App\Models\Crop;
 use App\Models\Cycle;
 use App\Models\Listing;
@@ -196,6 +198,13 @@ class ListingCompositionTest extends TestCase
     private function createManagerAndCrop(): array
     {
         $manager = $this->createUser('manager');
+        $manager->sellerApplication()->create(['status' => 'approved']);
+        $owner = $this->createUser('business_owner');
+        $business = FarmBusiness::create(['owner_user_id' => $owner->id, 'business_name' => 'Fixture Farm']);
+        Branch::create([
+            'farm_business_id' => $business->id, 'owner_id' => $owner->id,
+            'manager_id' => $manager->id, 'name' => 'Fixture Branch',
+        ])->forceFill(['manager_can_sell' => true])->save();
         $crop = Crop::create(['crop_name' => 'Mango']);
 
         return [$manager, $crop];
@@ -221,6 +230,7 @@ class ListingCompositionTest extends TestCase
         $cycle = Cycle::create([
             'crop_id' => $crop->id,
             'farmer_id' => $manager->id,
+            'branch_id' => $manager->managedBranches()->value('id'),
             'total_puhunan' => 1000,
         ]);
 

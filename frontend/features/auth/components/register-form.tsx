@@ -22,7 +22,7 @@ import { ArrowLeft, ArrowRight, Building, Check, CheckCircle, Leaf, ShieldCheck,
 import type { BusinessProfileFields, Role } from "@/shared/types";
 import { SocialSignIn } from "@/features/auth/components/social-sign-in";
 
-type PublicRole = Extract<Role, "manager" | "buyer" | "business_owner">;
+type PublicRole = Extract<Role, "buyer" | "business_owner">;
 type Step = 1 | 2 | 3 | 4;
 
 const STEPS = ["Who", "Account", "Personal", "Company"] as const;
@@ -39,13 +39,6 @@ const roleOptions: {
   bullets: string[];
 }[] = [
   {
-    value: "manager",
-    title: "Manager / Seller",
-    description: "I grow and sell mangoes.",
-    icon: Leaf,
-    bullets: ["Track puhunan & break-even", "List harvest by grade", "Compare true net profit"],
-  },
-  {
     value: "buyer",
     title: "Buyer / Bidder",
     description: "I buy mangoes for trade or processing.",
@@ -55,9 +48,9 @@ const roleOptions: {
   {
     value: "business_owner",
     title: "Business Owner",
-    description: "I own several branches with their own managers.",
+    description: "I own a farm and may operate it myself or appoint a manager.",
     icon: Building,
-    bullets: ["Manage many branches", "Assign a manager per branch", "Get approved by an admin"],
+    bullets: ["Manage owned branches", "Assign a manager per branch", "Get approved by an admin"],
   },
 ];
 
@@ -83,7 +76,7 @@ export function RegisterForm() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  const needsBusinessDetails = role === "manager" || role === "business_owner";
+  const needsBusinessDetails = role === "business_owner";
   const needsDocuments = role === "buyer" || role === "business_owner";
   const documentTypes = role === "business_owner" ? BUSINESS_DOCUMENT_TYPES : DOCUMENT_TYPES;
 
@@ -205,12 +198,12 @@ export function RegisterForm() {
       }
 
       if (isVerificationChallenge(response)) {
-        saveVerificationChallenge(response, role === "manager" ? "/profile" : "/dashboard");
+        saveVerificationChallenge(response, "/dashboard");
         router.push("/verify");
         return;
       }
 
-      router.replace(role === "manager" ? "/profile" : "/dashboard");
+      router.replace("/dashboard");
     } catch (reason: unknown) {
       setError(getErrorMessage(reason));
     } finally {
@@ -223,7 +216,7 @@ export function RegisterForm() {
       <SocialSignIn
         mode="register"
         role={role ?? undefined}
-        nextPath={role === "manager" ? "/profile" : "/dashboard"}
+        nextPath="/dashboard"
       />
 
       <ol className="grid grid-cols-4 gap-1.5" aria-label="Registration steps">

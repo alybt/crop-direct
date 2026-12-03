@@ -29,7 +29,12 @@ function stockCycleId(stock?: Stock | null): number | null {
 }
 
 export function listingCycleId(listing: Listing): number | null {
-  return stockCycleId(listing.stock);
+  return (
+    stockCycleId(listing.stock) ??
+    listing.yield_log?.cycle?.id ??
+    listing.yield_log?.cycle_id ??
+    null
+  );
 }
 
 export function offerCycleId(offer: Offer): number | null {

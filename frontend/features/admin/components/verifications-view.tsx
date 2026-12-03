@@ -1,6 +1,7 @@
 "use client";
 
 import { SellerApplicationsView } from "./seller-applications-view";
+import { RoleAssignmentsView } from "./role-assignments-view";
 
 import { useMemo, useState } from "react";
 import { useAuth } from "@/shared/providers/auth-provider";
@@ -153,6 +154,7 @@ export function VerificationsView() {
       />
 
       {!isAssistant ? <SellerApplicationsView /> : null}
+      {!isAssistant ? <RoleAssignmentsView /> : null}
 
       {error ? (
         <Alert tone="error" title="Could not load documents">

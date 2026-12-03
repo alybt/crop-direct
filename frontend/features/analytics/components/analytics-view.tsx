@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { useToast } from "@/shared/providers/toast-provider";
+import { useBranchWorkspace } from "@/shared/hooks/use-branch-workspace";
 import { useAsync } from "@/shared/hooks/use-async";
 import {
   getCycle,
@@ -96,18 +97,19 @@ export function AnalyticsView() {
 }
 
 function AnalyticsWorkspace({ user }: { user: User }) {
+  const branchId = useBranchWorkspace();
   const { data, loading, error, refetch } = useAsync<AnalyticsData>(async () => {
-    if (user.role === "manager") {
+    if (user.role === "manager" || branchId) {
       const [cycles, deals, listings, offers] = await Promise.all([
-        loadFullCycles(user.id),
+        loadFullCycles(user.id, branchId),
         listDeals(),
         listListings(),
         listOffers(),
       ]);
-      const ownCycles = cycles.filter((cycle) => cycle.farmer_id === user.id);
+      const ownCycles = cycles.filter((cycle) => branchId ? cycle.branch_id === branchId : cycle.farmer_id === user.id);
       const cycleIds = new Set(ownCycles.map((cycle) => cycle.id));
       const ownListings = listings.filter(
-        (listing) => listing.stock?.cycle?.farmer_id === user.id && cycleIds.has(listing.stock.cycle.id),
+        (listing) => listing.stock?.cycle && cycleIds.has(listing.stock.cycle.id),
       );
       const listingIds = new Set(ownListings.map((listing) => listing.id));
       return {
@@ -133,7 +135,7 @@ function AnalyticsWorkspace({ user }: { user: User }) {
     }
 
     return emptyData;
-  }, [user.id, user.role]);
+  }, [user.id, user.role, branchId]);
 
   const source = useMemo(() => data ?? emptyData, [data]);
   const [selection, setSelection] = useState<CycleSelection>(null);
@@ -164,7 +166,7 @@ function AnalyticsWorkspace({ user }: { user: User }) {
   const statusData = useMemo(() => dealStatusMix(scope), [scope]);
   const monthlyData = useMemo(() => monthlyDealValue(scope), [scope]);
 
-  if (user.role === "buyer") {
+  if (user.role === "buyer" && !branchId) {
     return (
       <div className="space-y-4">
         <PageHeader eyebrow="Financial analytics" title="Seller analytics" />
@@ -226,7 +228,7 @@ function AnalyticsWorkspace({ user }: { user: User }) {
                 <TrendingUp size={14} /> Break-even planner
               </LinkButton>
             )}
-            {user.role === "manager" ? (
+            {user.role === "manager" || branchId ? (
               <FinancialReport
                 user={user}
                 source={source}

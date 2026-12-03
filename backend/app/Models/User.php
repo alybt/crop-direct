@@ -123,6 +123,7 @@ class User extends Authenticatable
             'active_role' => $this->activeRole(),
             'primary_role' => $this->role,
             'assigned_roles' => $this->assignedRoles(),
+            'managed_branch_id' => $this->managedBranches()->value('id'),
             'seller_status' => $this->sellerApplication?->status ?? 'not_applied',
             'seller_rejection_reason' => $this->sellerApplication?->reason,
         ];
@@ -131,6 +132,32 @@ class User extends Authenticatable
     public function cycles(): HasMany
     {
         return $this->hasMany(Cycle::class, 'farmer_id');
+    }
+
+    public function farmBusinesses(): HasMany
+    {
+        return $this->hasMany(FarmBusiness::class, 'owner_user_id');
+    }
+
+    public function roles(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
+    {
+        return $this->belongsToMany(Role::class, 'role_user')
+            ->withPivot(['status', 'business_id', 'referral_code_used', 'rejection_reason', 'reviewed_at', 'reviewed_by'])
+            ->withTimestamps();
+    }
+
+    public function roleAssignments(): HasMany
+    {
+        return $this->hasMany(RoleUser::class, 'user_id');
+    }
+
+    public function hasApprovedRole(string $role, ?int $businessId = null): bool
+    {
+        return $this->roleAssignments()
+            ->whereHas('role', fn ($q) => $q->where('name', $role))
+            ->where('status', 'approved')
+            ->when($businessId !== null, fn ($q) => $q->where('business_id', $businessId))
+            ->exists();
     }
 
     /** Branches this user owns as a business owner. */

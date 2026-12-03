@@ -21,7 +21,9 @@ class SellerApplicationController extends Controller
 
     public function store(Request $request): JsonResponse
     {
-        abort_unless(in_array($request->user()->role, ['buyer', 'manager'], true), 403);
+        $applicant = $request->user();
+        abort_unless(in_array($applicant->role, ['buyer', 'manager'], true)
+            || ($applicant->role === 'business_owner' && $applicant->verification === 'verified'), 403);
         DB::transaction(function () use ($request) {
             $user = User::lockForUpdate()->findOrFail($request->user()->id);
             abort_if(in_array($user->sellerApplication?->status, ['pending', 'approved'], true), 409);
@@ -44,12 +46,12 @@ class SellerApplicationController extends Controller
             $application = $user->sellerApplication ?? abort(404);
             $expected = $validated['status'] === 'revoked' ? 'approved' : 'pending';
             abort_unless($application->status === $expected, 409, 'This application has already changed.');
-            if ($validated['status'] === 'approved') {
+            if ($validated['status'] === 'approved' && $user->role !== 'business_owner') {
                 DB::table('user_role_grants')->insertOrIgnore([
                     'user_id' => $user->id,
                     'role' => $user->role === 'manager' ? 'buyer' : 'manager',
                 ]);
-            } else {
+            } elseif ($validated['status'] !== 'approved') {
                 DB::table('user_role_grants')->where(['user_id' => $user->id, 'role' => 'manager'])->delete();
                 $user->forceFill(['active_role' => null])->save();
             }

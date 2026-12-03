@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { useToast } from "@/shared/providers/toast-provider";
+import { useBranchWorkspace } from "@/shared/hooks/use-branch-workspace";
 import { useAsync } from "@/shared/hooks/use-async";
 import { loadFullCycles } from "@/shared/api/aggregate";
 import {
@@ -52,6 +53,7 @@ import { ALL_CROPS, CropScopeSelect, cyclesForCrop, type CropSelection } from "@
 import { HorizontalBars } from "@/shared/ui/charts";
 import { TBody, TD, TH, THead, TR, TableWrap } from "@/shared/ui/table";
 import {
+  ChevronDown,
   Leaf,
   Package,
   Pencil,
@@ -63,7 +65,9 @@ import {
 } from "@/shared/ui/icons";
 
 export function PuhunanView() {
-  const { user, isManager } = useAuth();
+  const { user, isManager: sellerMode } = useAuth();
+  const branchId = useBranchWorkspace();
+  const isManager = sellerMode || Boolean(branchId);
   const { toast } = useToast();
 
   const {
@@ -72,8 +76,8 @@ export function PuhunanView() {
     error,
     refetch,
   } = useAsync<Cycle[]>(
-    () => (user ? loadFullCycles(user.id) : Promise.resolve([])),
-    [user?.id],
+    () => (user ? loadFullCycles(user.id, branchId) : Promise.resolve([])),
+    [user?.id, branchId],
   );
   const {
     data: workers,
@@ -82,8 +86,8 @@ export function PuhunanView() {
     error: workersError,
     refetch: refetchWorkers,
   } = useAsync<Worker[]>(
-    () => (isManager ? listWorkers() : Promise.resolve([])),
-    [user?.id, isManager],
+    () => (isManager ? listWorkers({ branch_id: branchId }) : Promise.resolve([])),
+    [user?.id, isManager, branchId],
   );
   const { data: crops } = useAsync<Crop[]>(() => listCrops(), []);
 
@@ -267,10 +271,10 @@ export function PuhunanView() {
         actions={
           <>
             {cycles?.length ? (
-              <div className="w-full sm:w-52">
+              <div className="relative w-full sm:w-52">
                 <Select
                   id="puhunan-cycle-filter"
-                  className="h-8 rounded-lg py-0 text-xs font-medium text-stone-600"
+                  className="h-8 rounded-lg py-0 text-[10px] font-medium text-stone-600"
                   value={selectedId == null ? "" : String(selectedId)}
                   onChange={(event) =>
                     setSelectedId(Number(event.target.value))
@@ -283,6 +287,10 @@ export function PuhunanView() {
                     </option>
                   ))}
                 </Select>
+                <ChevronDown
+                  className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-stone-500"
+                  size={14}
+                />
               </div>
             ) : null}
             <Button
@@ -621,6 +629,7 @@ export function PuhunanView() {
 
       {isManager && workerForm ? (
         <WorkerModal
+          branchId={branchId}
           worker={workerForm === "add" ? undefined : workerForm}
           onClose={() => setWorkerForm(null)}
           onSaved={(savedWorker) => {
@@ -649,6 +658,7 @@ export function PuhunanView() {
 
       {isManager && workerToDelete ? (
         <DeleteWorkerModal
+          branchId={branchId}
           worker={workerToDelete}
           onClose={() => setWorkerToDelete(null)}
           onDeleted={() => {
@@ -672,6 +682,7 @@ export function PuhunanView() {
         crops={crops ?? []}
         initialCropId={cropId === ALL_CROPS ? selectedCycle?.crop_id ?? null : cropId}
         managerId={user?.id ?? 0}
+        branchId={branchId}
         onSaved={handleCycleSaved}
       />
       {selectedCycle ? (
@@ -1032,11 +1043,13 @@ function workerNameParts(worker?: Worker): [string, string, string] {
 }
 
 function WorkerModal({
+  branchId,
   worker,
   onClose,
   onSaved,
   onError,
 }: {
+  branchId?: number;
   worker?: Worker;
   onClose: () => void;
   onSaved: (worker: Worker) => void;
@@ -1083,7 +1096,7 @@ function WorkerModal({
     setError(null);
     try {
       const payload = { first_name: first, middle_name: middle || null, last_name: last, salary: amount };
-      onSaved(worker ? await updateWorker(worker.id, payload) : await createWorker(payload));
+      onSaved(worker ? await updateWorker(worker.id, { ...payload, branch_id: branchId }) : await createWorker({ ...payload, branch_id: branchId }));
     } catch (reason: unknown) {
       const message = getErrorMessage(reason);
       setError(message);
@@ -1143,11 +1156,13 @@ function WorkerModal({
 }
 
 function DeleteWorkerModal({
+  branchId,
   worker,
   onClose,
   onDeleted,
   onError,
 }: {
+  branchId?: number;
   worker: Worker;
   onClose: () => void;
   onDeleted: () => void;
@@ -1161,7 +1176,7 @@ function DeleteWorkerModal({
     setDeleting(true);
     setError(null);
     try {
-      await deleteWorker(worker.id);
+      await deleteWorker(worker.id, branchId);
       onDeleted();
     } catch (reason: unknown) {
       const message = getErrorMessage(reason);
