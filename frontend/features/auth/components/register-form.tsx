@@ -79,6 +79,7 @@ export function RegisterForm() {
   const [confirm, setConfirm] = useState("");
   const [documentType, setDocumentType] = useState<string>(DOCUMENT_TYPES[0]);
   const [documentReference, setDocumentReference] = useState("");
+  const [documentImage, setDocumentImage] = useState<File | null>(null);
   const [business, setBusiness] = useState<BusinessProfileFields>({});
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -114,6 +115,9 @@ export function RegisterForm() {
       if (!birthdate) return "Birthdate is required.";
       if (!phone.trim()) return "Mobile number is required.";
       return null;
+    }
+    if (needsDocuments && !documentImage) {
+      return "Upload a photo of your verification document.";
     }
     if (needsBusinessDetails && !isBusinessProfileComplete(business)) {
       return "Complete the company/farm group name, business type, TIN/DTI number, and full address.";
@@ -179,6 +183,7 @@ export function RegisterForm() {
               ? `${documentType} — ${documentReference.trim()}`
               : documentType,
             status: "pending",
+            image: documentImage ?? undefined,
           });
           toast({
             title: "Account created",
@@ -416,8 +421,8 @@ export function RegisterForm() {
               </p>
               <p className="mt-1 text-xs leading-5 text-amber-800">
                 {role === "business_owner"
-                  ? "Tell us which business document you will present. An admin must approve it before you can create branches and assign managers. Scanned uploads are handled outside this pilot."
-                  : "Tell us which document you will present. An admin reviews buyer documents before your bidding privileges are trusted. Scanned uploads are handled outside this pilot."}
+                  ? "Upload a photo of a business document. An admin must approve it before you can create branches and assign managers."
+                  : "Upload a photo of your verification document. An admin reviews it before your bidding privileges are trusted."}
               </p>
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
                 <Field label="Document type" required>
@@ -436,7 +441,17 @@ export function RegisterForm() {
                     placeholder="DTI No. 1234567"
                   />
                 </Field>
+                <Field label="Document photo" hint="JPEG, PNG, or WebP. Maximum file size: 5 MB." required>
+                  <Input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={(event) => setDocumentImage(event.target.files?.[0] ?? null)}
+                  />
+                </Field>
               </div>
+              {documentImage ? (
+                <p className="mt-2 text-xs text-stone-600">Selected: {documentImage.name}</p>
+              ) : null}
             </div>
           ) : null}
         </div>

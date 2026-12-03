@@ -124,6 +124,69 @@ class ReferenceSchemaTest extends TestCase
         ]);
     }
 
+    public function test_profit_share_edits_record_before_after_values_and_editor(): void
+    {
+        $cycle = Cycle::firstOrFail();
+        $share = $cycle->profitShares()->create([
+            'stakeholder_role' => 'Tree owner',
+            'share_count' => 1,
+            'percentage' => 20,
+            'description' => 'Original split',
+        ]);
+        $admin = User::where('email', 'admin@cropdirect.ph')->firstOrFail();
+
+        $this->patchJson("/api/cycle-profit-shares/{$share->id}", [
+            'percentage' => 25,
+            'description' => 'Updated split',
+        ])->assertOk()
+            ->assertJsonPath('percentage', '25.00')
+            ->assertJsonPath('description', 'Updated split');
+
+        $history = \Illuminate\Support\Facades\DB::table('cycle_profit_share_edits')
+            ->where('cycle_profit_share_id', $share->id)
+            ->first();
+
+        $this->assertNotNull($history);
+        $this->assertSame($admin->id, $history->edited_by);
+        $this->assertSame(
+            ['stakeholder_role' => 'Tree owner', 'share_count' => 1, 'percentage' => '20.00', 'description' => 'Original split'],
+            json_decode($history->old_values, true),
+        );
+        $this->assertSame(
+            ['stakeholder_role' => 'Tree owner', 'share_count' => 1, 'percentage' => '25.00', 'description' => 'Updated split'],
+            json_decode($history->new_values, true),
+        );
+
+        $this->getJson('/api/cycle-profit-share-edits?cycle_ids[]='.$cycle->id)
+            ->assertOk()
+            ->assertJsonCount(1)
+            ->assertJsonPath('0.editor.id', $admin->id);
+    }
+
+    public function test_deleting_a_profit_share_records_it_in_history(): void
+    {
+        $cycle = Cycle::firstOrFail();
+        $share = $cycle->profitShares()->create([
+            'stakeholder_role' => 'Tree owner',
+            'share_count' => 1,
+            'percentage' => 20,
+            'description' => 'Original split',
+        ]);
+        $admin = User::where('email', 'admin@cropdirect.ph')->firstOrFail();
+
+        $this->deleteJson("/api/cycle-profit-shares/{$share->id}")
+            ->assertNoContent();
+
+        $history = \Illuminate\Support\Facades\DB::table('cycle_profit_share_edits')
+            ->where('cycle_id', $cycle->id)
+            ->first();
+
+        $this->assertNotNull($history);
+        $this->assertSame($admin->id, $history->edited_by);
+        $this->assertNull($history->cycle_profit_share_id);
+        $this->assertSame(['deleted' => true], json_decode($history->new_values, true));
+    }
+
     public function test_payments_only_accept_real_deals(): void
     {
         $this->postJson('/api/payments', [

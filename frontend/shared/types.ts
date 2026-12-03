@@ -152,6 +152,7 @@ export interface DocumentRecord {
   document_type: string;
   status?: string | null;
   verified_at?: string | null;
+  has_image?: boolean;
   user?: User;
 }
 
@@ -401,6 +402,17 @@ export interface CycleProfitShare {
   description?: string | null;
   created_at?: string | null;
   cycle?: Cycle;
+}
+
+export interface CycleProfitShareEdit {
+  id: number;
+  cycle_profit_share_id?: number | null;
+  cycle_id?: number | null;
+  edited_by?: number | null;
+  old_values: Record<string, string | number | boolean | null>;
+  new_values: Record<string, string | number | boolean | null>;
+  created_at?: string | null;
+  editor?: Pick<User, "id" | "first_name" | "middle_name" | "last_name" | "email"> | null;
 }
 
 export interface ResultRecord {

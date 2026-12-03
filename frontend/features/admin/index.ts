@@ -1,4 +1,3 @@
-export { VerificationsView } from "@/features/admin/components/verifications-view";
 export { UsersView } from "@/features/admin/components/users-view";
 export { AdminBusinessesView } from "@/features/admin/components/admin-businesses-view";
 export { AdminBusinessDetailView } from "@/features/admin/components/admin-business-detail-view";

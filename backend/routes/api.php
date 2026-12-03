@@ -179,6 +179,7 @@ Route::middleware('auth:sanctum')->group(function () {
 });
 Route::apiResource('branches', BranchController::class)->middleware('auth:sanctum');
 Route::post('documents', [DocumentController::class, 'store']);
+Route::get('documents/{document}/image', [DocumentController::class, 'image'])->middleware('auth:sanctum');
 Route::apiResource('documents', DocumentController::class)->except(['store'])->middleware('auth:sanctum');
 
 // Farming Setup & Cycles
@@ -206,6 +207,8 @@ Route::middleware(['auth:sanctum', SellerWorkspace::class])->group(function () {
     Route::post('cycles/{cycle}/production-stages/{stage}', [ProductionStageController::class, 'update']);
     Route::apiResource('cycle-calculators', CycleCalculatorController::class);
     Route::apiResource('cycle-metrics', CycleMetricController::class);
+    Route::get('cycle-profit-share-edits', [CycleProfitShareController::class, 'editHistory'])
+        ->middleware('can:administer-accounts');
     Route::apiResource('cycle-profit-shares', CycleProfitShareController::class);
     Route::apiResource('expense-items', ExpenseItemController::class);
     Route::apiResource('expenses', ExpenseController::class);

@@ -62,7 +62,7 @@ Daily-wage sprayers are recorded as production costs and do not receive a profit
 | Module | Main pages | What it does |
 | --- | --- | --- |
 | Authentication and users | `/login`, `/verify`, `/register`, `/profile`, `/admin/users` | Login with email/SMS verification or code-only sign-in, registration with phone verification, profile editing, admin user creation/editing, assistant account management, role assignment, and password changes |
-| Buyer & business verification | `/profile`, `/admin/verifications` | Buyers and business owners submit verification documents; admins approve, reject, or reset them. Owners can manage branches only after approval |
+| Buyer & business verification | `/profile`, `/admin/users` | Buyers and business owners submit document photos; admins review them with account management. Owners can manage branches only after approval |
 | Branches | `/branches` | Business owners create many branches and assign one manager per branch; managers see their assigned branches; admins see all |
 | Dashboard | `/dashboard` | Role-specific, cycle- and crop-scoped summary of cycles, listings, offers, deals, capital, and verification work |
 | Crops and production cycles | `/puhunan` | Creates crop types and separate cycles per crop, shows a crop details table (category, scientific name, type, harvest model), records workers, and tracks itemized production expenses by farming stage |
@@ -159,17 +159,17 @@ At inspection the buyer can accept a trip or the whole lot with **sira** (damage
 2. **Review the platform** from `/dashboard`.
    - See users, documents, deals, and listings across the whole system.
    - Use the cycle selector to scope deals and listings to the active cycle, one historical cycle, or all cycles.
-   - Get shortcuts to verification and user management.
-3. **Verify buyers** at `/admin/verifications`.
-   - Review submitted verification documents.
+   - Open the unified User Management page.
+3. **Manage users and verification** at `/admin/users`.
+   - Filter accounts by status, role, and company.
+   - Review submitted document photos.
    - Approve: document becomes `approved` and user becomes `verified`.
    - Reject: document becomes `rejected` and user becomes `rejected`.
    - Reset: document and user return to `pending`.
-4. **Manage users** at `/admin/users`.
    - Create or edit users.
    - Change role and verification status.
    - Quick-verify accounts.
-5. **Oversee trading**.
+4. **Oversee trading**.
    - `/marketplace` and `/marketplace/[id]` show all listings and offers.
    - `/deals` and `/deals/[id]` allow both buyer-side and seller-side actions:
      - record payment or PayRex checkout;
@@ -327,7 +327,7 @@ An installment starts as a recorded **Balance**. Payments linked to it increase 
 
 - The frontend filters navigation and actions by role; most backend resource endpoints are generic and do not enforce role-based authorization. Branch endpoints are scoped by actor, and user/document staff actions now require a Sanctum token: only admins may create/delete users or delete documents; assistants may review ordinary users' documents and update ordinary accounts.
 - The frontend requires buyers to be `verified` before submitting offers, and branch management requires a `verified` business owner (or an admin).
-- Registration requires a birthdate. Buyers and business owners start with `pending` verification and submit a document at signup; an admin approves it from `/admin/verifications`.
+- Registration requires a birthdate. Buyers and business owners start with `pending` verification and upload a document photo at signup or from `/profile`; staff review the private image from `/admin/users`. The former `/admin/verifications` route redirects to User Management.
 - Company/farm group details are stored directly on `users` and required at signup for sellers and business owners; other roles can add them later from `/profile`.
 - Crops are shared catalogue entries for any harvestable produce: each has a category, scientific name, produce type, and harvest model (`periodic_harvest`, `continuous_harvest`, or `one_time`). Cycles carry `crop_id` and `farmer_id`, while expenses and stocks attach to `cycle_id`. This keeps each seller’s crop records separate without duplicating crop names per branch.
 - Offer ranking, true-net-profit calculations, delivery-map generation, and some deal status transitions are computed or triggered in the frontend.

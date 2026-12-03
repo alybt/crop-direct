@@ -7,6 +7,8 @@ use App\Services\VerificationService;
 use App\Support\Roles;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class DocumentController extends Controller
 {
@@ -43,6 +45,7 @@ class DocumentController extends Controller
             'status' => 'nullable|string|max:50',
             'verified_at' => 'nullable|date',
             'challenge_token' => 'nullable|string',
+            'image' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:5120',
         ]);
 
         $actor = $request->user('sanctum');
@@ -55,9 +58,39 @@ class DocumentController extends Controller
             $validated['verified_at'] = null;
         }
         unset($validated['challenge_token']);
+        unset($validated['image']);
+        if ($request->hasFile('image')) {
+            $path = $request->file('image')->store(
+                'verification-documents/'.$validated['user_id'],
+                'local',
+            );
+            abort_unless(is_string($path), 500, 'The verification image could not be stored.');
+            $validated['document_path'] = $path;
+        }
         $document = Document::create($validated);
 
         return response()->json($document->load('user'), 201);
+    }
+
+    public function image(Request $request, Document $document): BinaryFileResponse
+    {
+        $actor = $request->user();
+        $canView = $actor && (
+            Roles::isAdmin($actor->role)
+            || $document->user_id === $actor->id
+            || (Roles::isAssistant($actor->role) && ! Roles::isProtected($document->user?->role))
+        );
+        abort_unless($canView, 404);
+
+        $disk = Storage::disk('local');
+        $path = $document->document_path;
+        abort_unless($path && $disk->exists($path), 404);
+
+        return response()->file($disk->path($path), [
+            'Content-Type' => $disk->mimeType($path) ?: 'application/octet-stream',
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 
     public function show(Request $request, Document $document): JsonResponse
@@ -99,6 +132,9 @@ class DocumentController extends Controller
     {
         abort_unless(Roles::isAdmin($request->user()?->role), 403, 'Only administrators can delete documents.');
 
+        if ($document->document_path) {
+            Storage::disk('local')->delete($document->document_path);
+        }
         $document->delete();
 
         return response()->json(null, 204);

@@ -35,6 +35,7 @@ import { Field, Input, Select } from "@/shared/ui/input";
 import { PersonalNameFields } from "@/shared/ui/personal-name-fields";
 import { Modal } from "@/shared/ui/modal";
 import { Alert } from "@/shared/ui/alert";
+import { DocumentPhoto } from "@/shared/ui/document-photo";
 import { PageLoading } from "@/shared/ui/spinner";
 import { EmptyState } from "@/shared/ui/empty-state";
 import {
@@ -81,6 +82,7 @@ export function ProfileView() {
   const [passwordError, setPasswordError] = useState<string | null>(null);
 
   const [documentType, setDocumentType] = useState<string>(DOCUMENT_TYPES[0]);
+  const [documentImage, setDocumentImage] = useState<File | null>(null);
   const [savingDocument, setSavingDocument] = useState(false);
   const [documentError, setDocumentError] = useState<string | null>(null);
 
@@ -172,6 +174,11 @@ export function ProfileView() {
   }
 
   async function submitDocument() {
+    if (!documentImage) {
+      setDocumentError("Choose a photo of the document before submitting.");
+      return;
+    }
+
     setSavingDocument(true);
     setDocumentError(null);
     try {
@@ -179,12 +186,14 @@ export function ProfileView() {
         user_id: currentUser.id,
         document_type: documentType,
         status: "pending",
+        image: documentImage,
       });
       if (verification !== "verified") {
         await updateUser(currentUser.id, { verification: "pending" });
         await refresh();
       }
       setDocOpen(false);
+      setDocumentImage(null);
       refetch();
       toast({
         title: "Document submitted",
@@ -385,9 +394,7 @@ export function ProfileView() {
                     className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-200 p-3.5"
                   >
                     <div className="flex min-w-0 items-center gap-3">
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-700 ring-1 ring-brand-100">
-                        <FileText size={16} />
-                      </span>
+                      <DocumentPhoto document={document} className="h-16 w-24" />
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-stone-900">
                           {document.document_type}
@@ -429,7 +436,7 @@ export function ProfileView() {
             </CardHeader>
             <CardContent className="space-y-3">
               {[
-                { title: "Submit", text: "Upload a document type that proves your identity or business." },
+                { title: "Submit", text: "Choose a document type and upload a clear photo of it." },
                 { title: "Review", text: "An administrator checks the document and approves or rejects it." },
                 {
                   title: "Bid or manage",
@@ -500,12 +507,24 @@ export function ProfileView() {
 
       <Modal
         open={docOpen}
-        onClose={() => setDocOpen(false)}
+        onClose={() => {
+          setDocOpen(false);
+          setDocumentImage(null);
+          setDocumentError(null);
+        }}
         title="Submit a verification document"
-        description="Choose the document type you are submitting. An administrator will review it for buying or business approval."
+        description="Choose the document type and upload a clear photo. An administrator will review it for buying or business approval."
         footer={
           <>
-            <Button variant="outline" onClick={() => setDocOpen(false)} disabled={savingDocument}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setDocOpen(false);
+                setDocumentImage(null);
+                setDocumentError(null);
+              }}
+              disabled={savingDocument}
+            >
               Cancel
             </Button>
             <Button onClick={submitDocument} loading={savingDocument}>
@@ -528,10 +547,16 @@ export function ProfileView() {
               ))}
             </Select>
           </Field>
-          <Alert tone="info" title="No file upload in this demo">
-            This records the document type for administrator review. The Laravel API stores document
-            metadata only, not file attachments.
-          </Alert>
+          <Field label="Document photo" hint="JPEG, PNG, or WebP. Maximum file size: 5 MB." required>
+            <Input
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={(event) => setDocumentImage(event.target.files?.[0] ?? null)}
+            />
+          </Field>
+          {documentImage ? (
+            <p className="text-xs text-stone-500">Selected: {documentImage.name}</p>
+          ) : null}
         </div>
       </Modal>
     </div>

@@ -58,7 +58,7 @@ function YieldForecastControls({ canManage }: { canManage: boolean }) {
     <Card>
       <CardHeader>
         <div>
-          <CardTitle>AI yield forecast controls</CardTitle>
+          <CardTitle>Yield prediction controls</CardTitle>
           <p className="mt-1 text-sm text-stone-500">
             Enable the forecast and tune when it uses a yield trend.
           </p>
@@ -169,7 +169,7 @@ export function HarvestYieldReferencesView({ embedded = false }: { embedded?: bo
   const canManageForecast = (user?.active_role ?? user?.role) === "admin";
 
   if (!user) return null;
-  if (!isStaff) return embedded ? <Alert tone="warning" title="Staff access required">Only administrators and assistants can manage yield references.</Alert> : <div className="space-y-4"><PageHeader eyebrow="Administration" title="Harvest yield references" /><Alert tone="warning" title="Staff access required">Only administrators and assistants can manage yield references.</Alert></div>;
+  if (!isStaff) return embedded ? <Alert tone="warning" title="Staff access required">Only administrators and assistants can manage yield prediction data.</Alert> : <div className="space-y-4"><PageHeader eyebrow="Administration" title="Yield Prediction" /><Alert tone="warning" title="Staff access required">Only administrators and assistants can manage yield prediction data.</Alert></div>;
   if (loading && !data) return <PageLoading label="Loading yield references..." />;
 
   function openCreate() { setEditing(null); setForm(empty); setOpen(true); }
@@ -210,17 +210,17 @@ export function HarvestYieldReferencesView({ embedded = false }: { embedded?: bo
       {embedded ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <p className="text-sm font-medium text-stone-900">Harvest yield references</p>
+            <p className="text-sm font-medium text-stone-900">Yield Prediction</p>
             <p className="text-xs text-stone-500">Validated harvest yield references by crop, variety, region, and season.</p>
           </div>
           <div className="flex gap-2">{actions}</div>
         </div>
       ) : (
-        <PageHeader eyebrow="Administration" title="Harvest yield references" description="Validated harvest yield references by crop, variety, region, and season." actions={actions} />
+        <PageHeader eyebrow="Administration" title="Yield Prediction" description="Validated harvest yield references by crop, variety, region, and season." actions={actions} />
       )}
       {error ? <Alert tone="error" title="Could not load">{error}</Alert> : null}
       <YieldForecastControls canManage={canManageForecast} />
-      <Alert tone="info" title="Feed the forecast with validated data">
+      <Alert tone="info" title="Feed yield prediction with validated data">
         Add a general (no region or season) yield reference using <strong>kg/tree</strong> or{" "}
         <strong>kg/plant</strong>, then validate it. Per-plant references are used when there is no
         completed farm history; actual recorded harvests take precedence. Region- or season-specific

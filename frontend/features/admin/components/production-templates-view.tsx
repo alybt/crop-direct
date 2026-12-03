@@ -20,7 +20,7 @@ import { Leaf, Pencil, Plus, RefreshCw, Trash } from "@/shared/ui/icons";
 
 const emptyForm = { name: "", description: "", crop_id: "", crop_category_id: "", estimated_duration_days: "", is_active: "true", stages: "[]" };
 
-export function ProductionTemplatesView() {
+export function ProductionTemplatesView({ embedded = false }: { embedded?: boolean } = {}) {
   const { user, isStaff } = useAuth();
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
@@ -34,7 +34,7 @@ export function ProductionTemplatesView() {
   const { data: categories } = useAsync(() => listCropCategories(), []);
 
   if (!user) return null;
-  if (!isStaff) return <div className="space-y-4"><PageHeader eyebrow="Administration" title="Production templates" /><Alert tone="warning" title="Staff access required">Only administrators and assistants can manage production templates.</Alert></div>;
+  if (!isStaff) return embedded ? <Alert tone="warning" title="Staff access required">Only administrators and assistants can manage production templates.</Alert> : <div className="space-y-4"><PageHeader eyebrow="Administration" title="Production templates" /><Alert tone="warning" title="Staff access required">Only administrators and assistants can manage production templates.</Alert></div>;
   if (loading && !data) return <PageLoading label="Loading production templates..." />;
 
   function openCreate() { setEditing(null); setForm(emptyForm); setOpen(true); }
@@ -62,10 +62,21 @@ export function ProductionTemplatesView() {
     finally { setBusyId(null); }
   }
 
+  const actions = <><Button variant="outline" size="sm" onClick={refetch}><RefreshCw size={14} /> Refresh</Button><Button size="sm" onClick={openCreate}><Plus size={14} /> Add template</Button></>;
+
   return (
-    <div className="space-y-6">
-      <PageHeader eyebrow="Administration" title="Production templates" description="Manage crop production templates and stage references."
-        actions={<><Button variant="outline" size="sm" onClick={refetch}><RefreshCw size={14} /> Refresh</Button><Button size="sm" onClick={openCreate}><Plus size={14} /> Add template</Button></>} />
+    <div className={embedded ? "space-y-4" : "space-y-6"}>
+      {embedded ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-sm font-medium text-stone-900">Production templates</p>
+            <p className="text-xs text-stone-500">Manage crop production templates and stage references.</p>
+          </div>
+          <div className="flex gap-2">{actions}</div>
+        </div>
+      ) : (
+        <PageHeader eyebrow="Administration" title="Production templates" description="Manage crop production templates and stage references." actions={actions} />
+      )}
       {error ? <Alert tone="error" title="Could not load">{error}</Alert> : null}
       <Card><CardHeader><CardTitle>Templates</CardTitle></CardHeader><CardContent className="space-y-3">
         {(data ?? []).length === 0 ? <EmptyState icon={<Leaf size={22} />} title="No templates" description="Create a production template." /> : (data ?? []).map((t) => (

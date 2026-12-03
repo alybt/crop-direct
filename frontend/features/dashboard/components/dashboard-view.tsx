@@ -280,8 +280,8 @@ export function DashboardView() {
                 <Building size={14} /> Manage branches
               </LinkButton>
             ) : (
-              <LinkButton href="/admin/verifications" size="sm">
-                <ShieldCheck size={14} /> Review buyers
+              <LinkButton href="/admin/users" size="sm">
+                <Users size={14} /> Manage users
               </LinkButton>
             )}
           </>
@@ -1382,17 +1382,9 @@ function AdminDashboard({
 
   const adminTasks = [
     {
-      href: "/admin/verifications",
-      title: "Review buyer documents",
-      description: "Approve or reject submitted buyer verification.",
-      count: pendingBuyers.length,
-      icon: ShieldCheck,
-      tone: "amber" as const,
-    },
-    {
       href: "/admin/users",
-      title: "Manage users",
-      description: "Inspect accounts, roles, and verification status.",
+      title: "User Management",
+      description: "Manage accounts, roles, and submitted verification documents.",
       count: data.users.length,
       icon: Users,
       tone: "blue" as const,
@@ -1547,9 +1539,9 @@ function AdminDashboard({
 
         <Card>
           <CardHeader>
-            <CardTitle>Verification queue</CardTitle>
-            <Link href="/admin/verifications" className="text-xs font-semibold text-brand-700">
-              Open queue
+            <CardTitle>Verification review</CardTitle>
+            <Link href="/admin/users" className="text-xs font-semibold text-brand-700">
+              Open User Management
             </Link>
           </CardHeader>
           <CardContent className="space-y-2.5">

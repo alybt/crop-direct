@@ -11,6 +11,7 @@ import type {
   CycleCalculator,
   CycleMetric,
   CycleProfitShare,
+  CycleProfitShareEdit,
   Deal,
   DealDelivery,
   DealInstallment,
@@ -124,8 +125,23 @@ export function createDocument(payload: {
   document_type: string;
   status?: string;
   verified_at?: string | null;
+  image?: File;
 }): Promise<DocumentRecord> {
-  return postOne<DocumentRecord>("/api/documents", payload);
+  const form = new FormData();
+  form.append("user_id", String(payload.user_id));
+  form.append("document_type", payload.document_type);
+  if (payload.challenge_token) form.append("challenge_token", payload.challenge_token);
+  if (payload.status) form.append("status", payload.status);
+  if (payload.verified_at) form.append("verified_at", payload.verified_at);
+  if (payload.image) form.append("image", payload.image, payload.image.name);
+  return postForm<DocumentRecord>("/api/documents", form);
+}
+
+export async function getDocumentImage(id: number): Promise<Blob> {
+  const { data } = await api.get<Blob>(`/api/documents/${id}/image`, {
+    responseType: "blob",
+  });
+  return data;
 }
 
 export function updateDocument(
@@ -467,6 +483,14 @@ export function recalculateCycleMetrics(cycleId: number): Promise<CycleMetric> {
 
 export function listProfitShares(params?: Params): Promise<CycleProfitShare[]> {
   return getList<CycleProfitShare>("/api/cycle-profit-shares", params);
+}
+
+export async function listProfitShareEdits(cycleIds: number[]): Promise<CycleProfitShareEdit[]> {
+  if (cycleIds.length === 0) return [];
+  const { data } = await api.get<CycleProfitShareEdit[]>("/api/cycle-profit-share-edits", {
+    params: { cycle_ids: cycleIds },
+  });
+  return data;
 }
 
 export function initializeProfitShares(cycleId: number): Promise<CycleProfitShare[]> {

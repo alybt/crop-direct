@@ -19,13 +19,23 @@ class Document extends Model
         'document_type',
         'status',
         'verified_at',
+        'document_path',
     ];
+
+    protected $hidden = ['document_path'];
+
+    protected $appends = ['has_image'];
 
     protected function casts(): array
     {
         return [
             'verified_at' => 'datetime',
         ];
+    }
+
+    public function getHasImageAttribute(): bool
+    {
+        return filled($this->document_path);
     }
 
     public function user(): BelongsTo

@@ -8,7 +8,7 @@ import { getErrorMessage } from "@/shared/api/client";
 import {
   createCrop, createCropCategory, createCropVariety, createYieldCalculationModel,
   deleteCrop, deleteCropCategory, deleteCropVariety, deleteYieldCalculationModel,
-  listCropCategories, listCropVarieties, listCrops, listHarvestYieldReferences, listYieldCalculationModels,
+  listCropCategories, listCropVarieties, listCrops, listYieldCalculationModels,
   updateCrop, updateCropCategory, updateCropVariety, updateYieldCalculationModel,
 } from "@/shared/api/resources";
 import type { Crop, CropCategory, CropVariety, YieldCalculationModel } from "@/shared/types";
@@ -23,42 +23,91 @@ import { PageLoading } from "@/shared/ui/spinner";
 import { EmptyState } from "@/shared/ui/empty-state";
 import { Tabs } from "@/shared/ui/tabs";
 import { Leaf, Pencil, Plus, RefreshCw, Trash } from "@/shared/ui/icons";
-import { HarvestYieldReferencesView } from "@/features/admin/components/harvest-yield-references-view";
 
-type Tab = "crops" | "categories" | "varieties" | "yield" | "yieldModels";
+type MainTab = "crop" | "yields";
+type CropTab = "crops" | "varieties" | "categories";
+type YieldTab = "prediction" | "models" | "templates";
 
-export function AdminCropsView() {
+export function AdminCropsView({
+  initialMainTab = "crop",
+  initialCropTab = "crops",
+  initialYieldTab = "prediction",
+  productionTemplatesContent = null,
+  yieldPredictionContent = null,
+}: {
+  initialMainTab?: MainTab;
+  initialCropTab?: CropTab;
+  initialYieldTab?: YieldTab;
+  productionTemplatesContent?: React.ReactNode;
+  yieldPredictionContent?: React.ReactNode;
+} = {}) {
   const { user, isStaff } = useAuth();
-  const [tab, setTab] = useState<Tab>("crops");
+  const [mainTab, setMainTab] = useState<MainTab>(initialMainTab);
+  const [cropTab, setCropTab] = useState<CropTab>(initialCropTab);
+  const [yieldTab, setYieldTab] = useState<YieldTab>(initialYieldTab);
   const { data: categories, loading: lc, error: ec, refetch: rc } = useAsync(() => listCropCategories(), []);
   const { data: varieties, loading: lv, error: ev, refetch: rv } = useAsync(() => listCropVarieties(), []);
   const { data: crops, loading: lcr, error: ecr, refetch: rcr } = useAsync(() => listCrops(), []);
-  const { data: yieldRefs, loading: lyr, error: eyr, refetch: ryr } = useAsync(() => listHarvestYieldReferences(), []);
   const { data: yieldModels, loading: ly, error: ey, refetch: ry } = useAsync(() => listYieldCalculationModels(), []);
 
   if (!user) return null;
-  if (!isStaff) return <div className="space-y-4"><PageHeader eyebrow="Administration" title="Crops & varieties" /><Alert tone="warning" title="Staff access required">Only administrators and assistants can manage crops.</Alert></div>;
-  const loading = lc || lv || lcr || ly || lyr;
-  if (loading && !categories && !varieties && !crops && !yieldModels && !yieldRefs) return <PageLoading label="Loading crop catalog..." />;
-  const refetchAll = () => { void rc(); void rv(); void rcr(); void ry(); void ryr(); };
+  if (!isStaff) return <div className="space-y-4"><PageHeader eyebrow="Administration" title="Crop, Varieties, and Yields" /><Alert tone="warning" title="Staff access required">Only administrators and assistants can manage crop and yield data.</Alert></div>;
+  const loading = lc || lv || lcr || ly;
+  if (loading && !categories && !varieties && !crops && !yieldModels) return <PageLoading label="Loading crop and yield data..." />;
+  const refetchAll = () => { void rc(); void rv(); void rcr(); void ry(); };
 
   return (
     <div className="space-y-6">
-      <PageHeader eyebrow="Administration" title="Crops & varieties" description="Manage crop categories, varieties, crops, and yield references."
+      <PageHeader eyebrow="Administration" title="Crop, Varieties, and Yields" description="Manage crops, production templates, yield prediction data, and yield models."
         actions={<Button variant="outline" size="sm" onClick={refetchAll}><RefreshCw size={14} /> Refresh</Button>} />
-      {ec || ev || ecr || ey || eyr ? <Alert tone="error" title="Could not load crop data">{ec || ev || ecr || ey || eyr}</Alert> : null}
-      <Tabs value={tab} onChange={(v) => setTab(v as Tab)} items={[
-        { value: "crops", label: "Crops", count: (crops ?? []).length },
-        { value: "categories", label: "Categories", count: (categories ?? []).length },
-        { value: "varieties", label: "Varieties", count: (varieties ?? []).length },
-        { value: "yield", label: "Yield", count: (yieldRefs ?? []).length },
-        { value: "yieldModels", label: "Yield models", count: (yieldModels ?? []).length },
-      ]} />
-      {tab === "categories" ? <CategoriesSection items={categories ?? []} onChanged={() => { void rc(); void rcr(); }} /> : null}
-      {tab === "varieties" ? <VarietiesSection items={varieties ?? []} onChanged={() => { void rv(); void rcr(); }} /> : null}
-      {tab === "yield" ? <HarvestYieldReferencesView embedded /> : null}
-      {tab === "yieldModels" ? <YieldModelsSection items={yieldModels ?? []} onChanged={() => { void ry(); void rcr(); }} /> : null}
-      {tab === "crops" ? <CropsSection items={crops ?? []} categories={categories ?? []} varieties={varieties ?? []} yieldModels={yieldModels ?? []} onChanged={() => { void rcr(); }} /> : null}
+      {ec || ev || ecr || ey ? <Alert tone="error" title="Could not load crop data">{ec || ev || ecr || ey}</Alert> : null}
+      <div className="flex flex-wrap items-end justify-between gap-x-6 border-b border-stone-200">
+        <Tabs
+          variant="underline"
+          value={mainTab}
+          onChange={(value) => setMainTab(value as MainTab)}
+          items={[
+            { value: "crop", label: "Crop" },
+            { value: "yields", label: "Yield" },
+          ]}
+        />
+        {mainTab === "crop" ? (
+          <Tabs
+            className="ml-auto"
+            value={cropTab}
+            onChange={(value) => setCropTab(value as CropTab)}
+            items={[
+              { value: "crops", label: "Crops", count: (crops ?? []).length },
+              { value: "varieties", label: "Varieties", count: (varieties ?? []).length },
+              { value: "categories", label: "Categories", count: (categories ?? []).length },
+            ]}
+          />
+        ) : (
+          <Tabs
+            className="ml-auto"
+            value={yieldTab}
+            onChange={(value) => setYieldTab(value as YieldTab)}
+            items={[
+              { value: "prediction", label: "Yield Prediction" },
+              { value: "models", label: "Yield Models", count: (yieldModels ?? []).length },
+              { value: "templates", label: "Production Templates" },
+            ]}
+          />
+        )}
+      </div>
+      {mainTab === "crop" ? (
+        <div>
+          {cropTab === "crops" ? <CropsSection items={crops ?? []} categories={categories ?? []} varieties={varieties ?? []} yieldModels={yieldModels ?? []} onChanged={() => { void rcr(); }} /> : null}
+          {cropTab === "varieties" ? <VarietiesSection items={varieties ?? []} onChanged={() => { void rv(); void rcr(); }} /> : null}
+          {cropTab === "categories" ? <CategoriesSection items={categories ?? []} onChanged={() => { void rc(); void rcr(); }} /> : null}
+        </div>
+      ) : (
+        <div>
+          {yieldTab === "prediction" ? yieldPredictionContent : null}
+          {yieldTab === "models" ? <YieldModelsSection items={yieldModels ?? []} onChanged={() => { void ry(); void rcr(); }} /> : null}
+          {yieldTab === "templates" ? productionTemplatesContent : null}
+        </div>
+      )}
     </div>
   );
 }

@@ -7,31 +7,35 @@ import { useAsync } from "@/shared/hooks/use-async";
 import {
   getCycle,
   initializeProfitShares,
+  deleteProfitShare,
   listCycles,
   listDeals,
-  listDocuments,
+  listFarmBusinesses,
   listListings,
   listOffers,
+  listProfitShareEdits,
   listProfitShares,
-  listUsers,
+  updateProfitShare,
 } from "@/shared/api/resources";
 import { getErrorMessage } from "@/shared/api/client";
 import { loadFullCycles } from "@/shared/api/aggregate";
-import { ALL_CYCLES, buildCycleScope, type CycleScope, type CycleSelection } from "@/shared/lib/cycle-scope";
+import { ALL_CYCLES, buildCycleScope, type CycleSelection } from "@/shared/lib/cycle-scope";
 import type {
   Cycle,
   CycleProfitShare,
+  CycleProfitShareEdit,
   Deal,
-  DocumentRecord,
+  FarmBusiness,
   Listing,
   Offer,
   User,
 } from "@/shared/types";
 import { cycleCropNamesLabel, currentCycle } from "@/shared/lib/cycles";
-import { dealNetProfit, sumBy } from "@/shared/lib/finance";
 import {
   compactPeso,
   dateLabel,
+  dateTimeLabel,
+  displayName,
   kg,
   num,
   percent,
@@ -51,20 +55,20 @@ import { StatCard } from "@/shared/ui/stat-card";
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
-import { Select } from "@/shared/ui/input";
+import { Field, Input, Select, Textarea } from "@/shared/ui/input";
 import { LinkButton } from "@/shared/ui/link-button";
 import { Alert } from "@/shared/ui/alert";
 import { PageLoading } from "@/shared/ui/spinner";
 import { EmptyState } from "@/shared/ui/empty-state";
 import { BarChart, DonutChart, HorizontalBars } from "@/shared/ui/charts";
 import { TBody, TD, TH, THead, TR, TableWrap } from "@/shared/ui/table";
+import { Modal } from "@/shared/ui/modal";
 import {
   BarChart as BarChartIcon,
   Calendar,
   CheckCircle,
   Handshake,
   RefreshCw,
-  ShieldCheck,
   TrendingUp,
   Users,
   Wallet,
@@ -75,8 +79,9 @@ interface AnalyticsData {
   deals: Deal[];
   listings: Listing[];
   offers: Offer[];
-  users: User[];
-  documents: DocumentRecord[];
+  businesses: FarmBusiness[];
+  profitShares: CycleProfitShare[];
+  profitShareEdits: CycleProfitShareEdit[];
 }
 
 const emptyData: AnalyticsData = {
@@ -84,8 +89,9 @@ const emptyData: AnalyticsData = {
   deals: [],
   listings: [],
   offers: [],
-  users: [],
-  documents: [],
+  businesses: [],
+  profitShares: [],
+  profitShareEdits: [],
 };
 
 export function AnalyticsView() {
@@ -96,7 +102,7 @@ export function AnalyticsView() {
 }
 
 function AnalyticsWorkspace({ user }: { user: User }) {
-  const { data, loading, error, refetch } = useAsync<AnalyticsData>(async () => {
+  const { data, setData, loading, error, refetch } = useAsync<AnalyticsData>(async () => {
     if (user.role === "manager") {
       const [cycles, deals, listings, offers] = await Promise.all([
         loadFullCycles(user.id),
@@ -120,16 +126,17 @@ function AnalyticsWorkspace({ user }: { user: User }) {
     }
 
     if (user.role === "admin") {
-      const [cycleList, deals, listings, offers, users, documents] = await Promise.all([
+      const [cycleList, deals, businesses, profitShares] = await Promise.all([
         listCycles(),
         listDeals(),
-        listListings(),
-        listOffers(),
-        listUsers(),
-        listDocuments(),
+        listFarmBusinesses(),
+        listProfitShares(),
       ]);
-      const cycles = await Promise.all(cycleList.map((cycle) => getCycle(cycle.id)));
-      return { cycles, deals, listings, offers, users, documents };
+      const [cycles, profitShareEdits] = await Promise.all([
+        Promise.all(cycleList.map((cycle) => getCycle(cycle.id))),
+        listProfitShareEdits(cycleList.map((cycle) => cycle.id)),
+      ]);
+      return { ...emptyData, cycles, deals, businesses, profitShares, profitShareEdits };
     }
 
     return emptyData;
@@ -182,16 +189,39 @@ function AnalyticsWorkspace({ user }: { user: User }) {
     return <PageLoading label="Building your financial analytics…" />;
   }
 
+  if (user.role === "admin") {
+    return (
+      <AdminFinancialAnalytics
+        data={source}
+        error={error}
+        loading={loading}
+        onRefresh={refetch}
+        onProfitShareSaved={(updatedShare) => {
+          setData((current) => current && ({
+            ...current,
+            profitShares: current.profitShares.map((share) =>
+              share.id === updatedShare.id ? updatedShare : share,
+            ),
+          }));
+          refetch();
+        }}
+        onProfitShareDeleted={(shareId) => {
+          setData((current) => current && ({
+            ...current,
+            profitShares: current.profitShares.filter((share) => share.id !== shareId),
+          }));
+          refetch();
+        }}
+      />
+    );
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow={user.role === "admin" ? "Platform analytics" : "Farm analytics"}
-        title={user.role === "admin" ? "Marketplace and financial health" : "Profit, puhunan, and break-even trends"}
-        description={
-          user.role === "admin"
-            ? "Aggregate seller economics, buyer verification, and deal activity across CropDirect."
-            : "Understand every cycle after puhunan and transport, not just headline revenue."
-        }
+        eyebrow="Farm analytics"
+        title="Profit, puhunan, and break-even trends"
+        description="Understand every cycle after puhunan and transport, not just headline revenue."
         actions={
           <>
             {source.cycles.length > 0 ? (
@@ -217,15 +247,9 @@ function AnalyticsWorkspace({ user }: { user: User }) {
             <Button variant="outline" size="sm" onClick={refetch}>
               <RefreshCw size={14} /> Refresh
             </Button>
-            {user.role === "admin" ? (
-              <LinkButton href="/admin/users" size="sm">
-                <Users size={14} /> Manage users
-              </LinkButton>
-            ) : (
-              <LinkButton href="/break-even" size="sm">
-                <TrendingUp size={14} /> Break-even planner
-              </LinkButton>
-            )}
+            <LinkButton href="/break-even" size="sm">
+              <TrendingUp size={14} /> Break-even planner
+            </LinkButton>
             {user.role === "manager" ? (
               <FinancialReport
                 user={user}
@@ -243,8 +267,6 @@ function AnalyticsWorkspace({ user }: { user: User }) {
           {error}
         </Alert>
       ) : null}
-
-      {user.role === "admin" ? <AdminOverview data={source} scope={scope} /> : null}
 
       {scope.isNone ? (
         <EmptyState
@@ -447,45 +469,784 @@ function AnalyticsWorkspace({ user }: { user: User }) {
   );
 }
 
-function AdminOverview({ data, scope }: { data: AnalyticsData; scope: CycleScope }) {
-  const buyers = data.users.filter((user) => user.role === "buyer");
-  const verifiedBuyers = buyers.filter((user) => user.verification === "verified");
-  const pendingDocuments = data.documents.filter((document) => document.status !== "approved");
-  const completed = scope.deals.filter((deal) => deal.status === "completed");
+type DateFilterMode = "custom" | "monthly" | "annual";
+interface DateBounds {
+  from: string | null;
+  to: string | null;
+}
+
+function selectedDateBounds(
+  mode: DateFilterMode,
+  from: string,
+  to: string,
+  month: string,
+  year: string,
+): DateBounds {
+  if (mode === "custom") {
+    return { from: from || null, to: to || null };
+  }
+  if (mode === "monthly") {
+    const match = /^(\d{4})-(\d{2})$/.exec(month);
+    if (!match) return { from: null, to: null };
+    const monthNumber = Number(match[2]);
+    if (monthNumber < 1 || monthNumber > 12) return { from: null, to: null };
+    const lastDay = new Date(Number(match[1]), monthNumber, 0).getDate();
+    return {
+      from: `${match[1]}-${match[2]}-01`,
+      to: `${match[1]}-${match[2]}-${String(lastDay).padStart(2, "0")}`,
+    };
+  }
+  if (!/^\d{4}$/.test(year)) return { from: null, to: null };
+  return { from: `${year}-01-01`, to: `${year}-12-31` };
+}
+
+function isWithinBounds(value: string | null | undefined, bounds: DateBounds): boolean {
+  if (!bounds.from && !bounds.to) return true;
+  const date = value?.slice(0, 10);
+  if (!date) return false;
+  return (!bounds.from || date >= bounds.from) && (!bounds.to || date <= bounds.to);
+}
+
+function cycleOverlapsBounds(cycle: Cycle, bounds: DateBounds): boolean {
+  if (!bounds.from && !bounds.to) return true;
+  const start = (cycle.starting_date ?? cycle.date_from)?.slice(0, 10);
+  const end = (cycle.end_date ?? cycle.date_to ?? start)?.slice(0, 10);
+  if (!start || !end) return false;
+  return (!bounds.to || start <= bounds.to) && (!bounds.from || end >= bounds.from);
+}
+
+function monthlyDealCounts(deals: Deal[], bounds: DateBounds) {
+  const counts = new Map<string, number>();
+  for (const deal of deals) {
+    const date = deal.delivery_date?.slice(0, 10);
+    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    const month = date.slice(0, 7);
+    counts.set(month, (counts.get(month) ?? 0) + 1);
+  }
+  const observedMonths = [...counts.keys()].sort();
+  const firstMonth =
+    bounds.from?.slice(0, 7) ?? observedMonths[0] ?? bounds.to?.slice(0, 7);
+  const lastMonth =
+    bounds.to?.slice(0, 7) ?? observedMonths[observedMonths.length - 1] ?? bounds.from?.slice(0, 7);
+  if (!firstMonth || !lastMonth || firstMonth > lastMonth) return [];
+
+  const months: string[] = [];
+  let [currentYear, currentMonth] = firstMonth.split("-").map(Number);
+  const [lastYear, lastMonthNumber] = lastMonth.split("-").map(Number);
+  while (currentYear < lastYear || (currentYear === lastYear && currentMonth <= lastMonthNumber)) {
+    months.push(`${currentYear}-${String(currentMonth).padStart(2, "0")}`);
+    currentMonth += 1;
+    if (currentMonth > 12) {
+      currentMonth = 1;
+      currentYear += 1;
+    }
+  }
+
+  return months.map((month) => ({
+    month,
+    label: new Intl.DateTimeFormat("en-PH", {
+      month: "long",
+      year: "numeric",
+    }).format(new Date(`${month}-15T12:00:00`)),
+    count: counts.get(month) ?? 0,
+  }));
+}
+
+function businessForCycle(cycle: Cycle, businesses: FarmBusiness[]): FarmBusiness | undefined {
+  const businessId = cycle.farm_planting?.business_id;
+  if (businessId != null) {
+    const business = businesses.find((item) => item.id === businessId);
+    if (business) return business;
+  }
+  const branchId = cycle.farm_planting?.branch_id;
+  if (branchId == null) return undefined;
+  return businesses.find((business) => business.branches?.some((branch) => branch.id === branchId));
+}
+
+interface ShareCycleEntry {
+  cycleId: number;
+  ownerPercentage: number | null;
+  teamPercentage: number | null;
+  configured: boolean;
+  ownerShares: CycleProfitShare[];
+  teamShares: CycleProfitShare[];
+}
+
+interface BusinessShareRow {
+  id: string;
+  businessName: string;
+  ownerName: string;
+  cycles: ShareCycleEntry[];
+}
+
+function businessShareRows(
+  cycles: Cycle[],
+  businesses: FarmBusiness[],
+  shares: CycleProfitShare[],
+): BusinessShareRow[] {
+  const sharesByCycle = new Map<number, CycleProfitShare[]>();
+  for (const share of shares) {
+    const current = sharesByCycle.get(share.cycle_id) ?? [];
+    current.push(share);
+    sharesByCycle.set(share.cycle_id, current);
+  }
+
+  const rows = new Map<string, BusinessShareRow>();
+  for (const cycle of cycles) {
+    const business = businessForCycle(cycle, businesses);
+    const id = business ? `business-${business.id}` : `seller-${cycle.farmer_id}`;
+    let row = rows.get(id);
+    if (!row) {
+      row = {
+        id,
+        businessName: business?.business_name ?? cycle.farmer?.company_name ?? "Independent seller",
+        ownerName: business?.owner
+          ? displayName(business.owner)
+          : cycle.farmer
+            ? displayName(cycle.farmer)
+            : "Owner not available",
+        cycles: [],
+      };
+      rows.set(id, row);
+    }
+
+    const cycleShares = sharesByCycle.get(cycle.id) ?? [];
+    const ownerShares = cycleShares.filter((share) =>
+      share.stakeholder_role.toLowerCase().includes("owner"),
+    );
+    const teamShares = cycleShares.filter(
+      (share) => !share.stakeholder_role.toLowerCase().includes("owner"),
+    );
+    row.cycles.push({
+      cycleId: cycle.id,
+      ownerPercentage:
+        ownerShares.length > 0
+          ? ownerShares.reduce((total, share) => total + num(share.percentage), 0)
+          : null,
+      teamPercentage:
+        teamShares.length > 0
+          ? teamShares.reduce((total, share) => total + num(share.percentage), 0)
+          : null,
+      configured: cycleShares.length > 0,
+      ownerShares,
+      teamShares,
+    });
+  }
+  return [...rows.values()].sort((a, b) => a.businessName.localeCompare(b.businessName));
+}
+
+function SharePercentages({
+  cycles,
+  field,
+  onEdit,
+  onDelete,
+  deletingShareId,
+}: {
+  cycles: ShareCycleEntry[];
+  field: "ownerPercentage" | "teamPercentage";
+  onEdit: (share: CycleProfitShare) => void;
+  onDelete: (share: CycleProfitShare) => void;
+  deletingShareId: number | null;
+}) {
+  if (cycles.length === 0) return <span className="text-stone-400">No cycles</span>;
+  return (
+    <div className="space-y-1">
+      {cycles.map((cycle) => {
+        const cycleShares = field === "ownerPercentage" ? cycle.ownerShares : cycle.teamShares;
+        return (
+          <div key={cycle.cycleId} className="min-w-40">
+            <p className="whitespace-nowrap">
+              <span className="font-semibold text-stone-900">
+                {cycle.configured && cycle[field] !== null ? percent(cycle[field]) : "Not configured"}
+              </span>
+              <span className="ml-1.5 text-[11px] text-stone-400">Cycle #{cycle.cycleId}</span>
+            </p>
+            {cycleShares.map((share) => (
+              <div key={share.id} className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                <button
+                  type="button"
+                  onClick={() => onEdit(share)}
+                  className="max-w-full truncate text-left text-xs font-medium text-brand-700 hover:text-brand-900"
+                >
+                  Edit {share.stakeholder_role}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onDelete(share)}
+                  disabled={deletingShareId !== null}
+                  aria-label={`Delete ${share.stakeholder_role} share`}
+                  className="text-xs font-medium text-red-600 hover:text-red-800 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {deletingShareId === share.id ? "Deleting…" : "Delete"}
+                </button>
+              </div>
+            ))}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function profitShareEditChanges(edit: CycleProfitShareEdit) {
+  const labels: Record<string, string> = {
+    stakeholder_role: "Stakeholder",
+    share_count: "Share count",
+    percentage: "Percentage",
+    description: "Description",
+  };
+  return Object.keys(labels)
+    .filter((field) => String(edit.old_values[field] ?? "") !== String(edit.new_values[field] ?? ""))
+    .map((field) => {
+      const oldValue = edit.old_values[field];
+      const newValue = edit.new_values[field];
+      const format = (value: string | number | boolean | null | undefined) => {
+        if (value == null || value === "") return "—";
+        return field === "percentage" ? percent(String(value)) : String(value);
+      };
+      return {
+        label: labels[field],
+        oldValue: format(oldValue),
+        newValue: format(newValue),
+      };
+    });
+}
+
+function AdminFinancialAnalytics({
+  data,
+  error,
+  loading,
+  onRefresh,
+  onProfitShareSaved,
+  onProfitShareDeleted,
+}: {
+  data: AnalyticsData;
+  error: string | null;
+  loading: boolean;
+  onRefresh: () => void;
+  onProfitShareSaved: (share: CycleProfitShare) => void;
+  onProfitShareDeleted: (shareId: number) => void;
+}) {
+  const { toast } = useToast();
+  const currentDate = new Date();
+  const [mode, setMode] = useState<DateFilterMode>("custom");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [month, setMonth] = useState(
+    `${currentDate.getFullYear()}-${String(currentDate.getMonth() + 1).padStart(2, "0")}`,
+  );
+  const [year, setYear] = useState(String(currentDate.getFullYear()));
+  const [editingShare, setEditingShare] = useState<CycleProfitShare | null>(null);
+  const [shareForm, setShareForm] = useState({
+    stakeholder_role: "",
+    share_count: "",
+    percentage: "",
+    description: "",
+  });
+  const [savingShare, setSavingShare] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [deletingShareId, setDeletingShareId] = useState<number | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const bounds = selectedDateBounds(mode, from, to, month, year);
+  const invalidRange = Boolean(bounds.from && bounds.to && bounds.from > bounds.to);
+
+  const years = [...new Set([
+    String(currentDate.getFullYear()),
+    ...data.cycles.flatMap((cycle) => [
+      (cycle.starting_date ?? cycle.date_from)?.slice(0, 4),
+      (cycle.end_date ?? cycle.date_to)?.slice(0, 4),
+    ]),
+    ...data.deals.map((deal) => deal.delivery_date?.slice(0, 4)),
+  ].filter((value): value is string => Boolean(value)))].sort((a, b) => b.localeCompare(a));
+
+  const filteredCycles = invalidRange
+    ? []
+    : data.cycles.filter((cycle) => cycleOverlapsBounds(cycle, bounds));
+  const rangeActive = Boolean(bounds.from || bounds.to);
+  const filteredDeals = invalidRange
+    ? []
+    : data.deals.filter(
+        (deal) => !rangeActive || isWithinBounds(deal.delivery_date, bounds),
+      );
+  const scope = buildCycleScope(
+    {
+      cycles: filteredCycles,
+      deals: filteredDeals,
+      listings: data.listings,
+      offers: data.offers,
+    },
+    ALL_CYCLES,
+  );
+  const performance = cyclePerformance(scope);
+  const totals = financialTotals(performance);
+  const dealCounts = monthlyDealCounts(filteredDeals, bounds);
+  const monthlyDealTotal = dealCounts.reduce((total, entry) => total + entry.count, 0);
+  const shares = data.profitShares.filter((share) =>
+    filteredCycles.some((cycle) => cycle.id === share.cycle_id),
+  );
+  const shareRows = businessShareRows(filteredCycles, data.businesses, shares);
+  const filteredCycleIds = new Set(filteredCycles.map((cycle) => cycle.id));
+  const shareEditHistory = data.profitShareEdits.filter(
+    (edit) => edit.cycle_id != null && filteredCycleIds.has(edit.cycle_id),
+  );
+
+  function openShareEditor(share: CycleProfitShare) {
+    setEditingShare(share);
+    setShareForm({
+      stakeholder_role: share.stakeholder_role,
+      share_count: share.share_count == null ? "" : String(share.share_count),
+      percentage: String(num(share.percentage)),
+      description: share.description ?? "",
+    });
+    setEditError(null);
+  }
+
+  async function handleShareSave(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editingShare) return;
+    setSavingShare(true);
+    setEditError(null);
+    try {
+      const updated = await updateProfitShare(editingShare.id, {
+        stakeholder_role: shareForm.stakeholder_role.trim(),
+        share_count: shareForm.share_count === "" ? null : Number(shareForm.share_count),
+        percentage: Number(shareForm.percentage),
+        description: shareForm.description.trim() || null,
+      });
+      onProfitShareSaved(updated);
+      setEditingShare(null);
+      toast({ title: "Profit share updated", variant: "success" });
+    } catch (reason: unknown) {
+      setEditError(getErrorMessage(reason));
+    } finally {
+      setSavingShare(false);
+    }
+  }
+
+  async function handleShareDelete(share: CycleProfitShare) {
+    if (!window.confirm(
+      `Delete "${share.stakeholder_role}" from Cycle #${share.cycle_id}? This will be recorded in edit history.`,
+    )) {
+      return;
+    }
+
+    setDeletingShareId(share.id);
+    setDeleteError(null);
+    try {
+      await deleteProfitShare(share.id);
+      onProfitShareDeleted(share.id);
+      toast({ title: "Profit share deleted", variant: "success" });
+    } catch (reason: unknown) {
+      setDeleteError(getErrorMessage(reason));
+    } finally {
+      setDeletingShareId(null);
+    }
+  }
 
   return (
-    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      <StatCard
-        label="Verified buyers"
-        value={`${verifiedBuyers.length}/${buyers.length}`}
-        hint="Marketplace trust"
-        icon={<ShieldCheck size={17} />}
-      />
-      <StatCard
-        label="Documents to review"
-        value={String(pendingDocuments.length)}
-        hint="Verification queue"
-        icon={<Users size={17} />}
-        tone="mango"
-      />
-      <StatCard
-        label="Registered users"
-        value={String(data.users.length)}
-        hint="Managers and buyers"
-        icon={<Users size={17} />}
-        tone="violet"
-      />
-      <StatCard
-        label="Completed deals"
-        value={scope.isNone ? "—" : String(completed.length)}
-        hint={
-          scope.isNone
-            ? "No cycle selected"
-            : `${peso(sumBy(completed, (deal) => dealNetProfit(deal)))} net profit`
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow="Platform analytics"
+        title="Financial Analytics"
+        description="Profit, puhunan, delivered deals, cycle performance, and profit shares across businesses."
+        actions={
+          <Button variant="outline" size="sm" onClick={onRefresh} loading={loading}>
+            <RefreshCw size={14} /> Refresh
+          </Button>
         }
-        icon={<Handshake size={17} />}
-        tone="blue"
       />
+
+      {error ? (
+        <Alert tone="error" title="Could not load analytics">
+          {error}
+        </Alert>
+      ) : null}
+
+      <Card>
+        <CardContent className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-4">
+          <Field label="Date filter">
+            <Select value={mode} onChange={(event) => setMode(event.target.value as DateFilterMode)}>
+              <option value="custom">Custom date range</option>
+              <option value="monthly">Monthly</option>
+              <option value="annual">Annual</option>
+            </Select>
+          </Field>
+          {mode === "custom" ? (
+            <>
+              <Field label="From">
+                <Input
+                  type="date"
+                  value={from}
+                  max={to || undefined}
+                  onChange={(event) => setFrom(event.target.value)}
+                />
+              </Field>
+              <Field label="To">
+                <Input
+                  type="date"
+                  value={to}
+                  min={from || undefined}
+                  onChange={(event) => setTo(event.target.value)}
+                />
+              </Field>
+            </>
+          ) : mode === "monthly" ? (
+            <Field label="Month">
+              <Input type="month" value={month} onChange={(event) => setMonth(event.target.value)} />
+            </Field>
+          ) : (
+            <Field label="Year">
+              <Select value={year} onChange={(event) => setYear(event.target.value)}>
+                {years.map((value) => (
+                  <option key={value} value={value}>{value}</option>
+                ))}
+              </Select>
+            </Field>
+          )}
+        </CardContent>
+      </Card>
+
+      {invalidRange ? (
+        <Alert tone="error" title="Invalid date range">
+          The start date must be on or before the end date.
+        </Alert>
+      ) : null}
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <StatCard
+          label="Total net profit"
+          value={peso(totals.net)}
+          hint="Across all businesses; final where recorded, estimated otherwise"
+          icon={<CheckCircle size={17} />}
+          tone="emerald"
+        />
+        <StatCard
+          label="Total puhunan"
+          value={peso(totals.puhunan)}
+          hint="Across all cycles overlapping the selected dates"
+          icon={<Wallet size={17} />}
+          tone="mango"
+        />
+      </div>
+
+      <Alert tone="info" title="Date filter">
+        Cycle profit and puhunan are full-cycle totals for cycles overlapping the selected dates.
+        Deals are counted by delivery date.
+      </Alert>
+
+      {deleteError ? (
+        <Alert tone="error" title="Could not delete profit share">
+          {deleteError}
+        </Alert>
+      ) : null}
+
+      <Card>
+        <CardHeader>
+          <div>
+            <CardTitle>Deals by month</CardTitle>
+            <p className="mt-1 text-sm text-stone-500">Count of deals by delivery month.</p>
+          </div>
+          <Badge tone="blue">{monthlyDealTotal} dated deals in period</Badge>
+        </CardHeader>
+        <CardContent className="px-0 pb-0 pt-3">
+          {dealCounts.length === 0 ? (
+            <EmptyState
+              icon={<Handshake size={22} />}
+              title="No delivered deals in this period"
+              description="Deals with a delivery date will be counted here by month."
+            />
+          ) : (
+            <TableWrap>
+              <THead>
+                <TR>
+                  <TH>Month</TH>
+                  <TH className="text-right">Deals</TH>
+                </TR>
+              </THead>
+              <TBody>
+                {dealCounts.map((entry) => (
+                  <TR key={entry.month}>
+                    <TD className="font-medium">{entry.label}</TD>
+                    <TD className="text-right font-semibold">{entry.count}</TD>
+                  </TR>
+                ))}
+              </TBody>
+            </TableWrap>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <div>
+            <CardTitle>Cycle Performance</CardTitle>
+            <p className="mt-1 text-sm text-stone-500">
+              Yield, puhunan, net profit, return on investment, and deals per cycle.
+            </p>
+          </div>
+          <Badge tone="stone">{performance.length} cycles</Badge>
+        </CardHeader>
+        <CardContent className="px-0 pb-0 pt-3">
+          {performance.length === 0 ? (
+            <EmptyState
+              icon={<BarChartIcon size={22} />}
+              title="No cycles in this period"
+              description="Choose another date range to view cycle performance."
+            />
+          ) : (
+            <TableWrap>
+              <THead>
+                <TR>
+                  <TH>Cycle</TH>
+                  <TH>Yield (kg)</TH>
+                  <TH>Puhunan</TH>
+                  <TH>Net profit</TH>
+                  <TH>ROI</TH>
+                  <TH>Deals</TH>
+                </TR>
+              </THead>
+              <TBody>
+                {performance.map((entry) => {
+                  const business = businessForCycle(entry.cycle, data.businesses);
+                  return (
+                    <TR key={entry.cycle.id}>
+                      <TD>
+                        <p className="font-semibold text-stone-900">
+                          {entry.cycle.crop?.crop_name ?? "Crop"} · #{entry.cycle.id}
+                        </p>
+                        <p className="text-[11px] text-stone-500">
+                          {business?.business_name ?? entry.cycle.farmer?.company_name ?? "Independent seller"}
+                        </p>
+                        <p className="text-[11px] text-stone-400">
+                          {dateLabel(entry.cycle.starting_date ?? entry.cycle.date_from)} →{" "}
+                          {dateLabel(entry.cycle.end_date ?? entry.cycle.date_to)}
+                        </p>
+                      </TD>
+                      <TD>{kg(entry.yieldKg)}</TD>
+                      <TD>{peso(entry.puhunan)}</TD>
+                      <TD className={entry.net >= 0 ? "font-semibold text-emerald-700" : "font-semibold text-red-600"}>
+                        {peso(entry.net)}
+                      </TD>
+                      <TD>{percent(entry.returnOnInvestment)}</TD>
+                      <TD>{entry.deals}</TD>
+                    </TR>
+                  );
+                })}
+              </TBody>
+            </TableWrap>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <div>
+            <CardTitle>List of Profit Sharing</CardTitle>
+            <p className="mt-1 text-sm text-stone-500">
+              Percentages are shown per cycle when a business has multiple cycles.
+            </p>
+          </div>
+        </CardHeader>
+        <CardContent className="px-0 pb-0 pt-3">
+          {shareRows.length === 0 ? (
+            <EmptyState
+              icon={<Users size={22} />}
+              title="No business cycles in this period"
+              description="Profit-sharing records are linked to production cycles."
+            />
+          ) : (
+            <TableWrap>
+              <THead>
+                <TR>
+                  <TH>Business Name</TH>
+                  <TH>Owner: Percentage</TH>
+                  <TH>Manager &amp; workers: Percentage</TH>
+                </TR>
+              </THead>
+              <TBody>
+                {shareRows.map((row) => (
+                  <TR key={row.id}>
+                    <TD>
+                      <p className="font-semibold text-stone-900">{row.businessName}</p>
+                      <p className="text-[11px] text-stone-500">Owner: {row.ownerName}</p>
+                    </TD>
+                    <TD>
+                      <SharePercentages
+                        cycles={row.cycles}
+                        field="ownerPercentage"
+                        onEdit={openShareEditor}
+                        onDelete={handleShareDelete}
+                        deletingShareId={deletingShareId}
+                      />
+                    </TD>
+                    <TD>
+                      <SharePercentages
+                        cycles={row.cycles}
+                        field="teamPercentage"
+                        onEdit={openShareEditor}
+                        onDelete={handleShareDelete}
+                        deletingShareId={deletingShareId}
+                      />
+                    </TD>
+                  </TR>
+                ))}
+              </TBody>
+            </TableWrap>
+          )}
+        </CardContent>
+        <div className="px-5 pb-4">
+          <p className="text-xs text-stone-500">
+            Owner-labeled shares are listed as Owner; all other saved stakeholder shares—including
+            the current combined spray-team and financier share—are grouped as Manager &amp; workers.
+          </p>
+        </div>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <div>
+            <CardTitle>Profit Share Edit History</CardTitle>
+            <p className="mt-1 text-sm text-stone-500">
+              Changes for cycles included by the date filter, with editor and edit time.
+            </p>
+          </div>
+          <Badge tone="stone">{shareEditHistory.length} edits</Badge>
+        </CardHeader>
+        <CardContent className="px-0 pb-0 pt-3">
+          {shareEditHistory.length === 0 ? (
+            <EmptyState
+              icon={<Users size={22} />}
+              title="No profit-share edits in this period"
+              description="Saved changes will be recorded here."
+            />
+          ) : (
+            <TableWrap>
+              <THead>
+                <TR>
+                  <TH>Business / Cycle</TH>
+                  <TH>Edited by</TH>
+                  <TH>Edited at</TH>
+                  <TH>Changes</TH>
+                </TR>
+              </THead>
+              <TBody>
+                {shareEditHistory.map((edit) => {
+                  const cycle = data.cycles.find((entry) => entry.id === edit.cycle_id);
+                  const business = cycle ? businessForCycle(cycle, data.businesses) : undefined;
+                  const changes = profitShareEditChanges(edit);
+                  return (
+                    <TR key={edit.id}>
+                      <TD>
+                        <p className="font-semibold text-stone-900">
+                          {business?.business_name ?? cycle?.farmer?.company_name ?? "Independent seller"}
+                        </p>
+                        <p className="text-xs text-stone-500">
+                          {cycle?.crop?.crop_name ?? "Cycle"} · #{edit.cycle_id}
+                        </p>
+                      </TD>
+                      <TD>{edit.editor ? displayName(edit.editor) : "Deleted account"}</TD>
+                      <TD className="whitespace-nowrap">{dateTimeLabel(edit.created_at)}</TD>
+                      <TD>
+                        <div className="space-y-1">
+                          {edit.new_values.deleted === true ? (
+                            <p className="text-xs font-semibold text-red-600">Share deleted</p>
+                          ) : null}
+                          {changes.map((change) => (
+                            <p key={change.label} className="text-xs text-stone-600">
+                              <span className="font-medium text-stone-800">{change.label}:</span>{" "}
+                              <span>{change.oldValue}</span>
+                              <span className="mx-1 text-stone-400">→</span>
+                              <span>{change.newValue}</span>
+                            </p>
+                          ))}
+                        </div>
+                      </TD>
+                    </TR>
+                  );
+                })}
+              </TBody>
+            </TableWrap>
+          )}
+        </CardContent>
+      </Card>
+
+      <Modal
+        open={editingShare !== null}
+        onClose={() => {
+          if (!savingShare) setEditingShare(null);
+        }}
+        title="Edit profit share"
+        description={editingShare ? `Cycle #${editingShare.cycle_id}` : undefined}
+        dismissible={!savingShare}
+        footer={
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setEditingShare(null)}
+              disabled={savingShare}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form="profit-share-edit-form"
+              size="sm"
+              loading={savingShare}
+            >
+              Save changes
+            </Button>
+          </>
+        }
+      >
+        {editError ? <Alert tone="error" className="mb-4">{editError}</Alert> : null}
+        <form id="profit-share-edit-form" className="space-y-4" onSubmit={handleShareSave}>
+          <Field label="Stakeholder" required>
+            <Input
+              required
+              maxLength={150}
+              value={shareForm.stakeholder_role}
+              onChange={(event) =>
+                setShareForm((current) => ({ ...current, stakeholder_role: event.target.value }))
+              }
+            />
+          </Field>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Share count">
+              <Input
+                type="number"
+                min={0}
+                step={1}
+                value={shareForm.share_count}
+                onChange={(event) =>
+                  setShareForm((current) => ({ ...current, share_count: event.target.value }))
+                }
+              />
+            </Field>
+            <Field label="Profit percentage" required hint="Enter a value from 0 to 100.">
+              <Input
+                type="number"
+                min={0}
+                max={100}
+                step={0.01}
+                required
+                value={shareForm.percentage}
+                onChange={(event) =>
+                  setShareForm((current) => ({ ...current, percentage: event.target.value }))
+                }
+              />
+            </Field>
+          </div>
+          <Field label="Description">
+            <Textarea
+              value={shareForm.description}
+              onChange={(event) =>
+                setShareForm((current) => ({ ...current, description: event.target.value }))
+              }
+            />
+          </Field>
+        </form>
+      </Modal>
     </div>
   );
 }
