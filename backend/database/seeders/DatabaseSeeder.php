@@ -6,6 +6,7 @@ use App\Models\Branch;
 use App\Models\Crop;
 use App\Models\CropAgronomyProfile;
 use App\Models\CropCategory;
+use App\Models\CropMarketPrice;
 use App\Models\CropStageTemplate;
 use App\Models\CropVariety;
 use App\Models\Cycle;
@@ -204,31 +205,15 @@ class DatabaseSeeder extends Seeder
             'description' => 'Popular dessert banana variety in the Philippines.',
         ]);
 
-        $yieldModel = YieldCalculationModel::create([
-            'code' => 'TREE_YIELD_V1',
-            'name' => 'Tree Yield Model v1',
-            'description' => 'Estimates yield from tree count, bearing ratio, and management multiplier.',
-            'required_inputs' => ['tree_count', 'bearing_ratio', 'avg_yield_per_tree_kg', 'management_multiplier'],
-            'formula_config' => ['formula' => 'tree_count * bearing_ratio * avg_yield_per_tree_kg * management_multiplier'],
-        ]);
-        $annualAreaModel = YieldCalculationModel::create([
-            'code' => 'ANNUAL_AREA_YIELD_V1',
-            'name' => 'Annual Area Yield Model v1',
-            'description' => 'Estimates yield from planted area, expected yield per hectare, and multipliers.',
-            'required_inputs' => ['area_hectares', 'expected_yield_kg_per_ha', 'weather_multiplier', 'loss_multiplier'],
-            'formula_config' => ['formula' => 'area_hectares * expected_yield_kg_per_ha * weather_multiplier * loss_multiplier'],
-        ]);
-        $cropAreaModel = YieldCalculationModel::create([
-            'code' => 'CROP_AREA_YIELD_V1',
-            'name' => 'Crop Area Yield Model v1',
-            'description' => 'Estimates yield from area/plant density and expected yield per plant.',
-            'required_inputs' => ['area_hectares', 'plants_per_hectare', 'avg_yield_per_plant_kg', 'weather_multiplier'],
-            'formula_config' => ['formula' => 'area_hectares * plants_per_hectare * avg_yield_per_plant_kg * weather_multiplier'],
-        ]);
+        $this->call(YieldCalculationModelSeeder::class);
+
+        $treeModel = YieldCalculationModel::where('code', 'TREE_AGE_CANOPY')->firstOrFail();
+        $matModel = YieldCalculationModel::where('code', 'MAT_OR_HILL_CYCLE')->firstOrFail();
+        $areaModel = YieldCalculationModel::where('code', 'AREA_DENSITY_YIELD')->firstOrFail();
 
         $mangoBase = [
             'crop_category_id' => $fruit->id,
-            'calculation_model_id' => $yieldModel->id,
+            'calculation_model_id' => $treeModel->id,
             'scientific_name' => 'Mangifera indica',
             'local_name' => 'Mangga',
             'family' => 'Anacardiaceae',
@@ -239,14 +224,14 @@ class DatabaseSeeder extends Seeder
             'is_active' => true,
         ];
         $mango = Crop::create($mangoBase + ['crop_variety_id' => $carabaoMango->id, 'description' => 'Carabao mango, a major tropical fruit crop in the Philippines.']);
-        Crop::create($mangoBase + ['crop_variety_id' => $picoMango->id, 'description' => 'Pico mango crop record.']);
-        Crop::create($mangoBase + ['crop_variety_id' => $katchamitaMango->id, 'description' => 'Katchamita/Indian mango crop record.']);
-        Crop::create($mangoBase + ['crop_variety_id' => $appleMango->id, 'description' => 'Apple mango crop record.']);
+        $picoMangoCrop = Crop::create($mangoBase + ['crop_variety_id' => $picoMango->id, 'description' => 'Pico mango crop record.']);
+        $katchamitaMangoCrop = Crop::create($mangoBase + ['crop_variety_id' => $katchamitaMango->id, 'description' => 'Katchamita/Indian mango crop record.']);
+        $appleMangoCrop = Crop::create($mangoBase + ['crop_variety_id' => $appleMango->id, 'description' => 'Apple mango crop record.']);
 
         $banana = Crop::create([
             'crop_category_id' => $fruit->id,
             'crop_variety_id' => $lakatan->id,
-            'calculation_model_id' => $yieldModel->id,
+            'calculation_model_id' => $matModel->id,
             'scientific_name' => 'Musa acuminata',
             'local_name' => 'Saging',
             'family' => 'Musaceae',
@@ -260,7 +245,7 @@ class DatabaseSeeder extends Seeder
 
         $cassava = Crop::create([
             'crop_category_id' => $root->id,
-            'calculation_model_id' => $cropAreaModel->id,
+            'calculation_model_id' => $areaModel->id,
             'scientific_name' => 'Manihot esculenta',
             'local_name' => 'Kamoteng Kahoy',
             'family' => 'Euphorbiaceae',
@@ -273,7 +258,7 @@ class DatabaseSeeder extends Seeder
         ]);
         $rice = Crop::create([
             'crop_category_id' => $grain->id,
-            'calculation_model_id' => $annualAreaModel->id,
+            'calculation_model_id' => $areaModel->id,
             'scientific_name' => 'Oryza sativa',
             'local_name' => 'Palay',
             'family' => 'Poaceae',
@@ -286,7 +271,7 @@ class DatabaseSeeder extends Seeder
         ]);
         $corn = Crop::create([
             'crop_category_id' => $grain->id,
-            'calculation_model_id' => $annualAreaModel->id,
+            'calculation_model_id' => $areaModel->id,
             'scientific_name' => 'Zea mays',
             'local_name' => 'Mais',
             'family' => 'Poaceae',
@@ -560,11 +545,20 @@ class DatabaseSeeder extends Seeder
         $yieldLog1 = FarmPlantingYieldLog::create([
             'planting_id' => $planting1->id,
             'cycle_id' => $cycle1->id,
-            'calculation_model_id' => $yieldModel->id,
+            'calculation_model_id' => $treeModel->id,
             'target_harvest_date' => '2026-05-10',
             'weather_multiplier' => 0.9500,
-            'calculation_inputs' => ['tree_count' => 100, 'bearing_ratio' => 0.87, 'avg_yield_per_tree_kg' => 120, 'management_multiplier' => 1.0],
-            'predicted_yield_kg' => 9918.000,
+            'calculation_inputs' => [
+                'age_years' => 4,
+                'variety_code' => 'MANGO-CARABAO',
+                'base_yield_per_tree_kg' => 15,
+                'avg_canopy_diameter_m' => 6.5,
+                'standard_canopy_diameter_m' => 6.0,
+                'bearing_count' => 100,
+                'management_multiplier' => 1.0,
+                'weather_multiplier' => 0.95,
+            ],
+            'predicted_yield_kg' => 1672.396,
             'actual_yield_kg' => 9500.000,
             'quantity_harvested_kg' => 9500.000,
             'quantity_remaining_kg' => 4200.000,
@@ -576,11 +570,20 @@ class DatabaseSeeder extends Seeder
         $yieldLog2 = FarmPlantingYieldLog::create([
             'planting_id' => $planting1->id,
             'cycle_id' => $cycle1->id,
-            'calculation_model_id' => $yieldModel->id,
+            'calculation_model_id' => $treeModel->id,
             'target_harvest_date' => '2026-05-10',
             'weather_multiplier' => 0.9500,
-            'calculation_inputs' => ['tree_count' => 100, 'bearing_ratio' => 0.87, 'avg_yield_per_tree_kg' => 120, 'management_multiplier' => 1.0],
-            'predicted_yield_kg' => 9918.000,
+            'calculation_inputs' => [
+                'age_years' => 4,
+                'variety_code' => 'MANGO-CARABAO',
+                'base_yield_per_tree_kg' => 15,
+                'avg_canopy_diameter_m' => 6.5,
+                'standard_canopy_diameter_m' => 6.0,
+                'bearing_count' => 100,
+                'management_multiplier' => 1.0,
+                'weather_multiplier' => 0.95,
+            ],
+            'predicted_yield_kg' => 1672.396,
             'actual_yield_kg' => 9500.000,
             'quantity_harvested_kg' => 2500.000,
             'quantity_remaining_kg' => 2500.000,
@@ -597,6 +600,19 @@ class DatabaseSeeder extends Seeder
             'is_transportation_avail' => true,
             'status' => 'available',
         ]);
+
+        // ---------- Crop Market Prices (sample Philippine reference) ----------
+        $marketPrices = [
+            ['crop_id'=>$mango->id,'crop_variety_id'=>$carabaoMango->id,'crop_name'=>'Mango','variety_name'=>'Carabao Mango','region'=>'Zamboanga Peninsula','market'=>'Zamboanga City','unit'=>'kg','min_price'=>80,'max_price'=>120,'avg_price'=>100,'source'=>'DA Bantay Presyo (sample)','price_date'=>'2026-05-01'],
+            ['crop_id'=>$picoMangoCrop->id ?? null,'crop_variety_id'=>$picoMango->id,'crop_name'=>'Mango','variety_name'=>'Pico Mango','region'=>'Zamboanga Peninsula','market'=>'Zamboanga City','unit'=>'kg','min_price'=>60,'max_price'=>90,'avg_price'=>75,'source'=>'DA Bantay Presyo (sample)','price_date'=>'2026-05-01'],
+            ['crop_id'=>$katchamitaMangoCrop->id ?? null,'crop_variety_id'=>$katchamitaMango->id,'crop_name'=>'Mango','variety_name'=>'Katchamita Mango','region'=>'Zamboanga Peninsula','market'=>'Zamboanga City','unit'=>'kg','min_price'=>50,'max_price'=>80,'avg_price'=>65,'source'=>'DA Bantay Presyo (sample)','price_date'=>'2026-05-01'],
+            ['crop_id'=>$appleMangoCrop->id ?? null,'crop_variety_id'=>$appleMango->id,'crop_name'=>'Mango','variety_name'=>'Apple Mango','region'=>'Zamboanga Peninsula','market'=>'Zamboanga City','unit'=>'kg','min_price'=>70,'max_price'=>110,'avg_price'=>90,'source'=>'DA Bantay Presyo (sample)','price_date'=>'2026-05-01'],
+            ['crop_id'=>$banana->id,'crop_variety_id'=>$lakatan->id,'crop_name'=>'Banana','variety_name'=>'Lakatan','region'=>'Zamboanga Peninsula','market'=>'Zamboanga City','unit'=>'kg','min_price'=>60,'max_price'=>90,'avg_price'=>75,'source'=>'DA Bantay Presyo (sample)','price_date'=>'2026-05-01'],
+            ['crop_id'=>$cassava->id,'crop_variety_id'=>null,'crop_name'=>'Cassava','variety_name'=>null,'region'=>'Zamboanga Peninsula','market'=>'Zamboanga City','unit'=>'kg','min_price'=>20,'max_price'=>35,'avg_price'=>28,'source'=>'DA Bantay Presyo (sample)','price_date'=>'2026-05-01'],
+            ['crop_id'=>$rice->id,'crop_variety_id'=>null,'crop_name'=>'Rice','variety_name'=>'Well-milled','region'=>'National Capital Region','market'=>'Metro Manila','unit'=>'kg','min_price'=>45,'max_price'=>55,'avg_price'=>50,'source'=>'DA Bantay Presyo (sample)','price_date'=>'2026-05-01'],
+            ['crop_id'=>$corn->id,'crop_variety_id'=>null,'crop_name'=>'Corn','variety_name'=>'White corn','region'=>'Northern Mindanao','market'=>'Cagayan de Oro','unit'=>'kg','min_price'=>25,'max_price'=>35,'avg_price'=>30,'source'=>'DA Bantay Presyo (sample)','price_date'=>'2026-05-01'],
+        ];
+        foreach ($marketPrices as $mp) { CropMarketPrice::create($mp + ['currency' => 'PHP']); }
 
         LocalBuy::create([
             'yield_log_id' => $yieldLog1->id,

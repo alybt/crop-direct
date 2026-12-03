@@ -19,6 +19,7 @@ class Branch extends Model
         'manager_id',
         'name',
         'address',
+        'status',
     ];
 
     protected function casts(): array

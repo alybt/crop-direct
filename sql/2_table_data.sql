@@ -53,30 +53,95 @@ INSERT INTO crop_varieties (id, created_by, name, type, code, description, creat
 (5, 1, 'Apple Mango', 'Mango', 'MANGO-APPLE', 'Apple mango variety, round fruit with mild sweetness.', NOW(), NOW());
 
 -- ---------- Yield Calculation Models ----------
+-- Source: documents/Philippine_Crop_Yield_Calculation_Spec.pdf
 INSERT INTO yield_calculation_models (id, code, name, description, required_inputs, formula_config, created_at, updated_at) VALUES
-(1, 'TREE_YIELD_V1', 'Tree Yield Model v1', 'Estimates yield from tree count, bearing ratio, and management multiplier.',
- JSON_ARRAY('tree_count', 'bearing_ratio', 'avg_yield_per_tree_kg', 'management_multiplier'),
- JSON_OBJECT('formula', 'tree_count * bearing_ratio * avg_yield_per_tree_kg * management_multiplier'),
+(1, 'TREE_AGE_CANOPY', 'Fruit & Cash Trees (Age + Canopy)',
+ 'Predicted yield (kg) = BaseYield(Age) x CanopyFactor x BearingCount x ManagementMultiplier x WeatherMultiplier. Applicable to mango, durian, cacao, coffee, calamansi, lanzones, rambutan, jackfruit, and avocado.',
+ JSON_ARRAY('age_years', 'variety_code', 'bearing_count', 'avg_canopy_diameter_m', 'standard_canopy_diameter_m', 'management_multiplier', 'weather_multiplier'),
+ JSON_OBJECT(
+  'specification', 'Philippine Crop Yield Calculation Specification',
+  'model_version', '1.0',
+  'default_management_multiplier', 1.00,
+  'default_weather_multiplier', 1.00,
+  'formula', 'base_yield_per_tree_kg * canopy_factor * bearing_count * management_multiplier * weather_multiplier',
+  'canopy_factor_formula', '(avg_canopy_diameter_m / standard_canopy_diameter_m)^2',
+  'age_lookup', 'age_yield_curve',
+  'output_unit', 'kg',
+  'management_multipliers', JSON_OBJECT('low_maintenance', 0.65, 'standard_care', 1.00, 'intensive_care', 1.30),
+  'weather_multipliers', JSON_OBJECT('pre_season_planning', 1.00, 'flowering_excess_rain', 0.70, 'flowering_favorable', 1.10, 'fruit_development_drought', 0.75, 'pre_harvest_typhoon_min', 0.60, 'pre_harvest_typhoon_max', 0.80),
+  'variety_baselines', JSON_OBJECT(
+   'MANGO-CARABAO', JSON_OBJECT('variety_code', 'MANGO-CARABAO', 'variety_names', JSON_ARRAY('Carabao Mango', 'Carabao'), 'standard_canopy_m', 6.00, 'unit', 'kg/tree/year', 'age_yield_curve', JSON_OBJECT('0-3', 0, '4', 15, '5', 30, '6-9', 85, '10-14', 160, '15+', 250)),
+   'DURIAN-PUYAT', JSON_OBJECT('variety_code', 'DURIAN-PUYAT', 'variety_names', JSON_ARRAY('Puyat Durian', 'Puyat'), 'standard_canopy_m', 4.50, 'unit', 'kg/tree/year', 'age_yield_curve', JSON_OBJECT('0-3', 0, '4', 20, '5', 45, '6-10', 95, '11+', 140)),
+   'CACAO-UF18', JSON_OBJECT('variety_code', 'CACAO-UF18', 'variety_names', JSON_ARRAY('UF18 Cacao', 'UF18'), 'standard_canopy_m', 3.50, 'unit', 'kg dry beans/tree/year', 'age_yield_curve', JSON_OBJECT('0-1', 0, '2', 0.4, '3', 1.1, '4', 1.8, '5-15', 2.5, '16+', 1.5)),
+   'COFFEE-ROBUSTA', JSON_OBJECT('variety_code', 'COFFEE-ROBUSTA', 'variety_names', JSON_ARRAY('Robusta Coffee', 'Robusta'), 'standard_canopy_m', 2.50, 'unit', 'kg green beans/tree/year', 'age_yield_curve', JSON_OBJECT('0-2', 0, '3', 0.5, '4', 1.2, '5-15', 2.0, '16+', 1.2))
+  )
+ ),
  NOW(), NOW()),
-(2, 'ANNUAL_AREA_YIELD_V1', 'Annual Area Yield Model v1', 'Estimates yield from planted area, expected yield per hectare, and multipliers.',
- JSON_ARRAY('area_hectares', 'expected_yield_kg_per_ha', 'weather_multiplier', 'loss_multiplier'),
- JSON_OBJECT('formula', 'area_hectares * expected_yield_kg_per_ha * weather_multiplier * loss_multiplier'),
+(2, 'COCONUT_CROWN_COUNT', 'Palms & Crown-Bearing Trees',
+ 'Predicted nuts = NutsPerTree(Age) x BearingCount x ManagementMultiplier x WeatherMultiplier. Predicted copra (kg) = Predicted nuts x CopraConversionFactor. Applicable to coconut and oil palm.',
+ JSON_ARRAY('age_years', 'variety_code', 'bearing_count', 'management_multiplier', 'weather_multiplier', 'copra_conversion_factor'),
+ JSON_OBJECT(
+  'specification', 'Philippine Crop Yield Calculation Specification',
+  'model_version', '1.0',
+  'default_management_multiplier', 1.00,
+  'default_weather_multiplier', 1.00,
+  'formula', 'nuts_per_tree * bearing_count * management_multiplier * weather_multiplier',
+  'copra_formula', 'predicted_nuts * copra_conversion_factor',
+  'age_lookup', 'age_yield_curve',
+  'output_unit', 'kg copra',
+  'default_copra_conversion_factor', 0.235,
+  'copra_conversion_note', 'Standard Philippine average: ~0.22-0.25 kg dry copra per nut, or ~4.0-4.5 nuts per kg copra.',
+  'management_multipliers', JSON_OBJECT('low_maintenance', 0.65, 'standard_care', 1.00, 'intensive_care', 1.30),
+  'weather_multipliers', JSON_OBJECT('pre_season_planning', 1.00, 'flowering_excess_rain', 0.70, 'flowering_favorable', 1.10, 'fruit_development_drought', 0.75, 'pre_harvest_typhoon_min', 0.60, 'pre_harvest_typhoon_max', 0.80),
+  'variety_baselines', JSON_OBJECT(
+   'COCONUT-TACUNAN', JSON_OBJECT('variety_code', 'COCONUT-TACUNAN', 'variety_names', JSON_ARRAY('Tacunan Dwarf Coconut', 'Tacunan Dwarf', 'Tacunan'), 'standard_canopy_m', 4.00, 'unit', 'nuts/tree/year', 'copra_conversion_factor', 0.235, 'age_yield_curve', JSON_OBJECT('0-2', 0, '3', 25, '4', 55, '5', 80, '6-35', 100, '36+', 65))
+  )
+ ),
  NOW(), NOW()),
-(3, 'CROP_AREA_YIELD_V1', 'Crop Area Yield Model v1', 'Estimates yield from area/plant density and expected yield per plant.',
- JSON_ARRAY('area_hectares', 'plants_per_hectare', 'avg_yield_per_plant_kg', 'weather_multiplier'),
- JSON_OBJECT('formula', 'area_hectares * plants_per_hectare * avg_yield_per_plant_kg * weather_multiplier'),
+(3, 'MAT_OR_HILL_CYCLE', 'Clumping / Hill & Mat Crops',
+ 'Predicted yield (kg) = AvgHarvestWeightPerUnit (kg) x BearingCount x ManagementMultiplier x WeatherMultiplier. Applicable to banana, pineapple, and abaca.',
+ JSON_ARRAY('variety_code', 'bearing_count', 'avg_harvest_weight_per_unit_kg', 'management_multiplier', 'weather_multiplier'),
+ JSON_OBJECT(
+  'specification', 'Philippine Crop Yield Calculation Specification',
+  'model_version', '1.0',
+  'default_management_multiplier', 1.00,
+  'default_weather_multiplier', 1.00,
+  'formula', 'avg_harvest_weight_per_unit_kg * bearing_count * management_multiplier * weather_multiplier',
+  'output_unit', 'kg',
+  'management_multipliers', JSON_OBJECT('low_maintenance', 0.65, 'standard_care', 1.00, 'intensive_care', 1.30),
+  'weather_multipliers', JSON_OBJECT('pre_season_planning', 1.00, 'flowering_excess_rain', 0.70, 'flowering_favorable', 1.10, 'fruit_development_drought', 0.75, 'pre_harvest_typhoon_min', 0.60, 'pre_harvest_typhoon_max', 0.80),
+  'variety_baselines', JSON_OBJECT(
+   'BANANA-LAKATAN', JSON_OBJECT('variety_code', 'BANANA-LAKATAN', 'variety_names', JSON_ARRAY('Lakatan Banana', 'Lakatan'), 'avg_harvest_weight_per_unit_kg', 18.0, 'unit', 'kg/mat'),
+   'PINEAPPLE-MD2', JSON_OBJECT('variety_code', 'PINEAPPLE-MD2', 'variety_names', JSON_ARRAY('MD2 Pineapple', 'MD2'), 'avg_harvest_weight_per_unit_kg', 1.75, 'unit', 'kg/fruit', 'avg_harvest_weight_range_kg', JSON_ARRAY(1.5, 2.0))
+  )
+ ),
+ NOW(), NOW()),
+(4, 'AREA_DENSITY_YIELD', 'Area-Based Row & Field Crops',
+ 'Predicted yield (kg) = StandardYieldPerHectare (kg/ha) x AreaHectares x ManagementMultiplier x WeatherMultiplier. When plant counts are tracked, multiply by (current_alive_count / initial_planted_count). Applicable to rice, corn, cassava, sweet potato, eggplant, bitter gourd, tomato, and squash.',
+ JSON_ARRAY('standard_yield_kg_per_ha', 'area_hectares', 'management_multiplier', 'weather_multiplier', 'survival_ratio'),
+ JSON_OBJECT(
+  'specification', 'Philippine Crop Yield Calculation Specification',
+  'model_version', '1.0',
+  'default_management_multiplier', 1.00,
+  'default_weather_multiplier', 1.00,
+  'formula', 'standard_yield_kg_per_ha * area_hectares * management_multiplier * weather_multiplier * survival_ratio',
+  'survival_ratio_formula', 'current_alive_count / initial_planted_count',
+  'output_unit', 'kg',
+  'management_multipliers', JSON_OBJECT('low_maintenance', 0.65, 'standard_care', 1.00, 'intensive_care', 1.30),
+  'weather_multipliers', JSON_OBJECT('pre_season_planning', 1.00, 'flowering_excess_rain', 0.70, 'flowering_favorable', 1.10, 'fruit_development_drought', 0.75, 'pre_harvest_typhoon_min', 0.60, 'pre_harvest_typhoon_max', 0.80)
+ ),
  NOW(), NOW());
 
 -- ---------- Crops ----------
 INSERT INTO crops (id, crop_category_id, crop_variety_id, calculation_model_id, scientific_name, local_name, family, crop_type, harvest_model, growth_habit, life_cycle, description, image_path, is_active, created_at, updated_at) VALUES
 (1, 1, 1, 1, 'Mangifera indica', 'Mangga', 'Anacardiaceae', 'fruit', 'periodic_harvest', 'tree', 'perennial', 'Carabao mango, a major tropical fruit crop in the Philippines.', NULL, 1, NOW(), NOW()),
-(2, 1, 2, 1, 'Musa acuminata', 'Saging', 'Musaceae', 'fruit', 'continuous', 'herb', 'perennial', 'A staple fruit crop with year-round harvest potential.', NULL, 1, NOW(), NOW()),
-(3, 2, NULL, 3, 'Manihot esculenta', 'Kamoteng Kahoy', 'Euphorbiaceae', 'root', 'one_time', 'shrub', 'annual', 'A root crop commonly grown for food and processing.', NULL, 1, NOW(), NOW()),
+(2, 1, 2, 3, 'Musa acuminata', 'Saging', 'Musaceae', 'fruit', 'continuous', 'herb', 'perennial', 'A staple fruit crop with year-round harvest potential.', NULL, 1, NOW(), NOW()),
+(3, 2, NULL, 4, 'Manihot esculenta', 'Kamoteng Kahoy', 'Euphorbiaceae', 'root', 'one_time', 'shrub', 'annual', 'A root crop commonly grown for food and processing.', NULL, 1, NOW(), NOW()),
 (4, 1, 3, 1, 'Mangifera indica', 'Manggang Pico', 'Anacardiaceae', 'fruit', 'periodic_harvest', 'tree', 'perennial', 'Pico mango crop record.', NULL, 1, NOW(), NOW()),
 (5, 1, 4, 1, 'Mangifera indica', 'Manggang Katchamita', 'Anacardiaceae', 'fruit', 'periodic_harvest', 'tree', 'perennial', 'Katchamita/Indian mango crop record.', NULL, 1, NOW(), NOW()),
 (6, 1, 5, 1, 'Mangifera indica', 'Manggang Apple', 'Anacardiaceae', 'fruit', 'periodic_harvest', 'tree', 'perennial', 'Apple mango crop record.', NULL, 1, NOW(), NOW()),
-(7, 4, NULL, 2, 'Oryza sativa', 'Palay', 'Poaceae', 'grain', 'one_time', 'grass', 'annual', 'Staple cereal crop grown in Philippine paddies.', NULL, 1, NOW(), NOW()),
-(8, 4, NULL, 2, 'Zea mays', 'Mais', 'Poaceae', 'grain', 'one_time', 'grass', 'annual', 'Major grain crop for food and feed.', NULL, 1, NOW(), NOW());
+(7, 4, NULL, 4, 'Oryza sativa', 'Palay', 'Poaceae', 'grain', 'one_time', 'grass', 'annual', 'Staple cereal crop grown in Philippine paddies.', NULL, 1, NOW(), NOW()),
+(8, 4, NULL, 4, 'Zea mays', 'Mais', 'Poaceae', 'grain', 'one_time', 'grass', 'annual', 'Major grain crop for food and feed.', NULL, 1, NOW(), NOW());
 
 -- ---------- Crop Agronomy Profiles ----------
 INSERT INTO crop_agronomy_profiles (id, crop_id, days_to_maturity, years_to_first_bearing, productive_lifespan_years, row_spacing_m, plant_spacing_m, plants_per_hectare, min_yield_kg_per_plant_year, max_yield_kg_per_plant_year, min_yield_kg_per_ha, max_yield_kg_per_ha, min_temp_c, max_temp_c, min_rainfall_mm, max_rainfall_mm, min_altitude_m, max_altitude_m, soil_ph_min, soil_ph_max, soil_types, sunlight, water_requirement, planting_months, harvest_months, propagation_methods, notes) VALUES
@@ -127,8 +192,8 @@ INSERT INTO planting_loss_logs (id, planting_id, recorded_by, pest_disease_id, l
 
 -- ---------- Farm Planting Yield Logs ----------
 INSERT INTO farm_planting_yield_logs (id, planting_id, cycle_id, calculation_model_id, target_harvest_date, weather_multiplier, calculation_inputs, predicted_yield_kg, actual_yield_kg, quantity_harvested_kg, quantity_remaining_kg, quality_grade, harvested_at, created_at) VALUES
-(1, 1, 1, 1, '2026-05-10', 0.9500, JSON_OBJECT('tree_count', 100, 'bearing_ratio', 0.87, 'avg_yield_per_tree_kg', 120, 'management_multiplier', 1.0), 9918.000, 9500.000, 9500.000, 4200.000, 'Class A', '2026-05-08', NOW()),
-(2, 1, 1, 1, '2026-05-10', 0.9500, JSON_OBJECT('tree_count', 100, 'bearing_ratio', 0.87, 'avg_yield_per_tree_kg', 120, 'management_multiplier', 1.0), 9918.000, 9500.000, 2500.000, 2500.000, 'Class B', '2026-05-08', NOW());
+(1, 1, 1, 1, '2026-05-10', 0.9500, JSON_OBJECT('age_years', 4, 'variety_code', 'MANGO-CARABAO', 'base_yield_per_tree_kg', 15, 'avg_canopy_diameter_m', 6.5, 'standard_canopy_diameter_m', 6.0, 'bearing_count', 100, 'management_multiplier', 1.0, 'weather_multiplier', 0.95), 1672.396, 9500.000, 9500.000, 4200.000, 'Class A', '2026-05-08', NOW()),
+(2, 1, 1, 1, '2026-05-10', 0.9500, JSON_OBJECT('age_years', 4, 'variety_code', 'MANGO-CARABAO', 'base_yield_per_tree_kg', 15, 'avg_canopy_diameter_m', 6.5, 'standard_canopy_diameter_m', 6.0, 'bearing_count', 100, 'management_multiplier', 1.0, 'weather_multiplier', 0.95), 1672.396, 9500.000, 2500.000, 2500.000, 'Class B', '2026-05-08', NOW());
 
 -- ---------- Listings & Local Buys ----------
 INSERT INTO listings (id, yield_log_id, quantity_kg, asking_price_per_kg, is_transportation_avail, status) VALUES

@@ -159,6 +159,25 @@ erDiagram
         text notes
     }
 
+    CROP_MARKET_PRICES {
+        bigint id PK
+        bigint crop_id FK
+        bigint crop_variety_id FK
+        varchar crop_name
+        varchar variety_name
+        varchar region
+        varchar market
+        varchar unit
+        decimal min_price
+        decimal max_price
+        decimal avg_price
+        varchar currency
+        varchar source
+        date price_date
+        timestamp created_at
+        timestamp updated_at
+    }
+
     CROP_STAGE_TEMPLATES {
         bigint id PK
         bigint crop_id FK
@@ -537,6 +556,8 @@ erDiagram
     YIELD_CALCULATION_MODELS ||--o{ CROPS : calculates
     USERS ||--o{ CROP_VARIETIES : creates
     CROPS ||--|| CROP_AGRONOMY_PROFILES : profile
+    CROPS ||--o{ CROP_MARKET_PRICES : prices
+    CROP_VARIETIES ||--o{ CROP_MARKET_PRICES : prices
     CROPS ||--o{ CROP_STAGE_TEMPLATES : stages
     CROPS ||--o{ CROP_PEST_DISEASE : affected
     PESTS_DISEASES ||--o{ CROP_PEST_DISEASE : affects

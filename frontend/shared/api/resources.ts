@@ -30,9 +30,15 @@ import type {
   Refund,
   ResultRecord,
   Role,
+  StatusChangeLog,
   Stock,
   User,
   Worker,
+  DiscountVerification,
+  AppNotification,
+  ProductionTemplate,
+  HarvestYieldReference,
+  YieldCalculationModel,
 } from "@/shared/types";
 
 type Params = Record<string, string | number | boolean | undefined>;
@@ -159,6 +165,17 @@ export function deleteBranch(id: number): Promise<void> {
   return remove(`/api/branches/${id}`);
 }
 
+export function updateBranchStatus(
+  id: number,
+  payload: { status: string; note?: string | null },
+): Promise<Branch> {
+  return patchOne<Branch>(`/api/branches/${id}/status`, payload);
+}
+
+export function listBranchStatusLogs(id: number): Promise<StatusChangeLog[]> {
+  return getList<StatusChangeLog>(`/api/branches/${id}/status-logs`);
+}
+
 /* -------------------------------------------------------------------------- */
 /* Crops, cycles and calculators                                              */
 /* -------------------------------------------------------------------------- */
@@ -233,6 +250,34 @@ export function deleteCropVariety(id: number): Promise<void> {
   return remove(`/api/crop-varieties/${id}`);
 }
 
+export function listYieldCalculationModels(params?: Params): Promise<YieldCalculationModel[]> {
+  return getList<YieldCalculationModel>("/api/yield-calculation-models", params);
+}
+
+export function createYieldCalculationModel(payload: {
+  code: string;
+  name: string;
+  description?: string | null;
+  required_inputs?: string[] | null;
+  formula_config?: Record<string, unknown> | null;
+}): Promise<YieldCalculationModel> {
+  return postOne<YieldCalculationModel>("/api/yield-calculation-models", payload);
+}
+
+export function updateYieldCalculationModel(id: number, payload: {
+  code?: string;
+  name?: string;
+  description?: string | null;
+  required_inputs?: string[] | null;
+  formula_config?: Record<string, unknown> | null;
+}): Promise<YieldCalculationModel> {
+  return patchOne<YieldCalculationModel>(`/api/yield-calculation-models/${id}`, payload);
+}
+
+export function deleteYieldCalculationModel(id: number): Promise<void> {
+  return remove(`/api/yield-calculation-models/${id}`);
+}
+
 export function listCycles(params?: Params): Promise<Cycle[]> {
   return getList<Cycle>("/api/cycles", params);
 }
@@ -280,6 +325,21 @@ export function updateProductionStage(cycleId: number, stage: string, change: St
 
 export function deleteCycle(id: number): Promise<void> {
   return remove(`/api/cycles/${id}`);
+}
+
+export function updateCycleStatus(
+  id: number,
+  payload: { status: string; note?: string | null },
+): Promise<Cycle> {
+  return patchOne<Cycle>(`/api/cycles/${id}/status`, payload);
+}
+
+export function listCycleStatusLogs(id: number): Promise<StatusChangeLog[]> {
+  return getList<StatusChangeLog>(`/api/cycles/${id}/status-logs`);
+}
+
+export function listStatusChangeLogs(params?: Params): Promise<StatusChangeLog[]> {
+  return getList<StatusChangeLog>("/api/status-change-logs", params);
 }
 
 export function createCalculator(payload: {
@@ -799,6 +859,11 @@ export function markChatsSeen(
 /* Farm businesses / role-based business management                            */
 /* -------------------------------------------------------------------------- */
 
+export async function listFarmBusinesses(): Promise<FarmBusiness[]> {
+  const { data } = await api.get<{ data: FarmBusiness[] }>("/api/farm-businesses");
+  return data.data;
+}
+
 export async function myBusinesses(): Promise<FarmBusiness[]> {
   const { data } = await api.get<{ data: FarmBusiness[] }>("/api/my-businesses");
   return data.data;
@@ -831,4 +896,104 @@ export async function addBusinessWorker(
 ): Promise<Worker> {
   const { data } = await api.post<{ data: Worker }>(`/api/farm-businesses/${businessId}/workers`, payload);
   return data.data;
+}
+
+
+/* -------------------------------------------------------------------------- */
+/* Discount verifications                                                     */
+/* -------------------------------------------------------------------------- */
+
+export function listDiscountVerifications(params?: Params): Promise<DiscountVerification[]> {
+  return getList<DiscountVerification>("/api/discount-verifications", params);
+}
+
+export function createDiscountVerification(payload: {
+  discount_type: string;
+  reference_number?: string | null;
+  document_path?: string | null;
+  notes?: string | null;
+}): Promise<DiscountVerification> {
+  return postOne<DiscountVerification>("/api/discount-verifications", payload);
+}
+
+export function reviewDiscountVerification(id: number, payload: {
+  status: "approved" | "rejected";
+  rejection_reason?: string | null;
+  notes?: string | null;
+}): Promise<DiscountVerification> {
+  return patchOne<DiscountVerification>(`/api/discount-verifications/${id}/review`, payload);
+}
+
+export function deleteDiscountVerification(id: number): Promise<void> {
+  return remove(`/api/discount-verifications/${id}`);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Notifications                                                              */
+/* -------------------------------------------------------------------------- */
+
+export function listNotifications(params?: Params): Promise<AppNotification[]> {
+  return getList<AppNotification>("/api/notifications", params);
+}
+
+export function createNotification(payload: {
+  user_id?: number | null;
+  type: string;
+  title: string;
+  body?: string | null;
+  data?: Record<string, unknown> | null;
+}): Promise<AppNotification> {
+  return postOne<AppNotification>("/api/notifications", payload);
+}
+
+export function markNotificationRead(id: number): Promise<AppNotification> {
+  return patchOne<AppNotification>(`/api/notifications/${id}/read`, {});
+}
+
+export function deleteNotification(id: number): Promise<void> {
+  return remove(`/api/notifications/${id}`);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Production templates                                                       */
+/* -------------------------------------------------------------------------- */
+
+export function listProductionTemplates(params?: Params): Promise<ProductionTemplate[]> {
+  return getList<ProductionTemplate>("/api/production-templates", params);
+}
+
+export function createProductionTemplate(payload: Partial<ProductionTemplate>): Promise<ProductionTemplate> {
+  return postOne<ProductionTemplate>("/api/production-templates", payload);
+}
+
+export function updateProductionTemplate(id: number, payload: Partial<ProductionTemplate>): Promise<ProductionTemplate> {
+  return patchOne<ProductionTemplate>(`/api/production-templates/${id}`, payload);
+}
+
+export function deleteProductionTemplate(id: number): Promise<void> {
+  return remove(`/api/production-templates/${id}`);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Harvest yield references                                                   */
+/* -------------------------------------------------------------------------- */
+
+export function listHarvestYieldReferences(params?: Params): Promise<HarvestYieldReference[]> {
+  return getList<HarvestYieldReference>("/api/harvest-yield-references", params);
+}
+
+export function createHarvestYieldReference(payload: Partial<HarvestYieldReference>): Promise<HarvestYieldReference> {
+  return postOne<HarvestYieldReference>("/api/harvest-yield-references", payload);
+}
+
+export function updateHarvestYieldReference(id: number, payload: Partial<HarvestYieldReference>): Promise<HarvestYieldReference> {
+  return patchOne<HarvestYieldReference>(`/api/harvest-yield-references/${id}`, payload);
+}
+
+export function validateHarvestYieldReference(id: number, payload: { is_validated: boolean; notes?: string | null }): Promise<HarvestYieldReference> {
+  return patchOne<HarvestYieldReference>(`/api/harvest-yield-references/${id}/validate`, payload);
+}
+
+export function deleteHarvestYieldReference(id: number): Promise<void> {
+  return remove(`/api/harvest-yield-references/${id}`);
 }

@@ -161,12 +161,24 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
+function isAllowedRoute(pathname: string, role: string | undefined) {
+  if (!role) return false;
+  if (role === "admin" || role === "assistant") {
+    return pathname === "/branches" || pathname.startsWith("/branches/");
+  }
+  if (role === "business_owner") {
+    return pathname === "/branches" || pathname.startsWith("/branches/");
+  }
+  return false;
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
   const current = user ? activeNavItem(pathname, user.role, user.seller_status) : undefined;
+  const routeAllowed = Boolean(current) || isAllowedRoute(pathname, user?.role);
 
   useEffect(() => {
     setMobileOpen(false);
@@ -176,12 +188,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (!loading && !user) {
       const next = encodeURIComponent(pathname || "/dashboard");
       router.replace(`/login?next=${next}`);
-    } else if (!loading && user && !current) {
+    } else if (!loading && user && !routeAllowed) {
       router.replace("/dashboard");
     }
-  }, [loading, user, current, pathname, router]);
+  }, [loading, user, routeAllowed, pathname, router]);
 
-  if (loading || !user || !current) {
+  if (loading || !user || !routeAllowed) {
     return (
       <>
         <div className="flex min-h-screen items-center justify-center">

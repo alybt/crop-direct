@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { useToast } from "@/shared/providers/toast-provider";
 import { useAsync } from "@/shared/hooks/use-async";
@@ -26,7 +27,7 @@ import { Alert } from "@/shared/ui/alert";
 import { PageLoading } from "@/shared/ui/spinner";
 import { EmptyState } from "@/shared/ui/empty-state";
 import { Tabs } from "@/shared/ui/tabs";
-import { Building, CheckCircle, Copy, KeyRound, MapPin, Pencil, Plus, RefreshCw, Trash, Users } from "@/shared/ui/icons";
+import { ArrowRight, Building, CheckCircle, Copy, KeyRound, MapPin, Pencil, Plus, RefreshCw, Trash, Users } from "@/shared/ui/icons";
 
 type Tab = "branches" | "employees";
 
@@ -205,12 +206,13 @@ function BranchesSection({ business, onChanged }: { business: FarmBusiness; onCh
       </CardHeader>
       <CardContent className="space-y-3">
         {branches.length === 0 ? <EmptyState icon={<Building size={22} />} title="No branches yet" description="Add a branch for this business." /> : branches.map((b) => (
-          <div key={b.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-200 p-3.5">
-            <div className="min-w-0">
-              <p className="font-semibold text-stone-900">{b.name}</p>
+          <div key={b.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-200 p-3.5 transition hover:border-brand-300 hover:bg-brand-50/20">
+            <Link href={`/branches/${b.id}`} className="group min-w-0 flex-1">
+              <p className="font-semibold text-stone-900 group-hover:text-brand-700">{b.name}</p>
               <p className="flex items-center gap-1 text-sm text-stone-500"><MapPin size={13} /> {b.address || "No address"}</p>
               <p className="text-xs text-stone-400">Manager: {b.manager ? displayName(b.manager) : b.manager_id ? `#${b.manager_id}` : "Unassigned"}</p>
-            </div>
+              <span className="mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-brand-700">View branch <ArrowRight size={12} /></span>
+            </Link>
             <div className="flex gap-2">
               <Button size="sm" variant="outline" onClick={() => openEdit(b)}><Pencil size={14} /> Edit</Button>
               <Button size="sm" variant="ghost" className="text-red-600 hover:bg-red-50" loading={busyId === b.id} onClick={() => remove(b)}><Trash size={14} /></Button>

@@ -20,6 +20,13 @@ class ListingController extends Controller
             'stock.cycle.crop',
             'stock.cycle.crops',
             'stock.cycle.farmer',
+            'stock.cycle.farmPlanting:id,branch_id,business_id',
+            'yieldLog:id,planting_id,cycle_id',
+            'yieldLog.planting:id,branch_id,business_id',
+            'yieldLog.cycle:id,crop_id,farmer_id,farm_planting_id',
+            'yieldLog.cycle.crop',
+            'yieldLog.cycle.crops',
+            'yieldLog.cycle.farmer',
             'components.stock.cycle.crop',
             'components.stock.cycle.crops',
         ]);

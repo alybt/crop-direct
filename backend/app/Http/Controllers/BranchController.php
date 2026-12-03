@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\Branch;
+use App\Models\FarmBusiness;
+use App\Models\StatusChangeLog;
 use App\Models\User;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
@@ -19,7 +21,11 @@ class BranchController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $query = Branch::with(['owner', 'manager']);
+        $query = Branch::with([
+            'owner',
+            'manager',
+            'farmBusiness:id,owner_user_id,business_name,municipality,province',
+        ]);
 
         if (! $this->isAdmin($user)) {
             if ($this->isBusinessOwner($user)) {
@@ -55,7 +61,28 @@ class BranchController extends Controller
             return $this->forbidden('You do not have access to this branch.');
         }
 
-        return response()->json($branch->load(['owner', 'manager']));
+        $branch->load([
+            'owner',
+            'manager',
+            'farmBusiness' => fn ($q) => $q->with('workers'),
+            'plantings' => fn ($q) => $q->with([
+                'crop.category',
+                'crop.variety',
+                'cycle.crop',
+                'cycle.crops',
+            ])->orderBy('id'),
+        ]);
+
+        if (! $branch->farmBusiness && $branch->owner_id) {
+            $fallbackBusiness = FarmBusiness::with('workers')
+                ->where('owner_user_id', $branch->owner_id)
+                ->first();
+            if ($fallbackBusiness) {
+                $branch->setRelation('farmBusiness', $fallbackBusiness);
+            }
+        }
+
+        return response()->json($branch);
     }
 
     public function store(Request $request): JsonResponse
@@ -114,7 +141,28 @@ class BranchController extends Controller
 
         $branch->update($validated);
 
-        return response()->json($branch->load(['owner', 'manager']));
+        $branch->load([
+            'owner',
+            'manager',
+            'farmBusiness' => fn ($q) => $q->with('workers'),
+            'plantings' => fn ($q) => $q->with([
+                'crop.category',
+                'crop.variety',
+                'cycle.crop',
+                'cycle.crops',
+            ])->orderBy('id'),
+        ]);
+
+        if (! $branch->farmBusiness && $branch->owner_id) {
+            $fallbackBusiness = FarmBusiness::with('workers')
+                ->where('owner_user_id', $branch->owner_id)
+                ->first();
+            if ($fallbackBusiness) {
+                $branch->setRelation('farmBusiness', $fallbackBusiness);
+            }
+        }
+
+        return response()->json($branch);
     }
 
     public function destroy(Request $request, Branch $branch): JsonResponse
@@ -140,6 +188,55 @@ class BranchController extends Controller
                 'error' => $exception->getMessage(),
             ], 409);
         }
+    }
+
+    public function updateStatus(Request $request, Branch $branch): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        if (! $this->isAdmin($user)) {
+            return $this->forbidden('Only administrators can change branch status.');
+        }
+
+        $validated = $request->validate([
+            'status' => ['required', 'string', Rule::in(['active', 'inactive', 'suspended'])],
+            'note' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $oldStatus = $branch->status ?? 'active';
+        $newStatus = $validated['status'];
+
+        if ($oldStatus !== $newStatus) {
+            $branch->update(['status' => $newStatus]);
+            StatusChangeLog::create([
+                'entity_type' => 'branch',
+                'entity_id' => $branch->id,
+                'old_status' => $oldStatus,
+                'new_status' => $newStatus,
+                'changed_by' => $user->id,
+                'note' => $validated['note'] ?? null,
+            ]);
+        }
+
+        return response()->json($branch->fresh(['owner', 'manager', 'farmBusiness:id,owner_user_id,business_name,municipality,province']));
+    }
+
+    public function statusLogs(Request $request, Branch $branch): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        if (! $this->isAdmin($user)) {
+            return $this->forbidden('Only administrators can view status logs.');
+        }
+
+        $logs = StatusChangeLog::with('changedBy:id,first_name,middle_name,last_name,email')
+            ->where('entity_type', 'branch')
+            ->where('entity_id', $branch->id)
+            ->orderByDesc('created_at')
+            ->get();
+
+        return response()->json($logs);
     }
 
     private function canView(User $user, Branch $branch): bool

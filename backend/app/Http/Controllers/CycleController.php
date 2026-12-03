@@ -3,24 +3,27 @@
 namespace App\Http\Controllers;
 
 use App\Models\Cycle;
+use App\Models\StatusChangeLog;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class CycleController extends Controller
 {
     private const SCHEDULE_FIELDS = ['starting_date', 'end_date', 'date_from', 'date_to'];
 
-    private const RELATIONS = ['crop', 'crops', 'farmer', 'calculator'];
+    private const RELATIONS = ['crop', 'crops', 'farmer', 'calculator', 'farmPlanting:id,branch_id,business_id,batch_label'];
 
     private const DETAIL_RELATIONS = [
         'crop',
         'crops',
         'farmer',
         'calculator',
+        'farmPlanting:id,branch_id,business_id,batch_label',
         'expenses.worker',
         'expenses.items.worker',
         'results',
@@ -261,5 +264,47 @@ class CycleController extends Controller
                 'error' => $e->getMessage()
             ], 409);
         }
+    }
+
+    public function updateStatus(Request $request, Cycle $cycle): JsonResponse
+    {
+        $user = $request->user('sanctum');
+        abort_unless($user && $user->role === 'admin', 403, 'Only administrators can change cycle status.');
+
+        $validated = $request->validate([
+            'status' => ['required', 'string', Rule::in(['planning', 'ongoing', 'harvest', 'completed', 'ended', 'archived', 'cancelled'])],
+            'note' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $oldStatus = $cycle->status ?? 'ongoing';
+        $newStatus = $validated['status'];
+
+        if ($oldStatus !== $newStatus) {
+            $cycle->update(['status' => $newStatus]);
+            StatusChangeLog::create([
+                'entity_type' => 'cycle',
+                'entity_id' => $cycle->id,
+                'old_status' => $oldStatus,
+                'new_status' => $newStatus,
+                'changed_by' => $user->id,
+                'note' => $validated['note'] ?? null,
+            ]);
+        }
+
+        return response()->json($cycle->fresh(self::RELATIONS));
+    }
+
+    public function statusLogs(Request $request, Cycle $cycle): JsonResponse
+    {
+        $user = $request->user('sanctum');
+        abort_unless($user && $user->role === 'admin', 403, 'Only administrators can view status logs.');
+
+        $logs = StatusChangeLog::with('changedBy:id,first_name,middle_name,last_name,email')
+            ->where('entity_type', 'cycle')
+            ->where('entity_id', $cycle->id)
+            ->orderByDesc('created_at')
+            ->get();
+
+        return response()->json($logs);
     }
 }

@@ -706,3 +706,25 @@ CREATE TABLE chats (
         FOREIGN KEY (to_id) REFERENCES users(id)
         ON DELETE CASCADE
 );
+-- ---------- Crop Market Prices ----------
+
+CREATE TABLE crop_market_prices (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    crop_id BIGINT UNSIGNED NULL,
+    crop_variety_id BIGINT UNSIGNED NULL,
+    crop_name VARCHAR(255) NOT NULL,
+    variety_name VARCHAR(255) NULL,
+    region VARCHAR(255) NULL,
+    market VARCHAR(255) NULL,
+    unit VARCHAR(50) NOT NULL DEFAULT 'kg',
+    min_price DECIMAL(12,2) NULL,
+    max_price DECIMAL(12,2) NULL,
+    avg_price DECIMAL(12,2) NULL,
+    currency VARCHAR(10) NOT NULL DEFAULT 'PHP',
+    source VARCHAR(255) NULL,
+    price_date DATE NULL,
+    created_at TIMESTAMP NULL,
+    updated_at TIMESTAMP NULL,
+    CONSTRAINT fk_crop_market_prices_crop FOREIGN KEY (crop_id) REFERENCES crops(id) ON DELETE SET NULL,
+    CONSTRAINT fk_crop_market_prices_variety FOREIGN KEY (crop_variety_id) REFERENCES crop_varieties(id) ON DELETE SET NULL
+);

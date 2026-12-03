@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { CycleDetailView } from "@/features/cycles";
 
+export const instant = false;
+
 export const metadata: Metadata = {
   title: "Cycle details",
 };

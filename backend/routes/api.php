@@ -4,6 +4,11 @@ use Illuminate\Support\Facades\Route;
 
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BranchController;
+use App\Http\Controllers\StatusChangeLogController;
+use App\Http\Controllers\DiscountVerificationController;
+use App\Http\Controllers\AppNotificationController;
+use App\Http\Controllers\ProductionTemplateController;
+use App\Http\Controllers\HarvestYieldReferenceController;
 use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\VerificationController;
 use App\Http\Controllers\UserController;
@@ -11,6 +16,7 @@ use App\Http\Controllers\DocumentController;
 use App\Http\Controllers\CropController;
 use App\Http\Controllers\CropCategoryController;
 use App\Http\Controllers\CropVarietyController;
+use App\Http\Controllers\YieldCalculationModelController;
 use App\Http\Controllers\WorkerController;
 use App\Http\Controllers\CycleController;
 use App\Http\Controllers\ProductionStageController;
@@ -74,6 +80,7 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Business owner management
     Route::get('/my-businesses', [FarmBusinessController::class, 'myBusinesses']);
+    Route::get('/farm-businesses', [FarmBusinessController::class, 'index']);
     Route::post('/farm-businesses', [FarmBusinessController::class, 'store']);
     Route::get('/farm-businesses/{farmBusiness}', [FarmBusinessController::class, 'show']);
     Route::get('/farm-businesses/{farmBusiness}/workers', [FarmBusinessController::class, 'workers']);
@@ -162,6 +169,13 @@ Route::post('payrex/webhook', [PayrexController::class, 'webhook']);
 |--------------------------------------------------------------------------
 */
 Route::apiResource('users', UserController::class)->except(['destroy'])->middleware('auth:sanctum');
+Route::middleware('auth:sanctum')->group(function () {
+    Route::patch('branches/{branch}/status', [BranchController::class, 'updateStatus']);
+    Route::get('branches/{branch}/status-logs', [BranchController::class, 'statusLogs']);
+    Route::patch('cycles/{cycle}/status', [CycleController::class, 'updateStatus']);
+    Route::get('cycles/{cycle}/status-logs', [CycleController::class, 'statusLogs']);
+    Route::get('status-change-logs', [StatusChangeLogController::class, 'index']);
+});
 Route::apiResource('branches', BranchController::class)->middleware('auth:sanctum');
 Route::post('documents', [DocumentController::class, 'store']);
 Route::apiResource('documents', DocumentController::class)->except(['store'])->middleware('auth:sanctum');
@@ -170,6 +184,20 @@ Route::apiResource('documents', DocumentController::class)->except(['store'])->m
 Route::apiResource('crops', CropController::class);
 Route::apiResource('crop-categories', CropCategoryController::class)->parameters(['crop-categories' => 'cropCategory']);
 Route::apiResource('crop-varieties', CropVarietyController::class)->parameters(['crop-varieties' => 'cropVariety']);
+Route::get('yield-calculation-models', [YieldCalculationModelController::class, 'index']);
+Route::get('yield-calculation-models/{yieldCalculationModel}', [YieldCalculationModelController::class, 'show']);
+Route::middleware('auth:sanctum')->group(function () {
+    Route::post('yield-calculation-models', [YieldCalculationModelController::class, 'store']);
+    Route::match(['put','patch'], 'yield-calculation-models/{yieldCalculationModel}', [YieldCalculationModelController::class, 'update']);
+    Route::delete('yield-calculation-models/{yieldCalculationModel}', [YieldCalculationModelController::class, 'destroy']);
+});
+Route::get('crop-market-prices', [\App\Http\Controllers\CropMarketPriceController::class, 'index']);
+Route::get('crop-market-prices/{cropMarketPrice}', [\App\Http\Controllers\CropMarketPriceController::class, 'show']);
+Route::middleware(['auth:sanctum'])->group(function () {
+    Route::post('crop-market-prices', [\App\Http\Controllers\CropMarketPriceController::class, 'store']);
+    Route::match(['put','patch'], 'crop-market-prices/{cropMarketPrice}', [\App\Http\Controllers\CropMarketPriceController::class, 'update']);
+    Route::delete('crop-market-prices/{cropMarketPrice}', [\App\Http\Controllers\CropMarketPriceController::class, 'destroy']);
+});
 Route::apiResource('workers', WorkerController::class)
     ->middleware(['auth:sanctum', 'can:manage-workers']);
 Route::middleware(['auth:sanctum', SellerWorkspace::class])->group(function () {
@@ -207,3 +235,39 @@ Route::apiResource('payments', PaymentController::class);
 
 // Messaging & Communication
 Route::apiResource('chats', ChatController::class);
+
+
+/*
+|--------------------------------------------------------------------------
+| Admin Reference / Verification / Notification APIs
+|--------------------------------------------------------------------------
+*/
+Route::middleware('auth:sanctum')->group(function () {
+    Route::get('discount-verifications', [DiscountVerificationController::class, 'index']);
+    Route::post('discount-verifications', [DiscountVerificationController::class, 'store']);
+    Route::get('discount-verifications/{discountVerification}', [DiscountVerificationController::class, 'show']);
+    Route::patch('discount-verifications/{discountVerification}/review', [DiscountVerificationController::class, 'review']);
+    Route::delete('discount-verifications/{discountVerification}', [DiscountVerificationController::class, 'destroy']);
+
+    Route::get('notifications', [AppNotificationController::class, 'index']);
+    Route::post('notifications', [AppNotificationController::class, 'store']);
+    Route::patch('notifications/{appNotification}/read', [AppNotificationController::class, 'markRead']);
+    Route::delete('notifications/{appNotification}', [AppNotificationController::class, 'destroy']);
+});
+
+Route::get('production-templates', [ProductionTemplateController::class, 'index']);
+Route::get('production-templates/{productionTemplate}', [ProductionTemplateController::class, 'show']);
+Route::middleware('auth:sanctum')->group(function () {
+    Route::post('production-templates', [ProductionTemplateController::class, 'store']);
+    Route::match(['put','patch'], 'production-templates/{productionTemplate}', [ProductionTemplateController::class, 'update']);
+    Route::delete('production-templates/{productionTemplate}', [ProductionTemplateController::class, 'destroy']);
+});
+
+Route::get('harvest-yield-references', [HarvestYieldReferenceController::class, 'index']);
+Route::get('harvest-yield-references/{harvestYieldReference}', [HarvestYieldReferenceController::class, 'show']);
+Route::middleware('auth:sanctum')->group(function () {
+    Route::post('harvest-yield-references', [HarvestYieldReferenceController::class, 'store']);
+    Route::match(['put','patch'], 'harvest-yield-references/{harvestYieldReference}', [HarvestYieldReferenceController::class, 'update']);
+    Route::patch('harvest-yield-references/{harvestYieldReference}/validate', [HarvestYieldReferenceController::class, 'validateReference']);
+    Route::delete('harvest-yield-references/{harvestYieldReference}', [HarvestYieldReferenceController::class, 'destroy']);
+});

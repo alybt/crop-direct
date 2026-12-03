@@ -17,17 +17,7 @@ class FarmPlantingYieldLogController extends Controller
 
     public function predict(Request $request, FarmPlanting $farmPlanting, YieldPredictionService $service)
     {
-        $validated = $request->validate([
-            'weather_multiplier' => ['nullable', 'numeric', 'min:0', 'max:2'],
-            'loss_multiplier' => ['nullable', 'numeric', 'min:0', 'max:1'],
-            'avg_yield_per_plant_kg' => ['nullable', 'numeric', 'min:0'],
-            'expected_yield_kg_per_ha' => ['nullable', 'numeric', 'min:0'],
-            'tree_count' => ['nullable', 'numeric', 'min:0'],
-            'bearing_count' => ['nullable', 'numeric', 'min:0'],
-            'area_hectares' => ['nullable', 'numeric', 'min:0'],
-            'plants_per_hectare' => ['nullable', 'numeric', 'min:0'],
-            'expected_yield_kg' => ['nullable', 'numeric', 'min:0'],
-        ]);
+        $validated = $request->validate($this->predictionRules());
 
         $result = $service->predict($farmPlanting, $validated);
         return response()->json(['data' => $result]);
@@ -35,17 +25,7 @@ class FarmPlantingYieldLogController extends Controller
 
     public function store(Request $request, FarmPlanting $farmPlanting, YieldPredictionService $service)
     {
-        $validated = $request->validate([
-            'target_harvest_date' => ['nullable', 'date'],
-            'weather_multiplier' => ['nullable', 'numeric', 'min:0', 'max:2'],
-            'loss_multiplier' => ['nullable', 'numeric', 'min:0', 'max:1'],
-            'avg_yield_per_plant_kg' => ['nullable', 'numeric', 'min:0'],
-            'expected_yield_kg_per_ha' => ['nullable', 'numeric', 'min:0'],
-            'tree_count' => ['nullable', 'numeric', 'min:0'],
-            'bearing_count' => ['nullable', 'numeric', 'min:0'],
-            'area_hectares' => ['nullable', 'numeric', 'min:0'],
-            'plants_per_hectare' => ['nullable', 'numeric', 'min:0'],
-            'expected_yield_kg' => ['nullable', 'numeric', 'min:0'],
+        $validated = $request->validate($this->predictionRules() + [
             'actual_yield_kg' => ['nullable', 'numeric', 'min:0'],
             'quantity_harvested_kg' => ['nullable', 'numeric', 'min:0'],
             'quantity_remaining_kg' => ['nullable', 'numeric', 'min:0'],
@@ -71,5 +51,32 @@ class FarmPlantingYieldLogController extends Controller
         ]);
 
         return response()->json(['data' => $log->load('calculationModel:id,code,name')], 201);
+    }
+
+    /** @return array<string, array<int, string>> */
+    private function predictionRules(): array
+    {
+        return [
+            'target_harvest_date' => ['nullable', 'date'],
+            'age_years' => ['nullable', 'numeric', 'min:0'],
+            'weather_multiplier' => ['nullable', 'numeric', 'min:0', 'max:2'],
+            'loss_multiplier' => ['nullable', 'numeric', 'min:0', 'max:1'],
+            'management_multiplier' => ['nullable', 'numeric', 'min:0', 'max:2'],
+            'avg_yield_per_plant_kg' => ['nullable', 'numeric', 'min:0'],
+            'avg_harvest_weight_per_unit_kg' => ['nullable', 'numeric', 'min:0'],
+            'expected_yield_kg_per_ha' => ['nullable', 'numeric', 'min:0'],
+            'standard_yield_kg_per_ha' => ['nullable', 'numeric', 'min:0'],
+            'base_yield_per_tree_kg' => ['nullable', 'numeric', 'min:0'],
+            'nuts_per_tree' => ['nullable', 'numeric', 'min:0'],
+            'copra_conversion_factor' => ['nullable', 'numeric', 'min:0', 'max:1'],
+            'avg_canopy_diameter_m' => ['nullable', 'numeric', 'min:0'],
+            'standard_canopy_diameter_m' => ['nullable', 'numeric', 'min:0'],
+            'tree_count' => ['nullable', 'numeric', 'min:0'],
+            'bearing_count' => ['nullable', 'numeric', 'min:0'],
+            'area_hectares' => ['nullable', 'numeric', 'min:0'],
+            'plants_per_hectare' => ['nullable', 'numeric', 'min:0'],
+            'survival_ratio' => ['nullable', 'numeric', 'min:0', 'max:2'],
+            'expected_yield_kg' => ['nullable', 'numeric', 'min:0'],
+        ];
     }
 }

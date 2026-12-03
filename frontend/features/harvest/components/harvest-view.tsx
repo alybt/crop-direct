@@ -140,7 +140,7 @@ export function HarvestView() {
     () =>
       (managerListings ?? []).filter((listing) =>
         listing.components?.some((component) => cycleStockIds.has(component.stock_id))
-        || cycleStockIds.has(listing.stock_id),
+        || (listing.stock_id !== null && cycleStockIds.has(listing.stock_id)),
       ),
     [managerListings, cycleStockIds],
   );

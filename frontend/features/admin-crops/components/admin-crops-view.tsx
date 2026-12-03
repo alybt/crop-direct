@@ -6,25 +6,26 @@ import { useToast } from "@/shared/providers/toast-provider";
 import { useAsync } from "@/shared/hooks/use-async";
 import { getErrorMessage } from "@/shared/api/client";
 import {
-  createCrop, createCropCategory, createCropVariety,
-  deleteCrop, deleteCropCategory, deleteCropVariety,
-  listCropCategories, listCropVarieties, listCrops,
-  updateCrop, updateCropCategory, updateCropVariety,
+  createCrop, createCropCategory, createCropVariety, createYieldCalculationModel,
+  deleteCrop, deleteCropCategory, deleteCropVariety, deleteYieldCalculationModel,
+  listCropCategories, listCropVarieties, listCrops, listHarvestYieldReferences, listYieldCalculationModels,
+  updateCrop, updateCropCategory, updateCropVariety, updateYieldCalculationModel,
 } from "@/shared/api/resources";
-import type { Crop, CropCategory, CropVariety } from "@/shared/types";
+import type { Crop, CropCategory, CropVariety, YieldCalculationModel } from "@/shared/types";
 import { PageHeader } from "@/shared/ui/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
-import { Field, Input, Select } from "@/shared/ui/input";
+import { Field, Input, Select, Textarea } from "@/shared/ui/input";
 import { Modal } from "@/shared/ui/modal";
 import { Alert } from "@/shared/ui/alert";
 import { PageLoading } from "@/shared/ui/spinner";
 import { EmptyState } from "@/shared/ui/empty-state";
 import { Tabs } from "@/shared/ui/tabs";
 import { Leaf, Pencil, Plus, RefreshCw, Trash } from "@/shared/ui/icons";
+import { HarvestYieldReferencesView } from "@/features/admin/components/harvest-yield-references-view";
 
-type Tab = "crops" | "categories" | "varieties";
+type Tab = "crops" | "categories" | "varieties" | "yield" | "yieldModels";
 
 export function AdminCropsView() {
   const { user, isStaff } = useAuth();
@@ -32,26 +33,32 @@ export function AdminCropsView() {
   const { data: categories, loading: lc, error: ec, refetch: rc } = useAsync(() => listCropCategories(), []);
   const { data: varieties, loading: lv, error: ev, refetch: rv } = useAsync(() => listCropVarieties(), []);
   const { data: crops, loading: lcr, error: ecr, refetch: rcr } = useAsync(() => listCrops(), []);
+  const { data: yieldRefs, loading: lyr, error: eyr, refetch: ryr } = useAsync(() => listHarvestYieldReferences(), []);
+  const { data: yieldModels, loading: ly, error: ey, refetch: ry } = useAsync(() => listYieldCalculationModels(), []);
 
   if (!user) return null;
   if (!isStaff) return <div className="space-y-4"><PageHeader eyebrow="Administration" title="Crops & varieties" /><Alert tone="warning" title="Staff access required">Only administrators and assistants can manage crops.</Alert></div>;
-  const loading = lc || lv || lcr;
-  if (loading && !categories && !varieties && !crops) return <PageLoading label="Loading crop catalog..." />;
-  const refetchAll = () => { void rc(); void rv(); void rcr(); };
+  const loading = lc || lv || lcr || ly || lyr;
+  if (loading && !categories && !varieties && !crops && !yieldModels && !yieldRefs) return <PageLoading label="Loading crop catalog..." />;
+  const refetchAll = () => { void rc(); void rv(); void rcr(); void ry(); void ryr(); };
 
   return (
     <div className="space-y-6">
-      <PageHeader eyebrow="Administration" title="Crops & varieties" description="Manage crop categories, varieties (with type), and crops."
+      <PageHeader eyebrow="Administration" title="Crops & varieties" description="Manage crop categories, varieties, crops, and yield references."
         actions={<Button variant="outline" size="sm" onClick={refetchAll}><RefreshCw size={14} /> Refresh</Button>} />
-      {ec || ev || ecr ? <Alert tone="error" title="Could not load crop data">{ec || ev || ecr}</Alert> : null}
+      {ec || ev || ecr || ey || eyr ? <Alert tone="error" title="Could not load crop data">{ec || ev || ecr || ey || eyr}</Alert> : null}
       <Tabs value={tab} onChange={(v) => setTab(v as Tab)} items={[
         { value: "crops", label: "Crops", count: (crops ?? []).length },
         { value: "categories", label: "Categories", count: (categories ?? []).length },
         { value: "varieties", label: "Varieties", count: (varieties ?? []).length },
+        { value: "yield", label: "Yield", count: (yieldRefs ?? []).length },
+        { value: "yieldModels", label: "Yield models", count: (yieldModels ?? []).length },
       ]} />
       {tab === "categories" ? <CategoriesSection items={categories ?? []} onChanged={() => { void rc(); void rcr(); }} /> : null}
       {tab === "varieties" ? <VarietiesSection items={varieties ?? []} onChanged={() => { void rv(); void rcr(); }} /> : null}
-      {tab === "crops" ? <CropsSection items={crops ?? []} categories={categories ?? []} varieties={varieties ?? []} onChanged={() => { void rcr(); }} /> : null}
+      {tab === "yield" ? <HarvestYieldReferencesView embedded /> : null}
+      {tab === "yieldModels" ? <YieldModelsSection items={yieldModels ?? []} onChanged={() => { void ry(); void rcr(); }} /> : null}
+      {tab === "crops" ? <CropsSection items={crops ?? []} categories={categories ?? []} varieties={varieties ?? []} yieldModels={yieldModels ?? []} onChanged={() => { void rcr(); }} /> : null}
     </div>
   );
 }
@@ -162,11 +169,11 @@ function cropDisplayName(c: Crop) {
   return c.variety?.name || c.crop_name || `Crop #${c.id}`;
 }
 
-function CropsSection({ items, categories, varieties, onChanged }: { items: Crop[]; categories: CropCategory[]; varieties: CropVariety[]; onChanged: () => void }) {
+function CropsSection({ items, categories, varieties, yieldModels, onChanged }: { items: Crop[]; categories: CropCategory[]; varieties: CropVariety[]; yieldModels: YieldCalculationModel[]; onChanged: () => void }) {
   const { toast } = useToast();
   const [open, setOpen] = useState(false); const [editing, setEditing] = useState<Crop | null>(null);
   const [q, setQ] = useState(""); const [catFilter, setCatFilter] = useState(""); const [varFilter, setVarFilter] = useState(""); const [activeFilter, setActiveFilter] = useState("");
-  const emptyForm = { crop_variety_id: "", crop_category_id: "", scientific_name: "", local_name: "", harvest_model: "periodic", description: "", is_active: "1" };
+  const emptyForm = { crop_variety_id: "", crop_category_id: "", calculation_model_id: "", scientific_name: "", local_name: "", harvest_model: "periodic", description: "", is_active: "1" };
   const emptyAg = { days_to_maturity: "", years_to_first_bearing: "", productive_lifespan_years: "", row_spacing_m: "", plant_spacing_m: "", plants_per_hectare: "", min_yield_kg_per_plant_year: "", max_yield_kg_per_plant_year: "", min_yield_kg_per_ha: "", max_yield_kg_per_ha: "", min_temp_c: "", max_temp_c: "", min_rainfall_mm: "", max_rainfall_mm: "", soil_ph_min: "", soil_ph_max: "", sunlight: "", water_requirement: "", soil_types: "", planting_months: "", harvest_months: "", propagation_methods: "", notes: "" };
   const [form, setForm] = useState(emptyForm);
   const [ag, setAg] = useState(emptyAg);
@@ -196,7 +203,7 @@ function CropsSection({ items, categories, varieties, onChanged }: { items: Crop
     notes: p?.notes ?? "",
   });
   const openCreate = () => { setEditing(null); setForm(emptyForm); setAg(emptyAg); setErr(null); setOpen(true); };
-  const openEdit = (c: Crop) => { setEditing(c); setForm({ crop_variety_id: c.crop_variety_id ? String(c.crop_variety_id) : "", crop_category_id: c.crop_category_id ? String(c.crop_category_id) : "", scientific_name: c.scientific_name ?? "", local_name: c.local_name ?? "", harvest_model: c.harvest_model ?? "periodic", description: c.description ?? "", is_active: c.is_active === false ? "0" : "1" }); setAg(toAgForm((c as any).agronomy_profile ?? (c as any).agronomyProfile)); setErr(null); setOpen(true); };
+  const openEdit = (c: Crop) => { setEditing(c); setForm({ crop_variety_id: c.crop_variety_id ? String(c.crop_variety_id) : "", crop_category_id: c.crop_category_id ? String(c.crop_category_id) : "", calculation_model_id: c.calculation_model_id ? String(c.calculation_model_id) : "", scientific_name: c.scientific_name ?? "", local_name: c.local_name ?? "", harvest_model: c.harvest_model ?? "periodic", description: c.description ?? "", is_active: c.is_active === false ? "0" : "1" }); setAg(toAgForm((c as any).agronomy_profile ?? (c as any).agronomyProfile)); setErr(null); setOpen(true); };
   const num = (v: string) => { const t = String(v ?? "").trim(); return t === "" ? null : Number(t); };
   const strArr = (v: string) => { const arr = String(v ?? "").split(",").map((s)=>s.trim()).filter(Boolean); return arr.length ? arr : null; };
   const numArr = (v: string) => { const arr = String(v ?? "").split(",").map((s)=>Number(s.trim())).filter((n)=>Number.isFinite(n)); return arr.length ? arr : null; };
@@ -219,6 +226,7 @@ function CropsSection({ items, categories, varieties, onChanged }: { items: Crop
         crop_name: selectedVariety?.name ?? null,
         crop_variety_id: form.crop_variety_id ? Number(form.crop_variety_id) : null,
         crop_category_id: form.crop_category_id ? Number(form.crop_category_id) : null,
+        calculation_model_id: form.calculation_model_id ? Number(form.calculation_model_id) : null,
         scientific_name: form.scientific_name.trim() || null,
         local_name: form.local_name.trim() || null,
         harvest_model: form.harvest_model as any,
@@ -272,7 +280,10 @@ function CropsSection({ items, categories, varieties, onChanged }: { items: Crop
           <Field label="Scientific name"><Input value={form.scientific_name} onChange={(e)=>setForm({...form, scientific_name:e.target.value})} /></Field>
           <Field label="Local name"><Input value={form.local_name} onChange={(e)=>setForm({...form, local_name:e.target.value})} /></Field>
         </div>
-        <Field label="Harvest model"><Select value={form.harvest_model} onChange={(e)=>setForm({...form, harvest_model:e.target.value})}><option value="periodic">Periodic</option><option value="one-time">One-time</option></Select></Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Harvest model"><Select value={form.harvest_model} onChange={(e)=>setForm({...form, harvest_model:e.target.value})}><option value="periodic">Periodic</option><option value="one-time">One-time</option></Select></Field>
+          <Field label="Yield calculation model" hint="Used by yield prediction."><Select value={form.calculation_model_id} onChange={(e)=>setForm({...form, calculation_model_id:e.target.value})}><option value="">Default model</option>{yieldModels.map((m)=><option key={m.id} value={m.id}>{m.name} ({m.code})</option>)}</Select></Field>
+        </div>
         <Field label="Description"><Input value={form.description} onChange={(e)=>setForm({...form, description:e.target.value})} /></Field>
 
         <div className="border-t border-stone-200 pt-4">
@@ -314,6 +325,81 @@ function CropsSection({ items, categories, varieties, onChanged }: { items: Crop
           </div>
           <Field label="Agronomy notes" className="mt-3"><Input value={ag.notes} onChange={(e)=>setAgF("notes",e.target.value)} /></Field>
         </div>
+      </div>
+    </Modal>
+  </Card>;
+}
+
+function YieldModelsSection({ items, onChanged }: { items: YieldCalculationModel[]; onChanged: () => void }) {
+  const { toast } = useToast();
+  const [open, setOpen] = useState(false); const [editing, setEditing] = useState<YieldCalculationModel | null>(null);
+  const [code, setCode] = useState(""); const [name, setName] = useState(""); const [description, setDescription] = useState("");
+  const [requiredInputs, setRequiredInputs] = useState(""); const [formula, setFormula] = useState("");
+  const [saving, setSaving] = useState(false); const [err, setErr] = useState<string | null>(null); const [busy, setBusy] = useState<number | null>(null);
+  const [q, setQ] = useState("");
+  const filtered = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    return !s ? items : items.filter((m) => [m.code, m.name, m.description, (m.required_inputs ?? []).join(" "), String(m.formula_config?.formula ?? "")].filter(Boolean).some((v) => String(v).toLowerCase().includes(s)));
+  }, [items, q]);
+  const openCreate = () => { setEditing(null); setCode(""); setName(""); setDescription(""); setRequiredInputs(""); setFormula(""); setErr(null); setOpen(true); };
+  const openEdit = (m: YieldCalculationModel) => {
+    setEditing(m); setCode(m.code ?? ""); setName(m.name ?? ""); setDescription(m.description ?? "");
+    setRequiredInputs((m.required_inputs ?? []).join(", ")); setFormula(String(m.formula_config?.formula ?? "")); setErr(null); setOpen(true);
+  };
+  async function save() {
+    if (!code.trim() || !name.trim()) { setErr("Code and name are required."); return; }
+    setSaving(true); setErr(null);
+    try {
+      const inputs = requiredInputs.split(",").map((s) => s.trim()).filter(Boolean);
+      const config: Record<string, unknown> = { ...(editing?.formula_config ?? {}) };
+      if (formula.trim()) config.formula = formula.trim(); else delete config.formula;
+      const payload = {
+        code: code.trim(), name: name.trim(), description: description.trim() || null,
+        required_inputs: inputs.length ? inputs : null,
+        formula_config: Object.keys(config).length ? config : null,
+      };
+      if (editing) { await updateYieldCalculationModel(editing.id, payload); toast({ title: "Yield model updated", variant: "success" }); }
+      else { await createYieldCalculationModel(payload); toast({ title: "Yield model created", variant: "success" }); }
+      setOpen(false); onChanged();
+    } catch (e) { setErr(getErrorMessage(e)); } finally { setSaving(false); }
+  }
+  async function remove(item: YieldCalculationModel) {
+    if (!window.confirm(`Delete yield model "${item.name}"?`)) return;
+    setBusy(item.id);
+    try { await deleteYieldCalculationModel(item.id); toast({ title: "Yield model deleted", variant: "success" }); onChanged(); }
+    catch (e) { toast({ title: "Could not delete yield model", description: getErrorMessage(e), variant: "error" }); }
+    finally { setBusy(null); }
+  }
+  return <Card>
+    <CardHeader><div><CardTitle>Yield calculation models</CardTitle><p className="mt-1 text-sm text-stone-500">Define the formulas and required inputs used when predicting crop yields.</p></div><Button size="sm" onClick={openCreate}><Plus size={14}/> Add model</Button></CardHeader>
+    <CardContent className="space-y-3">
+      <Field label="Search"><Input value={q} onChange={(e)=>setQ(e.target.value)} placeholder="Search code, name, inputs..." /></Field>
+      {filtered.length === 0 ? <EmptyState icon={<Leaf size={22}/>} title="No yield models" description="Add a model or adjust filters." /> : filtered.map((m) => (
+        <div key={m.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-200 p-3.5">
+          <div className="min-w-0">
+            <p className="font-semibold text-stone-900">{m.name} <Badge tone="stone">{m.code}</Badge></p>
+            {m.description ? <p className="text-xs text-stone-500">{m.description}</p> : null}
+            {m.required_inputs?.length ? <p className="text-xs text-stone-500">Inputs: {m.required_inputs.join(", ")}</p> : null}
+            {m.formula_config?.formula ? <p className="text-[11px] text-stone-400">Formula: {String(m.formula_config.formula)}</p> : null}
+            {typeof m.crops_count === "number" ? <p className="text-[11px] text-stone-400">{m.crops_count} crop(s) using this model</p> : null}
+          </div>
+          <div className="flex gap-2"><Button size="sm" variant="outline" onClick={() => openEdit(m)}><Pencil size={14}/> Edit</Button><Button size="sm" variant="ghost" className="text-red-600 hover:bg-red-50" loading={busy===m.id} onClick={() => remove(m)}><Trash size={14}/></Button></div>
+        </div>
+      ))}
+    </CardContent>
+    <Modal open={open} onClose={() => setOpen(false)} title={editing ? "Edit yield model" : "Add yield model"} footer={<><Button variant="outline" onClick={() => setOpen(false)} disabled={saving}>Cancel</Button><Button onClick={save} loading={saving}>{editing ? "Save" : "Create"}</Button></>}>
+      <div className="space-y-4">{err ? <Alert tone="error">{err}</Alert> : null}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Code" required hint="Unique identifier, e.g. TREE_AGE_CANOPY."><Input value={code} onChange={(e)=>setCode(e.target.value)} placeholder="TREE_AGE_CANOPY" /></Field>
+          <Field label="Name" required><Input value={name} onChange={(e)=>setName(e.target.value)} placeholder="Fruit & Cash Trees (Age + Canopy)" /></Field>
+        </div>
+        <Field label="Description"><Textarea value={description} onChange={(e)=>setDescription(e.target.value)} placeholder="How this model estimates yield." /></Field>
+        <Field label="Required inputs" hint="Comma-separated, e.g. bearing_count, avg_canopy_diameter_m, management_multiplier, weather_multiplier.">
+          <Input value={requiredInputs} onChange={(e)=>setRequiredInputs(e.target.value)} placeholder="bearing_count, avg_canopy_diameter_m, management_multiplier, weather_multiplier" />
+        </Field>
+        <Field label="Formula" hint="Expression using the required inputs.">
+          <Textarea value={formula} onChange={(e)=>setFormula(e.target.value)} placeholder="base_yield_per_tree_kg * canopy_factor * bearing_count * management_multiplier * weather_multiplier" />
+        </Field>
       </div>
     </Modal>
   </Card>;

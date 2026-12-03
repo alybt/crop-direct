@@ -25,6 +25,13 @@ class DealController extends Controller
             'offer.listing.stock.cycle.crop',
             'offer.listing.stock.cycle.crops',
             'offer.listing.stock.cycle.farmer',
+            'offer.listing.stock.cycle.farmPlanting:id,branch_id,business_id',
+            'offer.listing.yieldLog:id,planting_id,cycle_id',
+            'offer.listing.yieldLog.planting:id,branch_id,business_id',
+            'offer.listing.yieldLog.cycle:id,crop_id,farmer_id,farm_planting_id',
+            'offer.listing.yieldLog.cycle.crop',
+            'offer.listing.yieldLog.cycle.crops',
+            'offer.listing.yieldLog.cycle.farmer',
             'offer.listing.components.stock.cycle.crop',
             'offer.listing.components.stock.cycle.crops',
         ]);

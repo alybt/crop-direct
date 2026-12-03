@@ -8,6 +8,7 @@ import { useAsync } from "@/shared/hooks/use-async";
 import {
   getBranch,
   createCrop,
+  getCycle,
   listCropCategories,
   listCrops,
   listCycles,
@@ -19,7 +20,9 @@ import type {
   CropCategory,
   CropType,
   Cycle,
+  FarmPlanting,
   HarvestModel,
+  Worker,
 } from "@/shared/types";
 import {
   CROP_TYPE_LABELS,
@@ -34,7 +37,8 @@ import {
   cycleStatusLabel,
   cycleStatusTone,
 } from "@/shared/lib/cycles";
-import { dateLabel, displayName, titleCase } from "@/shared/lib/format";
+import { cyclePuhunan } from "@/shared/lib/finance";
+import { dateLabel, displayName, num, peso, plainNumber, titleCase } from "@/shared/lib/format";
 import { PageHeader } from "@/shared/ui/page-header";
 import { StatCard } from "@/shared/ui/stat-card";
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
@@ -44,17 +48,18 @@ import { Field, Input, Select } from "@/shared/ui/input";
 import { Modal } from "@/shared/ui/modal";
 import { Alert } from "@/shared/ui/alert";
 import { PageLoading } from "@/shared/ui/spinner";
+import { EmptyState } from "@/shared/ui/empty-state";
 import { TBody, TD, TH, THead, TR, TableWrap } from "@/shared/ui/table";
 import { CycleFormModal } from "@/shared/ui/cycle-form-modal";
 import {
   ArrowLeft,
+  ArrowRight,
   Building,
   Calendar,
   Leaf,
   MapPin,
   Plus,
   RefreshCw,
-  Sprout,
   Users,
 } from "@/shared/ui/icons";
 
@@ -65,8 +70,20 @@ interface BranchDetailData {
   cropCategories: CropCategory[];
 }
 
+interface BranchWorkerRow {
+  worker: Worker;
+  expenseCount: number;
+  expenseTotal: number;
+}
+
+interface BranchCropRow {
+  crop: Crop;
+  plantings: FarmPlanting[];
+  cyclesCount: number;
+}
+
 export function BranchDetailView({ branchId }: { branchId: number }) {
-  const { user, isAdmin, isManager } = useAuth();
+  const { user, isAdmin, isStaff, isManager } = useAuth();
   const { toast } = useToast();
   const { data, setData, loading, error, refetch } =
     useAsync<BranchDetailData | null>(async () => {
@@ -76,13 +93,23 @@ export function BranchDetailView({ branchId }: { branchId: number }) {
       }
 
       const branch = await getBranch(branchId);
-      const [cycles, crops, cropCategories] = await Promise.all([
+      const [rawCycles, crops, cropCategories] = await Promise.all([
         branch.manager_id
           ? listCycles({ farmer_id: branch.manager_id })
           : Promise.resolve([]),
         listCrops(),
         listCropCategories(),
       ]);
+
+      const scopedCycles = rawCycles.filter((cycle) => {
+        if (cycle.farm_planting?.branch_id != null) {
+          return cycle.farm_planting.branch_id === branch.id;
+        }
+        return branch.manager_id != null && cycle.farmer_id === branch.manager_id;
+      });
+      const cycles = await Promise.all(
+        scopedCycles.map((cycle) => getCycle(cycle.id).catch(() => cycle)),
+      );
 
       return { branch, cycles, crops, cropCategories };
     }, [branchId, user?.id, user?.role, user?.active_role]);
@@ -97,8 +124,86 @@ export function BranchDetailView({ branchId }: { branchId: number }) {
     return counts;
   }, [data?.cycles]);
 
+  const branchCropRows = useMemo<BranchCropRow[]>(() => {
+    if (!data) return [];
+    const map = new Map<number, BranchCropRow>();
+
+    for (const planting of data.branch.plantings ?? []) {
+      if (!planting.crop) continue;
+      const existing = map.get(planting.crop.id) ?? {
+        crop: planting.crop,
+        plantings: [],
+        cyclesCount: 0,
+      };
+      existing.plantings.push(planting);
+      map.set(planting.crop.id, existing);
+    }
+
+    for (const cycle of data.cycles) {
+      for (const { cropId, name } of cycleCropQuantities(cycle)) {
+        if (!cropId) continue;
+        const catalogCrop =
+          data.crops.find((c) => c.id === cropId) ??
+          cycle.crops?.find((c) => (c.pivot?.crop_id ?? c.id) === cropId) ??
+          (cycle.crop?.id === cropId ? cycle.crop : undefined);
+        const existing = map.get(cropId) ?? {
+          crop: catalogCrop ?? { id: cropId, crop_name: name },
+          plantings: [],
+          cyclesCount: 0,
+        };
+        existing.cyclesCount += 1;
+        map.set(cropId, existing);
+      }
+    }
+
+    return [...map.values()].sort((a, b) =>
+      (a.crop.crop_name ?? "").localeCompare(b.crop.crop_name ?? ""),
+    );
+  }, [data]);
+
+  const branchWorkers = useMemo<BranchWorkerRow[]>(() => {
+    if (!data) return [];
+    const map = new Map<number, BranchWorkerRow>();
+
+    for (const worker of data.branch.farm_business?.workers ?? []) {
+      map.set(worker.id, { worker, expenseCount: 0, expenseTotal: 0 });
+    }
+
+    for (const cycle of data.cycles) {
+      for (const expense of cycle.expenses ?? []) {
+        if (expense.worker_id && expense.worker) {
+          const entry = map.get(expense.worker_id) ?? {
+            worker: expense.worker,
+            expenseCount: 0,
+            expenseTotal: 0,
+          };
+          entry.expenseCount += 1;
+          entry.expenseTotal += num(expense.amount);
+          map.set(expense.worker_id, entry);
+        }
+        for (const item of expense.items ?? []) {
+          if (item.worker_id && item.worker) {
+            const entry = map.get(item.worker_id) ?? {
+              worker: item.worker,
+              expenseCount: 0,
+              expenseTotal: 0,
+            };
+            entry.expenseCount += 1;
+            entry.expenseTotal += num(item.total_amount);
+            map.set(item.worker_id, entry);
+          }
+        }
+      }
+    }
+
+    return [...map.values()].sort((a, b) =>
+      a.worker.name.localeCompare(b.worker.name),
+    );
+  }, [data]);
+
   const [cropOpen, setCropOpen] = useState(false);
   const [cycleOpen, setCycleOpen] = useState(false);
+  const [showCatalogue, setShowCatalogue] = useState(false);
 
   function handleCropSaved(crop: Crop) {
     setData((current) =>
@@ -163,58 +268,104 @@ export function BranchDetailView({ branchId }: { branchId: number }) {
   const { branch, cycles } = data;
   const owner = branch.owner;
   const manager = branch.manager;
+  const business = branch.farm_business;
   const canAddCycle =
     Boolean(branch.manager_id) &&
     (isAdmin || (isManager && user.id === branch.manager_id));
 
   return (
     <div className="space-y-6">
-      <Link
-        href="/branches"
-        className="inline-flex items-center gap-1.5 text-sm font-semibold text-stone-500 transition hover:text-brand-700"
-      >
-        <ArrowLeft size={15} /> Back to branches
-      </Link>
+      <div className="flex flex-wrap items-center gap-4">
+        <Link
+          href="/branches"
+          className="inline-flex items-center gap-1.5 text-sm font-semibold text-stone-500 transition hover:text-brand-700"
+        >
+          <ArrowLeft size={15} /> Back to branches
+        </Link>
+        {business && isStaff ? (
+          <Link
+            href={`/admin/businesses/${business.id}`}
+            className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-700 transition hover:text-brand-800"
+          >
+            <Building size={15} /> {business.business_name}
+          </Link>
+        ) : null}
+      </div>
 
       <PageHeader
-        eyebrow={`Branch #${branch.id}`}
+        eyebrow={`Branch #${branch.id}${business ? ` · ${business.business_name}` : ""}`}
         title={branch.name}
         description={branch.address || "No address recorded"}
         actions={
-          <Button variant="outline" size="sm" onClick={refetch}>
-            <RefreshCw size={14} /> Refresh
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {business && isStaff ? (
+              <Link
+                href={`/admin/businesses/${business.id}`}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 transition hover:border-brand-300 hover:text-brand-700"
+              >
+                <Building size={13} /> Open business
+              </Link>
+            ) : null}
+            <Button variant="outline" size="sm" onClick={refetch}>
+              <RefreshCw size={14} /> Refresh
+            </Button>
+          </div>
         }
       />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <PersonCard
-          title="Branch owner"
-          name={owner ? displayName(owner) : `Owner #${branch.owner_id}`}
-          subtitle={owner?.company_name}
-          email={owner?.email}
-          phone={owner?.phone}
-          icon={<Building size={17} />}
-        />
-        <PersonCard
           title="Branch manager"
           name={manager ? displayName(manager) : "No manager assigned"}
+          subtitle={manager ? "Assigned site lead" : undefined}
           email={manager?.email}
           phone={manager?.phone}
           icon={<Users size={17} />}
         />
+        <PersonCard
+          title="Branch owner & business"
+          name={owner ? displayName(owner) : `Owner #${branch.owner_id}`}
+          subtitle={business?.business_name ?? owner?.company_name}
+          email={owner?.email}
+          phone={owner?.phone}
+          icon={<Building size={17} />}
+          href={business && isStaff ? `/admin/businesses/${business.id}` : undefined}
+          linkLabel="View business details"
+        />
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Link
-          href="#crop-details"
+          href="#branch-workers"
           className="block rounded-2xl transition hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2"
-          aria-label="View crop details"
+          aria-label="View branch workers"
+        >
+          <StatCard
+            label="Workers"
+            value={String(branchWorkers.length)}
+            hint={business ? `Under ${business.business_name}` : "Assigned workers"}
+            icon={<Users size={17} />}
+            tone="violet"
+          />
+        </Link>
+        <div className="block rounded-2xl">
+          <StatCard
+            label="Manager"
+            value={manager ? displayName(manager) : "Unassigned"}
+            hint={manager?.email ?? "No manager assigned"}
+            icon={<MapPin size={17} />}
+            tone={manager ? "emerald" : "amber"}
+          />
+        </div>
+        <Link
+          href="#branch-crops"
+          className="block rounded-2xl transition hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2"
+          aria-label="View branch crops"
         >
           <StatCard
             label="Crops"
-            value={String(data.crops.length)}
-            hint="View crop details"
+            value={String(branchCropRows.length)}
+            hint={`${branch.plantings?.length ?? 0} planting${(branch.plantings?.length ?? 0) === 1 ? "" : "s"}`}
             icon={<Leaf size={17} />}
             tone="emerald"
           />
@@ -234,58 +385,72 @@ export function BranchDetailView({ branchId }: { branchId: number }) {
         </Link>
       </div>
 
-      <Card id="crop-details" className="scroll-mt-24">
+      {/* Workers */}
+      <Card id="branch-workers" className="scroll-mt-24">
         <CardHeader>
           <div>
-            <CardTitle>Crop details</CardTitle>
+            <CardTitle>Workers</CardTitle>
             <p className="mt-1 text-sm text-stone-500">
-              Crop catalogue details for this branch’s production planning.
+              Workers belonging to {business ? business.business_name : "this branch"} and logged on
+              its cycles.
             </p>
           </div>
-          <div className="flex items-center gap-2">
-            <Badge tone="stone">{data.crops.length} crops</Badge>
-            <Button size="sm" onClick={() => setCropOpen(true)}>
-              <Plus size={14} /> Add crop
-            </Button>
-          </div>
+          <Badge tone="stone">{branchWorkers.length} workers</Badge>
         </CardHeader>
         <CardContent className="px-0 pb-0 pt-3">
-          {data.crops.length === 0 ? (
-            <p className="px-5 pb-5 text-sm text-stone-500 sm:px-6">
-              No crops have been added to the catalogue yet.
-            </p>
+          {branchWorkers.length === 0 ? (
+            <div className="px-5 pb-5 sm:px-6">
+              <EmptyState
+                icon={<Users size={22} />}
+                title="No workers recorded"
+                description="Add workers to the parent business or log worker expenses on a cycle."
+              />
+            </div>
           ) : (
             <TableWrap>
               <THead>
                 <TR>
-                  <TH>Crop</TH>
-                  <TH>Category</TH>
-                  <TH>Scientific name</TH>
-                  <TH>Type</TH>
-                  <TH>Harvest model</TH>
-                  <TH className="text-right">Cycles</TH>
+                  <TH>Worker</TH>
+                  <TH>Role / title</TH>
+                  <TH>Salary</TH>
+                  <TH>Cycle logs</TH>
+                  <TH>Status</TH>
                 </TR>
               </THead>
               <TBody>
-                {data.crops.map((crop) => (
-                  <TR key={crop.id}>
+                {branchWorkers.map(({ worker, expenseCount, expenseTotal }) => (
+                  <TR key={worker.id}>
                     <TD className="font-semibold text-stone-900">
-                      {crop.crop_name}
+                      {worker.first_name || worker.last_name
+                        ? displayName({
+                            first_name: worker.first_name ?? worker.name,
+                            middle_name: worker.middle_name,
+                            last_name: worker.last_name ?? "",
+                          })
+                        : worker.name}
                     </TD>
-                    <TD>{crop.category_name ?? crop.category?.name ?? "—"}</TD>
-                    <TD>{crop.scientific_name ?? "—"}</TD>
+                    <TD>{worker.role_title || "Worker"}</TD>
+                    <TD>{worker.salary != null ? peso(worker.salary) : "—"}</TD>
                     <TD>
-                      <Badge tone="stone">
-                        {cropTypeLabel(crop.crop_type)}
-                      </Badge>
+                      {expenseCount > 0 ? (
+                        <span className="text-xs font-medium text-stone-800">
+                          {expenseCount} log{expenseCount === 1 ? "" : "s"} ({peso(expenseTotal)})
+                        </span>
+                      ) : (
+                        <span className="text-xs text-stone-400">No cycle logs</span>
+                      )}
                     </TD>
                     <TD>
-                      <Badge tone="emerald">
-                        {harvestModelLabel(crop.harvest_model)}
+                      <Badge
+                        tone={
+                          (worker.status ?? "active").toLowerCase() === "active"
+                            ? "emerald"
+                            : "stone"
+                        }
+                        dot
+                      >
+                        {titleCase(worker.status ?? "active")}
                       </Badge>
-                    </TD>
-                    <TD className="text-right font-semibold text-stone-900">
-                      {cyclesByCropId.get(crop.id) ?? 0}
                     </TD>
                   </TR>
                 ))}
@@ -294,6 +459,164 @@ export function BranchDetailView({ branchId }: { branchId: number }) {
           )}
         </CardContent>
       </Card>
+
+      {/* Branch Crops & Plantings */}
+      <Card id="branch-crops" className="scroll-mt-24">
+        <CardHeader>
+          <div>
+            <CardTitle>Branch crops &amp; plantings</CardTitle>
+            <p className="mt-1 text-sm text-stone-500">
+              Crops actively planted or produced in cycles at {branch.name}.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone="stone">{branchCropRows.length} crops</Badge>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setShowCatalogue((prev) => !prev)}
+            >
+              {showCatalogue ? "Hide catalogue" : `Catalogue (${data.crops.length})`}
+            </Button>
+            <Button size="sm" onClick={() => setCropOpen(true)}>
+              <Plus size={14} /> Add crop
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent className="px-0 pb-0 pt-3">
+          {branchCropRows.length === 0 ? (
+            <div className="px-5 pb-5 sm:px-6">
+              <EmptyState
+                icon={<Leaf size={22} />}
+                title="No crops linked to this branch yet"
+                description="Add a planting or start a production cycle to see this branch's crops here."
+              />
+            </div>
+          ) : (
+            <TableWrap>
+              <THead>
+                <TR>
+                  <TH>Crop</TH>
+                  <TH>Category / variety</TH>
+                  <TH>Type &amp; harvest</TH>
+                  <TH>Plantings</TH>
+                  <TH className="text-right">Cycles</TH>
+                </TR>
+              </THead>
+              <TBody>
+                {branchCropRows.map((row) => (
+                  <TR key={row.crop.id}>
+                    <TD>
+                      <p className="font-semibold text-stone-900">
+                        {row.crop.crop_name ?? `Crop #${row.crop.id}`}
+                      </p>
+                      {row.crop.scientific_name ? (
+                        <p className="text-xs italic text-stone-400">
+                          {row.crop.scientific_name}
+                        </p>
+                      ) : null}
+                    </TD>
+                    <TD>
+                      <p className="text-xs text-stone-700">
+                        {row.crop.category_name ?? row.crop.category?.name ?? "—"}
+                      </p>
+                      {row.crop.variety?.name ? (
+                        <p className="text-[11px] text-stone-400">{row.crop.variety.name}</p>
+                      ) : null}
+                    </TD>
+                    <TD>
+                      <div className="flex flex-wrap gap-1.5">
+                        <Badge tone="stone">{cropTypeLabel(row.crop.crop_type)}</Badge>
+                        <Badge tone="emerald">
+                          {harvestModelLabel(row.crop.harvest_model)}
+                        </Badge>
+                      </div>
+                    </TD>
+                    <TD>
+                      {row.plantings.length === 0 ? (
+                        <span className="text-xs text-stone-400">Via cycle</span>
+                      ) : (
+                        <div className="space-y-1">
+                          {row.plantings.map((p) => (
+                            <div key={p.id} className="text-xs">
+                              <span className="font-medium text-stone-800">
+                                {p.batch_label || `Batch #${p.id}`}
+                              </span>
+                              <p className="text-[11px] text-stone-400">
+                                {p.current_alive_count != null
+                                  ? `${plainNumber(p.current_alive_count, 0)} plants`
+                                  : "Count N/A"}
+                                {p.area_hectares != null
+                                  ? ` · ${plainNumber(num(p.area_hectares), 2)} ha`
+                                  : ""}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </TD>
+                    <TD className="text-right font-semibold text-stone-900">
+                      {row.cyclesCount}
+                    </TD>
+                  </TR>
+                ))}
+              </TBody>
+            </TableWrap>
+          )}
+        </CardContent>
+      </Card>
+
+      {showCatalogue ? (
+        <Card id="crop-details" className="scroll-mt-24">
+          <CardHeader>
+            <div>
+              <CardTitle>Crop catalogue</CardTitle>
+              <p className="mt-1 text-sm text-stone-500">
+                Available crop definitions for this branch&apos;s production planning.
+              </p>
+            </div>
+            <Badge tone="stone">{data.crops.length} crops</Badge>
+          </CardHeader>
+          <CardContent className="px-0 pb-0 pt-3">
+            {data.crops.length === 0 ? (
+              <p className="px-5 pb-5 text-sm text-stone-500 sm:px-6">
+                No crops have been added to the catalogue yet.
+              </p>
+            ) : (
+              <TableWrap>
+                <THead>
+                  <TR>
+                    <TH>Crop</TH>
+                    <TH>Category</TH>
+                    <TH>Scientific name</TH>
+                    <TH>Type</TH>
+                    <TH>Harvest model</TH>
+                    <TH className="text-right">Cycles</TH>
+                  </TR>
+                </THead>
+                <TBody>
+                  {data.crops.map((crop) => (
+                    <TR key={crop.id}>
+                      <TD className="font-semibold text-stone-900">{crop.crop_name}</TD>
+                      <TD>{crop.category_name ?? crop.category?.name ?? "—"}</TD>
+                      <TD>{crop.scientific_name ?? "—"}</TD>
+                      <TD>
+                        <Badge tone="stone">{cropTypeLabel(crop.crop_type)}</Badge>
+                      </TD>
+                      <TD>
+                        <Badge tone="emerald">{harvestModelLabel(crop.harvest_model)}</Badge>
+                      </TD>
+                      <TD className="text-right font-semibold text-stone-900">
+                        {cyclesByCropId.get(crop.id) ?? 0}
+                      </TD>
+                    </TR>
+                  ))}
+                </TBody>
+              </TableWrap>
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
 
       <section id="cycle-list" className="space-y-3 scroll-mt-24">
         <div className="flex flex-wrap items-end justify-between gap-3">
@@ -351,10 +674,15 @@ export function BranchDetailView({ branchId }: { branchId: number }) {
                       {cycleStatusLabel(cycle.status)}
                     </Badge>
                   </CardHeader>
-                  <CardContent className="flex items-center gap-1.5 text-xs text-stone-500">
-                    <Calendar size={13} />
-                    {dateLabel(cycle.starting_date ?? cycle.date_from)} –{" "}
-                    {dateLabel(cycle.end_date ?? cycle.date_to)}
+                  <CardContent className="flex items-center justify-between gap-2 text-xs text-stone-500">
+                    <span className="flex items-center gap-1.5">
+                      <Calendar size={13} />
+                      {dateLabel(cycle.starting_date ?? cycle.date_from)} –{" "}
+                      {dateLabel(cycle.end_date ?? cycle.date_to)}
+                    </span>
+                    <span className="font-semibold text-stone-700">
+                      {peso(cyclePuhunan(cycle))}
+                    </span>
                   </CardContent>
                 </Card>
               </Link>
@@ -548,6 +876,8 @@ function PersonCard({
   email,
   phone,
   icon,
+  href,
+  linkLabel,
 }: {
   title: string;
   name: string;
@@ -555,6 +885,8 @@ function PersonCard({
   email?: string;
   phone?: string | null;
   icon: React.ReactNode;
+  href?: string;
+  linkLabel?: string;
 }) {
   return (
     <Card>
@@ -571,6 +903,14 @@ function PersonCard({
             <p className="mt-1 text-sm text-stone-500">{subtitle}</p>
           ) : null}
         </div>
+        {href ? (
+          <Link
+            href={href}
+            className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700 hover:underline"
+          >
+            {linkLabel ?? "View"} <ArrowRight size={12} />
+          </Link>
+        ) : null}
       </CardHeader>
       <CardContent className="space-y-1 text-sm text-stone-600">
         {email ? <p>{email}</p> : null}
