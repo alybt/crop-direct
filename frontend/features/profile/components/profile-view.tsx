@@ -100,9 +100,9 @@ export function ProfileView() {
   const profileLocation = [user.city_municipality, user.province]
     .filter((part) => Boolean(part?.trim()))
     .join(" · ");
-  const hasSectionDetails = needsBusinessDetails
-    ? Boolean(user.company_name || fullAddress)
-    : Boolean(fullAddress);
+  const hasBusinessDetails = Boolean(
+    user.company_name || user.business_type || user.tin_dti_number,
+  );
 
   async function saveProfile() {
     if (!firstName.trim() || !lastName.trim() || !email.trim()) {
@@ -268,74 +268,64 @@ export function ProfileView() {
                   </span>
                 }
               />
+              <Detail
+                icon={<MapPin size={14} />}
+                label="Address"
+                value={fullAddress || "Not provided"}
+              />
             </CardContent>
-          </Card>
 
-          <Card>
-            <CardHeader>
-              <div>
-                <CardTitle>{needsBusinessDetails ? "Company & address" : "Address"}</CardTitle>
-                <p className="mt-1 text-sm text-stone-400">
-                  {needsBusinessDetails
-                    ? "Used for pickup scheduling and delivery coordination"
-                    : "Your personal address"}
-                </p>
+            {needsBusinessDetails ? (
+              <div className="border-t border-stone-100">
+                <CardHeader>
+                  <div>
+                    <CardTitle className="text-sm font-medium tracking-normal">
+                      Company details
+                    </CardTitle>
+                    <p className="mt-1 text-sm text-stone-400">
+                      Your company, farm group, and business information
+                    </p>
+                  </div>
+                  <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
+                    {hasBusinessDetails ? <Pencil size={13} /> : <Plus size={14} />}
+                    {hasBusinessDetails ? "Edit" : "Add details"}
+                  </Button>
+                </CardHeader>
+                <CardContent className="space-y-3 text-sm">
+                  {hasBusinessDetails ? (
+                    <>
+                      <Detail
+                        icon={<Building size={14} />}
+                        label="Company / farm group"
+                        value={user.company_name || "Not provided"}
+                      />
+                      <Detail
+                        icon={<ShieldCheck size={14} />}
+                        label="Business type"
+                        value={user.business_type || "Not provided"}
+                      />
+                      <Detail
+                        icon={<FileText size={14} />}
+                        label="TIN / DTI no."
+                        value={user.tin_dti_number || "Not provided"}
+                      />
+                    </>
+                  ) : (
+                    <div className="flex items-start gap-3">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-stone-100 text-stone-500">
+                        <Building size={17} />
+                      </span>
+                      <div>
+                        <p className="font-medium text-stone-800">No company details yet</p>
+                        <p className="mt-1 text-sm leading-5 text-stone-500">
+                          Add your company or farm group information to your account.
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                </CardContent>
               </div>
-              <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
-                {hasSectionDetails ? <Pencil size={13} /> : <Plus size={14} />}
-                {hasSectionDetails
-                  ? needsBusinessDetails ? "Edit" : "Edit address"
-                  : needsBusinessDetails ? "Add details" : "Add address"}
-              </Button>
-            </CardHeader>
-            <CardContent className="space-y-3 text-sm">
-              {needsBusinessDetails && (user.company_name || fullAddress) ? (
-                <>
-                  <Detail
-                    icon={<Building size={14} />}
-                    label="Company / farm group"
-                    value={user.company_name || "Not provided"}
-                  />
-                  <Detail
-                    icon={<ShieldCheck size={14} />}
-                    label="Business type"
-                    value={user.business_type || "Not provided"}
-                  />
-                  <Detail
-                    icon={<FileText size={14} />}
-                    label="TIN / DTI no."
-                    value={user.tin_dti_number || "Not provided"}
-                  />
-                  <Detail icon={<MapPin size={14} />} label="Address" value={fullAddress || "Not provided"} />
-                </>
-              ) : needsBusinessDetails ? (
-                <div className="flex items-start gap-3">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-stone-100 text-stone-500">
-                    <MapPin size={17} />
-                  </span>
-                  <div>
-                    <p className="font-medium text-stone-800">No company or address details yet</p>
-                    <p className="mt-1 text-sm leading-5 text-stone-500">
-                      Add your business or delivery address so sellers can coordinate transport easily.
-                    </p>
-                  </div>
-                </div>
-              ) : fullAddress ? (
-                <Detail icon={<MapPin size={14} />} label="Address" value={fullAddress} />
-              ) : (
-                <div className="flex items-start gap-3">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-stone-100 text-stone-500">
-                    <MapPin size={17} />
-                  </span>
-                  <div>
-                    <p className="font-medium text-stone-800">No address added yet</p>
-                    <p className="mt-1 text-sm leading-5 text-stone-500">
-                      Add your home address to keep your account details up to date.
-                    </p>
-                  </div>
-                </div>
-              )}
-            </CardContent>
+            ) : null}
           </Card>
 
           <Card>
