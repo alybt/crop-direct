@@ -2,12 +2,8 @@
 require_once __DIR__ . '/../init.php';
 
 use App\Models\Listing;
-use App\Models\Crop;
 
 $user = require_role(['buyer'], '../');
-
-$cropFilter = isset($_GET['crop_id']) ? (int)$_GET['crop_id'] : 0;
-$search = trim($_GET['search'] ?? '');
 
 $query = Listing::with([
     'stock.cycle.crop',
@@ -19,20 +15,7 @@ $query = Listing::with([
     })
     ->where('quantity_kg', '>', 0);
 
-if ($cropFilter > 0) {
-    $query->whereHas('stock.cycle', function ($q) use ($cropFilter) {
-        $q->where('crop_id', $cropFilter);
-    });
-}
-
-if (!empty($search)) {
-    $query->whereHas('stock.cycle.crop', function ($q) use ($search) {
-        $q->where('crop_name', 'ilike', "%{$search}%");
-    });
-}
-
 $listings = $query->orderBy('id', 'desc')->get();
-$allCrops = Crop::orderBy('crop_name', 'asc')->get();
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -46,30 +29,6 @@ $allCrops = Crop::orderBy('crop_name', 'asc')->get();
 
     <h2>Browse Live Agricultural Listings</h2>
     <p>Discover farm-direct produce available for immediate negotiation and private bidding.</p>
-
-    <form method="GET" action="marketplace.php">
-        <p>
-            <label for="crop_id">Filter by Crop:</label>
-            <select id="crop_id" name="crop_id">
-                <option value="0">-- All Crops --</option>
-                <?php foreach ($allCrops as $c): ?>
-                    <option value="<?= $c->id; ?>" <?= $cropFilter === $c->id ? 'selected' : ''; ?>>
-                        <?= htmlspecialchars($c->crop_name, ENT_QUOTES, 'UTF-8'); ?>
-                    </option>
-                <?php endforeach; ?>
-            </select>
-
-            &nbsp;&nbsp;
-            <label for="search">Search:</label>
-            <input type="text" id="search" name="search" placeholder="e.g. Onion, Corn, Rice" value="<?= htmlspecialchars($search, ENT_QUOTES, 'UTF-8'); ?>">
-
-            &nbsp;&nbsp;
-            <button type="submit">Filter Listings</button>
-            <?php if ($cropFilter > 0 || !empty($search)): ?>
-                &nbsp;<a href="marketplace.php">Reset Filters</a>
-            <?php endif; ?>
-        </p>
-    </form>
 
     <hr>
     <?php if ($listings->isEmpty()): ?>

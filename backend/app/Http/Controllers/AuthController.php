@@ -13,6 +13,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\PersonalAccessToken;
@@ -36,13 +37,18 @@ class AuthController extends Controller
             'last_name' => 'required|string|max:100',
             'birthdate' => 'required|date|before:today',
             'email' => 'required|email|max:255|unique:users,email',
-            'phone' => ['required', 'regex:/^(?:\+?63|0)?9\d{9}$/', 'unique:users,phone'],
+            'phone' => ['required', 'regex:/^(?:\+?63|0)?9\d{9}$/'],
             'password' => 'required|string|min:6',
             'role' => 'required|in:manager,buyer,business_owner',
             'verification' => 'nullable|string|max:50',
         ], BusinessProfile::rules($presence)));
 
         $validated['phone'] = app(SmsService::class)->normalize($validated['phone']);
+        Validator::make(
+            ['phone' => $validated['phone']],
+            ['phone' => 'unique:users,phone'],
+        )->validate();
+
         $validated['role'] = $validated['role'] === 'manager' ? 'buyer' : $validated['role'];
         $validated['verification'] = 'pending';
         $user = User::create($validated);

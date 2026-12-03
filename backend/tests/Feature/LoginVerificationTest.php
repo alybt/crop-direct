@@ -17,6 +17,22 @@ class LoginVerificationTest extends TestCase
         $this->seed(DatabaseSeeder::class);
     }
 
+    public function test_registration_rejects_a_phone_number_already_stored_in_normalized_format(): void
+    {
+        User::where('email', 'manager@cropdirect.ph')->update(['phone' => '639632464989']);
+
+        $this->postJson('/api/register', [
+            'first_name' => 'Ghaffrie',
+            'last_name' => 'Sonny',
+            'birthdate' => '1999-10-26',
+            'email' => 'testbuyer@example.com',
+            'phone' => '09632464989',
+            'password' => 'secret123',
+            'role' => 'buyer',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('phone');
+    }
+
     public function test_registration_sends_both_codes_and_issues_token_after_verification(): void
     {
         $registered = $this->postJson('/api/register', [
