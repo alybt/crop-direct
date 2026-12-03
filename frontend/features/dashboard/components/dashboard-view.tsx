@@ -74,7 +74,7 @@ import { Alert } from "@/shared/ui/alert";
 import { PageLoading } from "@/shared/ui/spinner";
 import { EmptyState } from "@/shared/ui/empty-state";
 import { Progress } from "@/shared/ui/progress";
-import { CycleRequired, CycleSelector } from "@/shared/ui/cycle-selector";
+import { CycleRequired } from "@/shared/ui/cycle-selector";
 import { TBody, TD, TH, THead, TR, TableWrap } from "@/shared/ui/table";
 import {
   ArrowRight,
@@ -199,7 +199,7 @@ export function DashboardView() {
   }, [user?.id, user?.role, user?.seller_status]);
 
   const source = useMemo(() => data ?? emptyData, [data]);
-  const { selection, setSelection } = useCycleSelection(source.cycles);
+  const { selection } = useCycleSelection(source.cycles);
   const scope = useMemo(() => buildCycleScope(source, selection), [source, selection]);
 
   if (!user) return null;
@@ -252,8 +252,6 @@ export function DashboardView() {
           {error}
         </Alert>
       ) : null}
-
-      <CycleSelector cycles={source.cycles} selection={selection} onSelect={setSelection} />
 
       {data ? (
         user.role === "manager" ? (

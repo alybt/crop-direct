@@ -8,12 +8,12 @@ import { listListings } from "@/shared/api/resources";
 import type { Listing } from "@/shared/types";
 import { listingAvailable } from "@/shared/lib/finance";
 import { listingGradeLabel } from "@/shared/lib/listings";
-import { displayName, gradeTone, kg, num, peso } from "@/shared/lib/format";
+import { displayName, gradeLabel, gradeTone, kg, num, peso } from "@/shared/lib/format";
 import { PageHeader } from "@/shared/ui/page-header";
 import { StatCard } from "@/shared/ui/stat-card";
 import { Card, CardContent } from "@/shared/ui/card";
 import { Badge } from "@/shared/ui/badge";
-import { Checkbox } from "@/shared/ui/input";
+import { Input, Select } from "@/shared/ui/input";
 import { Button } from "@/shared/ui/button";
 import { LinkButton } from "@/shared/ui/link-button";
 import { Alert } from "@/shared/ui/alert";
@@ -38,16 +38,65 @@ export function MarketplaceView() {
     [],
   );
 
-  const [transportOnly, setTransportOnly] = useState(false);
+  const [transportOnly, setTransportOnly] = useState("all");
+  const [minimumKg, setMinimumKg] = useState("");
+  const [variety, setVariety] = useState("all");
+  const [maximumBudget, setMaximumBudget] = useState("");
+  const [qualityGrade, setQualityGrade] = useState("all");
 
   const listings = useMemo(() => data ?? [], [data]);
+  const varieties = useMemo(
+    () =>
+      [...new Set(
+        listings
+          .map((listing) => listing.stock?.cycle?.crop?.crop_name?.trim())
+          .filter((cropName): cropName is string => Boolean(cropName)),
+      )].sort((a, b) => a.localeCompare(b)),
+    [listings],
+  );
+  const qualityGrades = useMemo(
+    () =>
+      [...new Set(
+        listings.flatMap((listing) =>
+          listing.components?.length
+            ? listing.components.map((component) => gradeLabel(component.stock?.quality_grade))
+            : [gradeLabel(listing.stock?.quality_grade)],
+        ),
+      )].sort((a, b) => a.localeCompare(b)),
+    [listings],
+  );
 
   const filtered = useMemo(() => {
+    const kgRequirement = num(minimumKg);
+    const budgetRequirement = num(maximumBudget);
+
     return listings.filter((listing) => {
-      const matchesTransport = !transportOnly || Boolean(listing.is_transportation_avail);
-      return matchesTransport;
+      const availableKg = listingAvailable(listing);
+      const askingPricePerKg = num(listing.asking_price_per_kg);
+      const cropName = listing.stock?.cycle?.crop?.crop_name?.trim() ?? "";
+      const matchesKg = kgRequirement <= 0 || availableKg >= kgRequirement;
+      const matchesVariety = variety === "all" || cropName === variety;
+      const matchesBudget =
+        budgetRequirement <= 0 || askingPricePerKg <= budgetRequirement;
+      const listingGrades = listing.components?.length
+        ? listing.components.map((component) => gradeLabel(component.stock?.quality_grade))
+        : [gradeLabel(listing.stock?.quality_grade)];
+      const matchesGrade = qualityGrade === "all" || listingGrades.includes(qualityGrade);
+      const matchesTransport =
+        transportOnly === "all"
+        || (transportOnly === "transport" && Boolean(listing.is_transportation_avail))
+        || (transportOnly === "pickup" && !listing.is_transportation_avail);
+      return matchesKg && matchesVariety && matchesBudget && matchesGrade && matchesTransport;
     });
-  }, [listings, transportOnly]);
+  }, [listings, minimumKg, variety, maximumBudget, qualityGrade, transportOnly]);
+
+  const clearFilters = () => {
+    setMinimumKg("");
+    setVariety("all");
+    setMaximumBudget("");
+    setQualityGrade("all");
+    setTransportOnly("all");
+  };
 
   const totalKg = listings.reduce((total, listing) => total + listingAvailable(listing), 0);
   const avgPrice =
@@ -118,14 +167,82 @@ export function MarketplaceView() {
       </div>
 
       <Card>
-        <CardContent>
-          <Checkbox
-            label="Transport only"
-            description="Seller can deliver"
-            checked={transportOnly}
-            onChange={(event) => setTransportOnly(event.target.checked)}
-            className="border-stone-200"
-          />
+        <CardContent className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[1.4fr_0.9fr_0.9fr_0.9fr_1.1fr_auto] xl:items-end">
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-stone-500">
+              Variety
+            </label>
+            <Select value={variety} onChange={(event) => setVariety(event.target.value)}>
+              <option value="all">All varieties</option>
+              {varieties.map((cropName) => (
+                <option key={cropName} value={cropName}>
+                  {cropName}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-stone-500">Minimum kg</label>
+            <div className="relative">
+              <Input
+                type="number"
+                min="0"
+                step="0.01"
+                value={minimumKg}
+                onChange={(event) => setMinimumKg(event.target.value)}
+                placeholder="Optional"
+                className="h-12 appearance-none rounded-2xl bg-stone-50/60 pr-10 ring-stone-200 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+              />
+              <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-stone-400">
+                kg
+              </span>
+            </div>
+          </div>
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-stone-500">Maximum price</label>
+            <div className="relative">
+              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-stone-400">
+                ₱
+              </span>
+              <Input
+                type="number"
+                min="0"
+                step="0.01"
+                value={maximumBudget}
+                onChange={(event) => setMaximumBudget(event.target.value)}
+                placeholder="Any"
+                className="h-12 rounded-2xl bg-stone-50/60 pl-8 pr-12 ring-stone-200"
+              />
+              <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-stone-400">
+                /kg
+              </span>
+            </div>
+          </div>
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-stone-500">Quality grade</label>
+            <Select value={qualityGrade} onChange={(event) => setQualityGrade(event.target.value)}>
+              <option value="all">All grades</option>
+              {qualityGrades.map((grade) => (
+                <option key={grade} value={grade}>
+                  {grade}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-stone-500">Logistics</label>
+            <Select
+              value={transportOnly}
+              onChange={(event) => setTransportOnly(event.target.value)}
+            >
+              <option value="all">Any listing</option>
+              <option value="transport">Transport only</option>
+              <option value="pickup">Pickup only</option>
+            </Select>
+          </div>
+          <Button variant="ghost" size="sm" onClick={clearFilters} className="self-end">
+            Clear
+          </Button>
         </CardContent>
       </Card>
 
@@ -138,15 +255,13 @@ export function MarketplaceView() {
           description={
             listings.length === 0
               ? "Managers publish lots from their harvest page. Check back shortly."
-              : "Try clearing the transport filter."
+              : "Adjust or clear your marketplace filters."
           }
           action={
             listings.length > 0 ? (
               <Button
                 variant="outline"
-                onClick={() => {
-                  setTransportOnly(false);
-                }}
+                onClick={clearFilters}
               >
                 Clear filters
               </Button>
