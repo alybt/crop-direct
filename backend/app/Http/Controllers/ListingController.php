@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Branch;
 use App\Models\Listing;
 use App\Models\Stock;
 use App\Services\ListingCompositionService;
@@ -100,14 +101,32 @@ class ListingController extends Controller
 
         $components = array_values($components);
         $primaryStock = Stock::with('cycle.farmPlanting')->findOrFail($components[0]['stock_id']);
-        $branchId = $primaryStock->cycle?->branch_id ?? $primaryStock->cycle?->farmPlanting?->branch_id;
-        abort_unless($branchId, 403, 'Complete branch onboarding before publishing new listings.');
-        BranchAccess::requireSeller($request->user(), (int) $branchId);
+
+        // Check for branch authorization from SellerWorkspace middleware
+        $authorizedBranchId = $request->attributes->get('authorized_branch_id');
+        $user = $request->user();
+
+        if ($authorizedBranchId) {
+            // Branch-assigned Manager or Business Owner: verify all stock components belong to authorized branch
+            foreach ($components as $component) {
+                $stock = Stock::with('cycle.farmPlanting')->findOrFail($component['stock_id']);
+                $stockBranchId = $stock->cycle?->branch_id ?? $stock->cycle?->farmPlanting?->branch_id;
+                abort_unless($stockBranchId === (int) $authorizedBranchId, 403, 'All stock components must belong to your authorized branch.');
+            }
+
+            $branch = Branch::findOrFail($authorizedBranchId);
+            abort_unless(BranchAccess::canSell($user, $branch), 403, 'You do not have selling permission for this branch.');
+            $branchId = (int) $authorizedBranchId;
+        } else {
+            // No branch authorization - legacy sellers cannot publish new listings
+            abort(403, 'Complete branch onboarding and obtain selling permission before publishing new listings.');
+        }
+
         $listing = $this->composition->create(
-            (int) $request->user()->id,
+            (int) $user->id,
             $components,
             $validated,
-            (int) $branchId,
+            $branchId,
         );
         $listing->exposePuhunanTo($request->user('sanctum'));
 

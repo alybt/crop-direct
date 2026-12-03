@@ -235,7 +235,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('listings/{listing}/photo', [\App\Http\Controllers\HarvestListingController::class, 'uploadPhoto']);
 });
 Route::apiResource('listings', ListingController::class)->only(['index', 'show']);
-Route::middleware('auth:sanctum')->group(function () {
+Route::middleware(['auth:sanctum', SellerWorkspace::class])->group(function () {
     Route::get('listings/{listing}/matchmaker', [ListingController::class, 'matchmaker']);
     Route::post('listings', [ListingController::class, 'store']);
     Route::match(['put', 'patch'], 'listings/{listing}', [ListingController::class, 'update']);

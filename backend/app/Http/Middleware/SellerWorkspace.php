@@ -37,6 +37,19 @@ class SellerWorkspace
             }
         }
 
+        // Also check components array for stock_ids (listing creation)
+        $components = $request->input('components', []);
+        if (is_array($components)) {
+            foreach ($components as $component) {
+                if (isset($component['stock_id'])) {
+                    $record = Stock::query()->findOrFail((int) $component['stock_id']);
+                    if ($cycle = $this->cycleFor($record)) {
+                        $cycles[] = $cycle;
+                    }
+                }
+            }
+        }
+
         $workerIds = collect($request->input('items', []))
             ->pluck('worker_id')->push($request->input('worker_id'))->filter()->unique();
         $branchId = $request->filled('branch_id')
@@ -61,6 +74,25 @@ class SellerWorkspace
             $request->attributes->set('authorized_business_id', (int) $branch->farm_business_id);
 
             return $next($request);
+        }
+
+        // Handle Business Owner for branch-owned stock (e.g., listing creation)
+        if ($user->activeRole() === 'business_owner' && $user->verification === 'verified') {
+            $ownedBranchIds = $user->ownedBranches()->whereHas('farmBusiness', fn ($b) => $b->where('owner_user_id', $user->id))->pluck('id')->all();
+            if (!empty($ownedBranchIds)) {
+                // Check if all cycles belong to owned branches
+                $unauthorizedCycles = collect($cycles)->filter(fn ($cycle) => !in_array((int) $cycle->branch_id, $ownedBranchIds));
+                abort_unless($unauthorizedCycles->isEmpty(), 403, 'Stock does not belong to your authorized branch.');
+
+                // Use the first branch_id as authorized_branch_id
+                $branchId = collect($cycles)->pluck('branch_id')->filter()->first();
+                if ($branchId) {
+                    $branch = Branch::findOrFail((int) $branchId);
+                    $request->attributes->set('authorized_branch_id', (int) $branchId);
+                    $request->attributes->set('authorized_business_id', (int) $branch->farm_business_id);
+                    return $next($request);
+                }
+            }
         }
 
         if ($user->activeRole() === 'admin') {
