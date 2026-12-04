@@ -36,13 +36,10 @@ class LocalBuyController extends Controller
         ]);
 
         $localBuy = DB::transaction(function () use ($request, $validated) {
-            $stock = Stock::with('cycle.farmPlanting')->findOrFail($validated['stock_id']);
-            $branchId = $stock->cycle?->branch_id ?? $stock->cycle?->farmPlanting?->branch_id;
-            abort_unless($branchId, 403, 'An authorized branch is required to record a sale.');
-            BranchAccess::requireSeller($request->user(), (int) $branchId, lock: true);
-            $stock = Stock::query()->lockForUpdate()->findOrFail($stock->id);
-            $cycle = $stock->cycle;
-            abort_unless((int) ($cycle?->branch_id ?? $cycle?->farmPlanting?->branch_id) === (int) $branchId, 404);
+            $stock = Stock::query()->lockForUpdate()->findOrFail($validated['stock_id']);
+            if ($branchId = $stock->cycle?->branch_id) {
+                BranchAccess::requireOperator($request->user(), (int) $branchId, lock: true);
+            }
             $remaining = round((float) $stock->quantity_remaining_kg - (float) $validated['quantity'], 2);
             abort_if($remaining < 0, 422, 'The local sale exceeds available stock.');
             $stock->update(['quantity_remaining_kg' => $remaining]);

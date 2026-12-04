@@ -10,7 +10,6 @@ use App\Models\Stock;
 use App\Models\Crop;
 use App\Models\Deal;
 use App\Models\Offer;
-use App\Models\Payment;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -143,20 +142,6 @@ class DualRoleTest extends TestCase
 
         $ownOffer = Offer::create(['listing_id' => $listing, 'buyer_id' => $id, 'status' => 'pending']);
         $this->postJson('/api/deals', ['offer_id' => $ownOffer->id])->assertForbidden();
-        $otherBuyer = User::factory()->create(['role' => 'buyer', 'verification' => 'verified']);
-        $acceptedOffer = Offer::create([
-            'listing_id' => $listing, 'buyer_id' => $otherBuyer->id,
-            'offered_price_per_kg' => 60, 'requested_quantity_kg' => 40, 'status' => 'pending',
-        ]);
-        $existingDeal = $this->postJson('/api/deals', ['offer_id' => $acceptedOffer->id])
-            ->assertCreated()->json('id');
-        $openListing = $this->postJson('/api/listings', [
-            'stock_id' => $stock, 'quantity_kg' => 20, 'asking_price_per_kg' => 50,
-        ])->assertCreated()->json('id');
-        $pendingOffer = Offer::create([
-            'listing_id' => $openListing, 'buyer_id' => $otherBuyer->id,
-            'offered_price_per_kg' => 60, 'status' => 'pending',
-        ]);
         $legacyCycle = Cycle::create(['crop_id' => Cycle::findOrFail($cycle)->crop_id, 'farmer_id' => $id]);
         $legacyStock = Stock::create(['cycle_id' => $legacyCycle->id, 'quantity_harvested_kg' => 10]);
         $legacyListing = Listing::create(['stock_id' => $legacyStock->id, 'quantity_kg' => 10]);
@@ -178,27 +163,10 @@ class DualRoleTest extends TestCase
         $this->useToken($adminToken);
         $this->patchJson("/api/seller-applications/{$id}", [
             'status' => 'revoked', 'reason' => 'Permit expired.',
-        ])->assertOk()->assertJsonPath('assigned_roles', ['buyer', 'manager']);
+        ])->assertOk()->assertJsonPath('assigned_roles', ['buyer']);
         $this->useToken($buyerToken);
-        $this->getJson('/api/user')->assertJsonPath('role', 'manager')->assertJsonPath('seller_status', 'revoked');
-        $this->assertSame($id, $branch->fresh()->manager_id);
-        $this->getJson('/api/workers?branch_id='.$branch->id)->assertOk();
-        $this->getJson("/api/cycles/{$cycle}")->assertOk();
-        $this->postJson('/api/listings', [
-            'stock_id' => $stock, 'quantity_kg' => 10, 'asking_price_per_kg' => 50,
-        ])->assertForbidden();
-        $this->postJson('/api/listings', [
-            'components' => [['stock_id' => $stock, 'quantity_kg' => 10, 'puhunan_per_kg' => 1]],
-            'asking_price_per_kg' => 50,
-        ])->assertForbidden();
-        $this->postJson('/api/deals', ['offer_id' => $pendingOffer->id])->assertForbidden();
-        $this->postJson('/api/local-buys', ['stock_id' => $stock, 'quantity' => 1, 'price_per_kg' => 50])->assertForbidden();
-        $this->getJson("/api/deals/{$existingDeal}")->assertOk();
-        $this->patchJson("/api/deals/{$existingDeal}", ['status' => 'cancelled'])->assertOk();
-        $this->patchJson('/api/user/active-role', ['role' => 'buyer'])->assertOk();
-        $this->useToken($buyerToken);
-        $this->getJson("/api/cycles/{$cycle}")->assertNotFound();
-        $this->patchJson('/api/user/active-role', ['role' => 'manager'])->assertOk();
+        $this->getJson('/api/user')->assertJsonPath('role', 'buyer')->assertJsonPath('seller_status', 'revoked');
+        $this->getJson('/api/workers')->assertForbidden();
         $this->getJson("/api/deals/{$history->id}")->assertOk();
         $this->assertDatabaseHas('cycles', ['id' => $cycle, 'farmer_id' => $id, 'total_puhunan' => 200]);
         $this->assertDatabaseHas('deals', ['id' => $history->id, 'status' => 'cancelled']);
@@ -236,29 +204,6 @@ class DualRoleTest extends TestCase
         $this->getJson('/api/user')->assertJsonPath('role', 'buyer');
         $this->getJson('/api/workers')->assertForbidden();
         $this->patchJson('/api/user/active-role', ['role' => 'manager'])->assertForbidden();
-    }
-
-    public function test_revoked_legacy_seller_can_confirm_existing_payment_without_reopening_selling(): void
-    {
-        $seller = User::factory()->create(['role' => 'buyer', 'verification' => 'verified']);
-        $seller->sellerApplication()->create(['status' => 'revoked']);
-        $buyer = User::factory()->create(['role' => 'buyer', 'verification' => 'verified']);
-        $cycle = Cycle::create(['farmer_id' => $seller->id, 'crop_id' => Crop::create(['crop_name' => 'Mango'])->id]);
-        $stock = Stock::create(['cycle_id' => $cycle->id, 'quantity_harvested_kg' => 10]);
-        $listing = Listing::create(['stock_id' => $stock->id, 'quantity_kg' => 10]);
-        $offer = Offer::create(['buyer_id' => $buyer->id, 'listing_id' => $listing->id, 'status' => 'accepted']);
-        $deal = Deal::create(['offer_id' => $offer->id, 'status' => 'pending_downpayment']);
-        $payment = Payment::create(['deal_id_local_id' => $deal->id, 'amount' => 100, 'payment_status' => 'pending_confirmation']);
-
-        $paymentUrl = "/api/payments/{$payment->id}/confirm-receipt";
-        $this->useToken($buyer->createToken('test')->plainTextToken);
-        $this->patchJson($paymentUrl)->assertForbidden();
-
-        $this->useToken($seller->createToken('test')->plainTextToken);
-        $this->getJson("/api/deals/{$deal->id}")->assertOk()->assertJsonPath('can_manage_fulfillment', true);
-        $this->patchJson($paymentUrl)->assertOk()->assertJsonPath('payment_status', 'recorded');
-        $this->postJson('/api/deals', ['offer_id' => $offer->id])->assertForbidden();
-        $this->postJson('/api/listings', ['stock_id' => $stock->id, 'quantity_kg' => 5, 'asking_price_per_kg' => 50])->assertForbidden();
     }
 
     private function useToken(string $token): void

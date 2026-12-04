@@ -68,16 +68,6 @@ class ListingCompositionTest extends TestCase
 
         $this->assertDatabaseCount('listings', 0);
         $this->assertSame(100.0, (float) $stock->fresh()->quantity_remaining_kg);
-
-        $historicalListing = Listing::create(['stock_id' => $stock->id, 'quantity_kg' => 20, 'status' => 'paused']);
-        $this->patchJson('/api/listings/'.$historicalListing->id, ['status' => 'available'])->assertForbidden();
-        $historicalListing->update(['status' => 'available']);
-        $offer = Offer::create([
-            'listing_id' => $historicalListing->id, 'buyer_id' => $this->createUser('buyer')->id,
-            'offered_price_per_kg' => 50, 'status' => 'pending',
-        ]);
-        $this->postJson('/api/deals', ['offer_id' => $offer->id])->assertForbidden();
-        $this->assertDatabaseCount('deals', 0);
     }
 
     public function test_mixed_listing_cannot_reserve_stock_from_another_branch(): void

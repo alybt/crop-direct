@@ -112,7 +112,7 @@ class BranchController extends Controller
         $validated = $request->validate([
             'name' => 'required|string|max:150',
             'address' => 'nullable|string|max:255',
-            'manager_id' => ['nullable', $this->managerRule($user), Rule::unique('branches', 'manager_id')],
+            'manager_id' => ['nullable', $this->managerRule($user)],
             'owner_id' => [$this->isAdmin($user) ? 'required' : 'sometimes', $this->ownerRule()],
         ]);
 
@@ -120,6 +120,9 @@ class BranchController extends Controller
         $validated['owner_id'] = $this->isAdmin($user)
             ? $validated['owner_id']
             : $user->id;
+        $validated['farm_business_id'] = FarmBusiness::where('owner_user_id', $validated['owner_id'])
+            ->orderBy('id')
+            ->value('id');
 
         $branch = DB::transaction(function () use ($request, $validated) {
             $owner = User::query()->lockForUpdate()->findOrFail($validated['owner_id']);
@@ -178,22 +181,7 @@ class BranchController extends Controller
             unset($validated['owner_id']);
         }
 
-        $branch = DB::transaction(function () use ($branch, $user, $validated) {
-            $locked = Branch::lockForUpdate()->findOrFail($branch->id);
-            abort_unless($this->canManage($user, $locked), 403);
-
-            if (array_key_exists('manager_id', $validated) && (int) $validated['manager_id'] !== (int) $locked->manager_id) {
-                $locked->forceFill([
-                    'manager_can_sell' => false,
-                    'invitation_code' => null,
-                    'invitation_expires_at' => null,
-                ]);
-            }
-
-            $locked->fill($validated)->save();
-
-            return $locked;
-        }, 3);
+        $branch->update($validated);
 
         $branch->load([
             'owner',
@@ -455,13 +443,13 @@ class BranchController extends Controller
                         ->where('branches.owner_id', $actor->id)));
             }
 
-            $query->where(fn ($managers) => $managers->where('role', 'manager')
-                ->orWhere(fn ($buyers) => $buyers->where('role', 'buyer')
-                    ->where(fn ($eligible) => $eligible
+            $query->whereExists(fn ($applications) => $applications->selectRaw('1')
+                ->from('seller_applications')->whereColumn('seller_applications.user_id', 'users.id')
+                ->where('seller_applications.status', 'approved'))
+                ->where(fn ($managers) => $managers->where('role', 'manager')
+                    ->orWhere(fn ($buyers) => $buyers->where('role', 'buyer')
                         ->whereExists(fn ($grants) => $grants->selectRaw('1')->from('user_role_grants')
-                            ->whereColumn('user_role_grants.user_id', 'users.id')->where('user_role_grants.role', 'manager'))
-                        ->orWhereExists(fn ($assigned) => $assigned->selectRaw('1')->from('branches')
-                            ->whereColumn('branches.manager_id', 'users.id')))));
+                            ->whereColumn('user_role_grants.user_id', 'users.id')->where('user_role_grants.role', 'manager'))));
         });
     }
 

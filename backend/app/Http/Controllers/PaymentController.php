@@ -64,10 +64,7 @@ class PaymentController extends Controller
 
     public function confirmReceipt(Request $request, Payment $payment): JsonResponse
     {
-        $user = $request->user();
-        if ($user->activeRole() === 'buyer') {
-            abort_unless($payment->deal?->offer()->where('buyer_id', '!=', $user->id)->forFulfillment($user)->exists(), 403);
-        }
+        abort_if($request->user()->activeRole() === 'buyer', 403);
         $payment = DB::transaction(function () use ($payment) {
             $payment = Payment::query()->lockForUpdate()->findOrFail($payment->id);
             abort_unless($payment->payment_status === 'pending_confirmation', 409);

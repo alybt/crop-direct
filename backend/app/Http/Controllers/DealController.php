@@ -86,14 +86,9 @@ class DealController extends Controller
         $candidate = Offer::visibleTo($seller)->findOrFail($validated['offer_id']);
         $deal = DB::transaction(function () use ($seller, $candidate, $validated) {
             // Serialize each award and bid change on the listing row.
-            $listing = Listing::with(['stock', 'components.stock.cycle.farmPlanting'])->lockForUpdate()->findOrFail($candidate->listing_id);
-            $branch = $listing->branch();
-            abort_unless($branch, 403, 'An authorized branch is required to award an offer.');
-            BranchAccess::requireSeller($seller, $branch->id, lock: true);
-            foreach ($listing->components as $component) {
-                $cycle = $component->stock?->cycle;
-                abort_unless((int) ($cycle?->branch_id ?? $cycle?->farmPlanting?->branch_id) === $branch->id,
-                    403, 'Every lot component must belong to the authorized branch.');
+            $listing = Listing::with(['stock', 'components'])->lockForUpdate()->findOrFail($candidate->listing_id);
+            if ($branch = $listing->branch()) {
+                BranchAccess::requireSeller($seller, $branch->id, lock: true);
             }
             $offer = $listing->offers()->visibleTo($seller)->findOrFail($candidate->id);
             abort_if($offer->buyer_id === $seller->id, 403, 'You cannot award your own offer.');
@@ -153,7 +148,9 @@ class DealController extends Controller
                 $this->releaseUnawardedStock($listing, $unAwardedKg);
             }
 
-            $listing->update(['status' => 'completed']);
+            if ($branch || $unAwardedKg > 0) {
+                $listing->update(['status' => 'completed']);
+            }
             $offer->update(['status' => Offer::AWARDED]);
             $listing->offers()->pendingAt($now)->update(['status' => Offer::LOST]);
 
@@ -167,7 +164,7 @@ class DealController extends Controller
             'offer.listing.components.stock.cycle.crop',
             'offer.listing.components.stock.cycle.crops',
         ]);
-        $deal->exposeListingFinancialsTo($request->user('sanctum'));
+        $deal->offer?->listing?->exposePuhunanTo($request->user('sanctum'));
 
         return response()->json($deal, 201);
     }
@@ -178,8 +175,8 @@ class DealController extends Controller
         if ($user) {
             abort_unless($deal->offer()->forParticipant($user)->exists(), 404);
         }
-        $deal->setAttribute('can_manage_fulfillment', $user && $user->activeRole() !== 'admin'
-            && $deal->offer()->where('buyer_id', '!=', $user->id)->forFulfillment($user)->exists());
+        $deal->setAttribute('can_manage_fulfillment', $user && in_array($user->activeRole(), ['manager', 'business_owner'], true)
+            && $deal->offer()->forFulfillment($user)->exists());
         $deal->load([
                 'offer.buyer',
                 'offer.listing.stock.cycle.crop',
@@ -194,7 +191,7 @@ class DealController extends Controller
                 'installments.payment',
                 'refund'
             ]);
-        $deal->exposeListingFinancialsTo($request->user('sanctum'));
+        $deal->offer?->listing?->exposePuhunanTo($request->user('sanctum'));
 
         return response()->json($deal);
     }
@@ -244,7 +241,7 @@ class DealController extends Controller
             'offer.listing.components.stock.cycle.crop',
             'offer.listing.components.stock.cycle.crops',
         ]);
-        $deal->exposeListingFinancialsTo($request->user('sanctum'));
+        $deal->offer?->listing?->exposePuhunanTo($request->user('sanctum'));
 
         return response()->json($deal);
     }
@@ -369,7 +366,7 @@ class DealController extends Controller
             'payments',
             'refund',
         ]);
-        $deal->exposeListingFinancialsTo($request->user('sanctum'));
+        $deal->offer?->listing?->exposePuhunanTo($request->user('sanctum'));
 
         return response()->json($deal);
     }
@@ -408,7 +405,7 @@ class DealController extends Controller
     private function exposeListingPuhunan($deals, Request $request): void
     {
         $items = $deals instanceof LengthAwarePaginator ? $deals->getCollection() : $deals;
-        $items->each(fn (Deal $deal) => $deal->exposeListingFinancialsTo($request->user('sanctum')));
+        $items->each(fn (Deal $deal) => $deal->offer?->listing?->exposePuhunanTo($request->user('sanctum')));
     }
 
     /**

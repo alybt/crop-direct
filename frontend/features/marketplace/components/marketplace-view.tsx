@@ -4,10 +4,11 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { useToday } from "@/shared/hooks/use-today";
-import { emptyBuyerRequirements, matchesMarketFilters, scoreListing } from "../lib/buyer-matching";
+import { emptyBuyerRequirements, scoreListing } from "../lib/buyer-matching";
 import { useAsync } from "@/shared/hooks/use-async";
 import { listListings } from "@/shared/api/resources";
 import type { Listing } from "@/shared/types";
+import { GRADES } from "@/shared/constants";
 import { listingAvailable } from "@/shared/lib/finance";
 import { listingGradeLabel } from "@/shared/lib/listings";
 import { displayName, gradeLabel, gradeTone, kg, num, peso } from "@/shared/lib/format";
@@ -15,7 +16,7 @@ import { PageHeader } from "@/shared/ui/page-header";
 import { StatCard } from "@/shared/ui/stat-card";
 import { Card, CardContent } from "@/shared/ui/card";
 import { Badge } from "@/shared/ui/badge";
-import { Field, Input, Select } from "@/shared/ui/input";
+import { Field, Input, Select, Checkbox } from "@/shared/ui/input";
 import { Button } from "@/shared/ui/button";
 import { LinkButton } from "@/shared/ui/link-button";
 import { Alert } from "@/shared/ui/alert";
@@ -36,17 +37,6 @@ import {
 
 type SortKey = "newest" | "price-low" | "price-high" | "quantity";
 
-function listingCrop(listing: Listing) {
-  return (listing.stock?.cycle ?? listing.forecast_cycle)?.crop;
-}
-
-function listingGrades(listing: Listing) {
-  if (listing.forecast_cycle_id) return [];
-  return listing.components?.length
-    ? listing.components.map((component) => gradeLabel(component.stock?.quality_grade))
-    : [gradeLabel(listing.stock?.quality_grade)];
-}
-
 export function MarketplaceView() {
   const { user } = useAuth();
   const today = useToday();
@@ -59,29 +49,10 @@ export function MarketplaceView() {
 
   const [search, setSearch] = useState("");
   const [grade, setGrade] = useState("all");
-  const [logistics, setLogistics] = useState("all");
-  const [cropType, setCropType] = useState("");
-  const [variety, setVariety] = useState("");
-  const [minimumKg, setMinimumKg] = useState("");
-  const [maximumPrice, setMaximumPrice] = useState("");
+  const [transportOnly, setTransportOnly] = useState(false);
   const [sort, setSort] = useState<SortKey>("newest");
 
   const listings = useMemo(() => data ?? [], [data]);
-
-  const cropTypes = [...new Set(listings.map((listing) => listingCrop(listing)?.crop_type).filter((value): value is string => Boolean(value)))].sort();
-  const varieties = [...new Set(listings.map((listing) => listingCrop(listing)?.variety?.name).filter((value): value is string => Boolean(value)))].sort();
-  const grades = [...new Set(listings.flatMap(listingGrades))].sort();
-
-  function clearFilters() {
-    setSearch("");
-    setGrade("all");
-    setLogistics("all");
-    setCropType("");
-    setVariety("");
-    setMinimumKg("");
-    setMaximumPrice("");
-    setSort("newest");
-  }
 
   const matches = useMemo(() => {
     if (user?.role !== "buyer" || !Object.values(requirements).some(Boolean)) return null;
@@ -96,13 +67,13 @@ export function MarketplaceView() {
         ((listing.stock?.cycle ?? listing.forecast_cycle)?.crop?.crop_name ?? "").toLowerCase().includes(query) ||
         displayName(listing.stock?.cycle?.farmer).toLowerCase().includes(query) ||
         listingGradeLabel(listing).toLowerCase().includes(query);
-      const crop = listingCrop(listing);
-      return matchesSearch
-        && (grade === "all" || listingGrades(listing).includes(grade))
-        && (!cropType || crop?.crop_type === cropType)
-        && (!variety || crop?.variety?.name === variety)
-        && matchesMarketFilters(listing, { minimumKg, maximumPrice, logistics })
-        && (!matches || Boolean(matches.get(listing.id)));
+      const matchesGrade =
+        grade === "all"
+        || (listing.components?.length
+          ? listing.components.some((component) => gradeLabel(component.stock?.quality_grade) === grade)
+          : gradeLabel(listing.stock?.quality_grade) === grade);
+      const matchesTransport = !transportOnly || Boolean(listing.is_transportation_avail);
+      return matchesSearch && matchesGrade && matchesTransport && (!matches || Boolean(matches.get(listing.id)));
     });
 
     return [...result].sort((a, b) => {
@@ -118,7 +89,7 @@ export function MarketplaceView() {
       if (sort === "quantity") return num(b.quantity_kg) - num(a.quantity_kg);
       return b.id - a.id;
     });
-  }, [listings, search, grade, cropType, variety, minimumKg, maximumPrice, logistics, sort, matches]);
+  }, [listings, search, grade, transportOnly, sort, matches]);
 
   const totalKg = listings.reduce((total, listing) => total + listingAvailable(listing), 0);
   const avgPrice =
@@ -189,7 +160,7 @@ export function MarketplaceView() {
       </div>
 
       <Card>
-        <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 lg:items-end">
+        <CardContent className="grid gap-3 lg:grid-cols-[1.4fr_1fr_1fr_auto] lg:items-end">
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-stone-500">
               Search crop, manager, grade
@@ -208,12 +179,12 @@ export function MarketplaceView() {
             </div>
           </div>
           <div>
-            <label className="mb-1.5 block text-xs font-semibold text-stone-500">Includes grade</label>
+            <label className="mb-1.5 block text-xs font-semibold text-stone-500">Grade</label>
             <Select value={grade} onChange={(event) => setGrade(event.target.value)}>
               <option value="all">All grades</option>
-              {grades.map((item) => (
-                <option key={item} value={item}>
-                  {item}
+              {GRADES.map((item) => (
+                <option key={item.value} value={item.label}>
+                  {item.label}
                 </option>
               ))}
             </Select>
@@ -227,33 +198,14 @@ export function MarketplaceView() {
               <option value="quantity">Largest volume</option>
             </Select>
           </div>
-          <Field label="Logistics">
-            <Select value={logistics} onChange={(event) => setLogistics(event.target.value)}>
-              <option value="all">Any logistics</option>
-              <option value="delivery">Transport available</option>
-              <option value="pickup">Pickup only</option>
-            </Select>
-          </Field>
-          <Field label="Crop type">
-            <Select value={cropType} onChange={(event) => setCropType(event.target.value)}>
-              <option value="">All crop types</option>
-              {cropTypes.map((type) => <option key={type} value={type}>{type.replaceAll("_", " ")}</option>)}
-            </Select>
-          </Field>
-          <Field label="Variety">
-            <Select value={variety} onChange={(event) => setVariety(event.target.value)}>
-              <option value="">All varieties</option>
-              {varieties.map((name) => <option key={name} value={name}>{name}</option>)}
-            </Select>
-          </Field>
-          <Field label="Minimum available weight (kg)">
-            <Input type="number" min="0.01" step="0.01" value={minimumKg} onChange={(event) => setMinimumKg(event.target.value)} />
-          </Field>
-          <Field label="Maximum price (₱/kg)">
-            <Input type="number" min="0" step="0.01" value={maximumPrice} onChange={(event) => setMaximumPrice(event.target.value)} />
-          </Field>
-          <div className="sm:col-span-2 lg:col-span-4">
-            <Button variant="ghost" size="sm" onClick={clearFilters}>Clear filters</Button>
+          <div className="pb-1">
+            <Checkbox
+              label="Transport only"
+              description="Seller can deliver"
+              checked={transportOnly}
+              onChange={(event) => setTransportOnly(event.target.checked)}
+              className="border-stone-200"
+            />
           </div>
         </CardContent>
       </Card>
@@ -292,13 +244,17 @@ export function MarketplaceView() {
           description={
             listings.length === 0
               ? "Managers publish lots from their harvest page. Check back shortly."
-              : "Adjust the filters or clear any active buyer requirements."
+              : "Try clearing the search, grade, or transport filter."
           }
           action={
             listings.length > 0 ? (
               <Button
                 variant="outline"
-                onClick={clearFilters}
+                onClick={() => {
+                  setSearch("");
+                  setGrade("all");
+                  setTransportOnly(false);
+                }}
               >
                 Clear filters
               </Button>

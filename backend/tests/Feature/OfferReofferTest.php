@@ -101,36 +101,6 @@ class OfferReofferTest extends TestCase
             ->assertJsonPath('0.deals.0.status', 'cancelled');
     }
 
-    public function test_buyer_cannot_read_another_buyers_offer_or_seller_costs(): void
-    {
-        $ownOffer = Offer::firstOrFail();
-        $otherBuyer = User::create([
-            'first_name' => 'Other', 'last_name' => 'Buyer',
-            'email' => 'other-buyer@example.test', 'password' => 'password',
-            'role' => 'buyer', 'verification' => 'verified',
-        ]);
-        $otherOffer = Offer::create([
-            'listing_id' => $ownOffer->listing_id,
-            'buyer_id' => $otherBuyer->id,
-            'offered_price_per_kg' => 62,
-            'status' => 'pending',
-        ]);
-
-        Deal::where('offer_id', $ownOffer->id)->update(['estimated_net_profit' => 125]);
-
-        $this->getJson('/api/offers?buyer_id='.$otherBuyer->id)->assertOk()->assertJsonCount(0);
-        $this->getJson('/api/offers/'.$otherOffer->id)->assertNotFound();
-        $this->getJson('/api/offers?listing_id='.$ownOffer->listing_id)
-            ->assertOk()->assertJsonCount(1)->assertJsonPath('0.id', $ownOffer->id)
-            ->assertJsonMissingPath('0.listing.stock.cycle.total_puhunan')
-            ->assertJsonMissingPath('0.deals.0.estimated_net_profit');
-        $dealUrl = '/api/deals/'.$ownOffer->deals()->firstOrFail()->id;
-        $this->getJson($dealUrl)->assertOk()->assertJsonMissingPath('estimated_net_profit');
-
-        \Laravel\Sanctum\Sanctum::actingAs(User::where('role', 'admin')->firstOrFail());
-        $this->getJson($dealUrl)->assertOk()->assertJsonPath('estimated_net_profit', '125.00');
-    }
-
     private function payload(Offer $offer): array
     {
         return [

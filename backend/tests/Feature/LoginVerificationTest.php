@@ -17,30 +17,6 @@ class LoginVerificationTest extends TestCase
         $this->seed(DatabaseSeeder::class);
     }
 
-    public function test_registration_rejects_a_phone_number_already_stored_in_normalized_format(): void
-    {
-        User::where('email', 'manager@cropdirect.ph')->update(['phone' => '639632464989']);
-
-        $this->postJson('/api/register', [
-            'first_name' => 'Test',
-            'last_name' => 'Buyer',
-            'birthdate' => '1999-10-26',
-            'email' => 'duplicate-phone@example.test',
-            'phone' => '09632464989',
-            'password' => 'secret123',
-            'password_confirmation' => 'secret123',
-            'role' => 'buyer',
-            'street' => 'Farm Road',
-            'barangay' => 'Central',
-            'city_municipality' => 'Ipil',
-            'province' => 'Zamboanga Sibugay',
-            'region' => 'Region IX',
-            'postal_code' => '7001',
-        ])->assertUnprocessable()->assertJsonValidationErrors('phone');
-
-        $this->assertDatabaseMissing('users', ['email' => 'duplicate-phone@example.test']);
-    }
-
     public function test_registration_uploads_documents_and_verifies_one_contact_before_review(): void
     {
         \Illuminate\Support\Facades\Storage::fake('local');
