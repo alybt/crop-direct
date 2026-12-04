@@ -31,12 +31,16 @@ class BranchAccess
         if (! $user || ! self::canOperate($user, $branch)) {
             return false;
         }
-        $ownerCanSell = $user->role === 'business_owner' && $user->verification === 'verified'
-            && $user->id === (int) $branch->owner_id;
-        $managerCanSell = $user->activeRole() === 'manager'
-            && $user->id === (int) $branch->manager_id && $branch->manager_can_sell;
 
-        return $user->sellerApproved() && ($ownerCanSell || $managerCanSell);
+        $ownerCanSell = $user->role === 'business_owner'
+            && $user->isApproved()
+            && $user->id === (int) $branch->owner_id;
+
+        $managerCanSell = $user->activeRole() === 'manager'
+            && $user->id === (int) $branch->manager_id
+            && (bool) $branch->manager_can_sell;
+
+        return $ownerCanSell || $managerCanSell;
     }
 
     public static function requireOperator(User $user, int $branchId, bool $lock = false): Branch
@@ -50,11 +54,22 @@ class BranchAccess
 
     public static function canOperate(User $user, Branch $branch): bool
     {
+        if (! $branch->isActive()) {
+            return false;
+        }
+
         $owner = $branch->owner;
-        return $owner?->role === 'business_owner' && $owner->verification === 'verified'
+
+        return $owner?->role === 'business_owner'
+            && $owner->isApproved()
             && (int) $branch->farmBusiness?->owner_user_id === (int) $branch->owner_id
-            && ((int) $branch->owner_id === $user->id || ((int) $branch->manager_id === $user->id
-                && ($user->invited_branch_id === null || $user->isApproved())
-                && ($user->activeRole() !== 'buyer' || ! $user->sellerApproved())));
+            && (
+                (int) $branch->owner_id === $user->id
+                || (
+                    (int) $branch->manager_id === $user->id
+                    && ($user->invited_branch_id === null || $user->isApproved())
+                    && $user->activeRole() !== 'buyer'
+                )
+            );
     }
 }

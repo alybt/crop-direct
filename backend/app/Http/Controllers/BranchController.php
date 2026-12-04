@@ -124,7 +124,7 @@ class BranchController extends Controller
         unset($validated['manager_id']);
         $branch = DB::transaction(function () use ($request, $validated) {
             $owner = User::query()->lockForUpdate()->findOrFail($validated['owner_id']);
-            abort_unless($owner->role === 'business_owner' && $owner->verification === 'verified', 403);
+            abort_unless($owner->role === 'business_owner' && $owner->isApproved(), 403);
             $businesses = FarmBusiness::query()->where('owner_user_id', $owner->id);
             if ($request->filled('farm_business_id')) {
                 $businessId = $request->validate(['farm_business_id' => 'required|integer'])['farm_business_id'];
@@ -425,7 +425,9 @@ class BranchController extends Controller
 
     private function isManager(User $user): bool
     {
-        return $user->actingAsSeller() || in_array($user->role, ['buyer', 'manager'], true);
+        return $user->actingAsSeller()
+            || in_array($user->role, ['buyer', 'manager'], true)
+            || in_array($user->activeRole(), ['buyer', 'manager'], true);
     }
 
     private function ownerRule(): \Illuminate\Validation\Rules\Exists

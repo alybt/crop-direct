@@ -6,6 +6,7 @@ use App\Models\Branch;
 use App\Models\Role;
 use App\Models\RoleUser;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -22,7 +23,10 @@ class ManagerOnboardingController extends Controller
 
         $branches = Branch::query()
             ->whereNull('manager_id')
-            ->whereHas('owner', fn ($owner) => $owner->where('role', 'business_owner')->where('verification', 'verified'))
+            ->where(fn ($query) => $query->whereNull('status')->orWhere('status', 'active'))
+            ->whereHas('owner', fn ($owner) => $owner
+                ->where('role', 'business_owner')
+                ->whereIn('verification', ['verified', 'approved']))
             ->whereHas('farmBusiness', function ($business) use ($filters) {
                 if (isset($filters['code'])) {
                     $business->where('referral_code', $filters['code']);
@@ -38,6 +42,55 @@ class ManagerOnboardingController extends Controller
         return response()->json(['data' => $branches]);
     }
 
+    public function myApplications(Request $request): JsonResponse
+    {
+        $role = Role::query()->where('name', 'manager')->first();
+        if (! $role) {
+            return response()->json(['data' => []]);
+        }
+
+        $applications = RoleUser::query()
+            ->where('user_id', $request->user()->id)
+            ->where('role_id', $role->id)
+            ->with('business:id,business_name,municipality,province')
+            ->latest('id')
+            ->limit(20)
+            ->get();
+
+        $branchNames = Branch::query()
+            ->whereIn('id', $applications->pluck('branch_id')->filter()->unique())
+            ->pluck('name', 'id');
+
+        $rows = $applications->map(function (RoleUser $application) use ($branchNames) {
+            $reviewedAt = $application->reviewed_at
+                ? CarbonImmutable::parse($application->reviewed_at)
+                : null;
+            $createdAt = $application->created_at
+                ? CarbonImmutable::parse($application->created_at)
+                : null;
+            $cooldownUntil = $application->status === 'rejected' && $reviewedAt
+                ? $reviewedAt->addDays(7)
+                : null;
+
+            return [
+                'id' => $application->id,
+                'branch_id' => $application->branch_id,
+                'branch_name' => $branchNames->get($application->branch_id),
+                'business_id' => $application->business_id,
+                'business' => $application->business,
+                'status' => $application->status,
+                'rejection_reason' => $application->rejection_reason,
+                'reviewed_at' => $reviewedAt?->toISOString(),
+                'cooldown_until' => $cooldownUntil && $cooldownUntil->isFuture()
+                    ? $cooldownUntil->toISOString()
+                    : null,
+                'created_at' => $createdAt?->toISOString(),
+            ];
+        })->values();
+
+        return response()->json(['data' => $rows]);
+    }
+
     public function apply(Request $request): JsonResponse
     {
         $id = $request->validate(['branch_id' => 'required|integer'])['branch_id'];
@@ -46,8 +99,9 @@ class ManagerOnboardingController extends Controller
             $candidate = User::query()->lockForUpdate()->findOrFail($request->user()->id);
             $branch = Branch::query()->lockForUpdate()->findOrFail($id);
             $this->checkEligibility($candidate, $branch);
+            abort_unless($branch->isActive(), 409, 'This branch is not active.');
             abort_unless((int) $branch->farmBusiness?->owner_user_id === (int) $branch->owner_id, 409, 'This branch has no verified business relationship.');
-            abort_unless($branch->owner?->role === 'business_owner' && $branch->owner?->verification === 'verified', 409, 'This business is unavailable.');
+            abort_unless($branch->owner?->role === 'business_owner' && $branch->owner?->isApproved(), 409, 'This business is unavailable.');
 
             $role = Role::firstOrCreate(['name' => 'manager']);
             $history = RoleUser::query()->where('user_id', $candidate->id)
@@ -76,8 +130,23 @@ class ManagerOnboardingController extends Controller
 
         return response()->json(['data' => RoleUser::query()->where('branch_id', $branch->id)
             ->whereHas('role', fn ($role) => $role->where('name', 'manager'))
-            ->with(['user:id,first_name,middle_name,last_name', 'role'])
+            ->with(['user:id,first_name,middle_name,last_name,email,phone', 'role'])
             ->latest('id')->get()]);
+    }
+
+    public function invitations(Request $request, Branch $branch): JsonResponse
+    {
+        $this->requireOwner($request->user(), $branch);
+
+        $invitations = DB::table('manager_invitations')
+            ->where('branch_id', $branch->id)
+            ->whereNull('accepted_at')
+            ->whereNull('revoked_at')
+            ->where('expires_at', '>', now())
+            ->orderByDesc('id')
+            ->get(['id', 'recipient_email', 'expires_at', 'created_at']);
+
+        return response()->json(['data' => $invitations]);
     }
 
     public function review(Request $request, Branch $branch, RoleUser $application): JsonResponse
@@ -97,6 +166,7 @@ class ManagerOnboardingController extends Controller
             abort_unless($application->status === 'pending', 409, 'This application has already been reviewed.');
 
             if ($decision['status'] === 'approved') {
+                abort_unless($branch->isActive(), 409, 'This branch is not active.');
                 $this->assign($branch, $candidate, $request->user());
             }
 
@@ -123,6 +193,7 @@ class ManagerOnboardingController extends Controller
         $id = DB::transaction(function () use ($request, $branch, $email, $token, $expires) {
             $branch = Branch::query()->lockForUpdate()->findOrFail($branch->id);
             $this->requireOwner($request->user(), $branch);
+            abort_unless($branch->isActive(), 409, 'This branch is not active.');
             abort_if($branch->manager_id, 409, 'This branch already has a Manager.');
 
             return DB::table('manager_invitations')->insertGetId([
@@ -136,8 +207,12 @@ class ManagerOnboardingController extends Controller
             ]);
         }, 3);
 
-        return response()->json(['id' => $id, 'code' => $token, 'expires_at' => $expires->toISOString()], 201)
-            ->header('Cache-Control', 'no-store');
+        return response()->json([
+            'id' => $id,
+            'recipient_email' => strtolower(trim($email)),
+            'code' => $token,
+            'expires_at' => $expires->toISOString(),
+        ], 201)->header('Cache-Control', 'no-store');
     }
 
     public function accept(Request $request): JsonResponse
@@ -153,6 +228,7 @@ class ManagerOnboardingController extends Controller
             $invite = DB::table('manager_invitations')->where('id', $initial->id)->lockForUpdate()->first();
             abort_if($invite->revoked_at || $invite->accepted_at || now()->gte($invite->expires_at),
                 409, 'This invitation is no longer available.');
+            abort_unless($branch->isActive(), 409, 'This branch is not active.');
             abort_unless($candidate->email_verified_at && strtolower(trim($candidate->email)) === $invite->recipient_email, 403);
             $owner = $branch->owner;
             abort_unless($owner && $owner->id === (int) $invite->issued_by, 403);
@@ -202,8 +278,14 @@ class ManagerOnboardingController extends Controller
             $branch = Branch::query()->lockForUpdate()->findOrFail($branch->id);
             $this->requireOwner($request->user(), $branch);
             abort_unless($branch->manager_id, 409, 'This branch has no assigned Manager.');
-            $this->record($branch, $branch->manager_id, $request->user(), 'removed');
+            $previousManagerId = (int) $branch->manager_id;
+            $this->record($branch, $previousManagerId, $request->user(), 'removed');
             $branch->forceFill(['manager_id' => null, 'manager_can_sell' => false])->save();
+            User::query()
+                ->whereKey($previousManagerId)
+                ->where('active_role', 'manager')
+                ->where('role', '!=', 'manager')
+                ->update(['active_role' => null]);
         }, 3);
 
         return response()->json(null, 204);
@@ -212,7 +294,7 @@ class ManagerOnboardingController extends Controller
     private function requireOwner(User $owner, Branch $branch): void
     {
         abort_unless($owner->role === 'business_owner'
-            && $owner->verification === 'verified'
+            && $owner->isApproved()
             && (int) $branch->owner_id === $owner->id
             && (int) $branch->farmBusiness?->owner_user_id === $owner->id, 403);
     }
@@ -228,7 +310,13 @@ class ManagerOnboardingController extends Controller
     private function assign(Branch $branch, User $candidate, User $actor): void
     {
         $this->checkEligibility($candidate, $branch);
-        $branch->forceFill(['manager_id' => $candidate->id, 'manager_can_sell' => false, 'invitation_code' => null, 'invitation_expires_at' => null])->save();
+        $branch->forceFill([
+            'manager_id' => $candidate->id,
+            'manager_can_sell' => false,
+            'invitation_code' => null,
+            'invitation_expires_at' => null,
+        ])->save();
+        $candidate->forceFill(['active_role' => 'manager'])->save();
         $this->record($branch, $candidate->id, $actor, 'assigned');
     }
 

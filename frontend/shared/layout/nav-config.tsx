@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 import {
   BarChart,
+  Bell,
   Building,
   Calculator,
   Handshake,
@@ -9,7 +10,6 @@ import {
   MessageCircle,
   Package,
   ShieldCheck,
-  Bell,
   Store,
   UserCircle,
   Users,
@@ -201,16 +201,24 @@ export function navForRole(
   role: Role | undefined,
   sellerStatus?: SellerStatus | string | null,
   accountVerification?: string | null,
+  managedBranchId?: number | null,
+  managerCanSell?: boolean,
 ): NavSection[] {
   if (!role) return [];
 
   const sellerApproved = sellerStatus === "approved";
+  const hasManagedBranch = Boolean(managedBranchId);
   const accountApproved = accountVerification === "verified" || accountVerification === "approved";
   const restrictedHrefs = new Set<string>();
 
-  if (role === "manager" && !sellerApproved) {
-    for (const href of ["/puhunan", "/break-even", "/harvest", "/offers", "/analytics", "/branches"]) {
-      restrictedHrefs.add(href);
+  if (role === "manager") {
+    if (!hasManagedBranch && !sellerApproved) {
+      for (const href of ["/puhunan", "/break-even", "/harvest", "/offers", "/analytics", "/branches"]) {
+        restrictedHrefs.add(href);
+      }
+    } else if (hasManagedBranch && managerCanSell === false) {
+      // Inventory-only manager: farm operations stay open; offers stay hidden until owner grants selling permission.
+      restrictedHrefs.add("/offers");
     }
   } else if (role === "farmer" && !accountApproved) {
     // Pending Farmer / Seller can browse and set up farm & costs, but cannot list or sell yet.
@@ -235,8 +243,17 @@ export function activeNavItem(
   role: Role | undefined,
   sellerStatus?: SellerStatus | string | null,
   accountVerification?: string | null,
+  managedBranchId?: number | null,
+  managerCanSell?: boolean,
 ): NavItem | undefined {
-  const items = navForRole(role, sellerStatus, accountVerification).flatMap((section) => section.items);
+  const items = navForRole(
+    role,
+    sellerStatus,
+    accountVerification,
+    managedBranchId,
+    managerCanSell,
+  ).flatMap((section) => section.items);
+
   return items
     .filter((item) => pathname === item.href || pathname.startsWith(`${item.href}/`))
     .sort((a, b) => b.href.length - a.href.length)[0];

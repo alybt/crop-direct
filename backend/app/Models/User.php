@@ -149,16 +149,50 @@ class User extends Authenticatable
             ->exists();
     }
 
+    public function activeManagedBranch(): ?Branch
+    {
+        if ($this->invited_branch_id !== null && ! $this->isApproved()) {
+            return null;
+        }
+
+        $branch = $this->managedBranches()
+            ->with(['owner', 'farmBusiness'])
+            ->where(fn ($query) => $query->whereNull('status')->orWhere('status', 'active'))
+            ->first();
+
+        if (! $branch) {
+            return null;
+        }
+
+        $owner = $branch->owner;
+        if ($owner?->role !== 'business_owner' || ! $owner->isApproved()) {
+            return null;
+        }
+
+        if ((int) $branch->farmBusiness?->owner_user_id !== (int) $branch->owner_id) {
+            return null;
+        }
+
+        return $branch;
+    }
+
+    public function hasActiveManagedBranch(): bool
+    {
+        return $this->activeManagedBranch() !== null;
+    }
+
     public function assignedRoles(): array
     {
         $granted = self::hasTableCached('user_role_grants')
             ? DB::table('user_role_grants')->where('user_id', $this->id)->pluck('role')->all()
             : [];
 
-        return array_values(array_filter(array_unique([
-            $this->role,
-            ...$granted,
-        ])));
+        $roles = [$this->role, ...$granted];
+        if ($this->hasActiveManagedBranch()) {
+            $roles[] = 'manager';
+        }
+
+        return array_values(array_filter(array_unique($roles)));
     }
 
     public function activeRole(): ?string
@@ -169,15 +203,20 @@ class User extends Authenticatable
 
         $selected = $this->active_role;
         $assigned = $this->assignedRoles();
+        $hasManagedBranch = $this->hasActiveManagedBranch();
 
         if ($selected && in_array($selected, $assigned, true)) {
             if ($selected === 'buyer') {
                 return 'buyer';
             }
 
-            if ($selected === 'manager' && $this->sellerApproved()) {
-                return $selected;
+            if ($selected === 'manager' && ($hasManagedBranch || $this->sellerApproved())) {
+                return 'manager';
             }
+        }
+
+        if ($hasManagedBranch) {
+            return 'manager';
         }
 
         if ($this->role === 'manager' && ! $this->sellerApproved() && in_array('buyer', $assigned, true)) {
@@ -226,10 +265,7 @@ class User extends Authenticatable
 
     public function accountDetails(): array
     {
-        $legacyApp = self::hasTableCached('seller_applications')
-            ? $this->sellerApplication()->first()
-            : null;
-
+        $managedBranch = $this->activeManagedBranch();
         $rejectionReason = $this->verification_reason ?? $this->sellerApplication?->reason;
         $sellerStatus = $this->sellerApplication?->status ?? 'not_applied';
 
@@ -239,7 +275,9 @@ class User extends Authenticatable
             'active_role' => $this->activeRole(),
             'primary_role' => $this->role,
             'assigned_roles' => $this->assignedRoles(),
-            'managed_branch_id' => $this->managedBranches()->value('id'),
+            'managed_branch_id' => $managedBranch?->id,
+            'managed_branch_name' => $managedBranch?->name,
+            'managed_branch_can_sell' => (bool) ($managedBranch?->manager_can_sell ?? false),
             'verification_status' => $this->verification,
             'verification_reason' => $rejectionReason,
             'trust_badge' => $this->resolvedTrustBadge(),

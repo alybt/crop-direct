@@ -87,10 +87,12 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/my-roles', [RoleAssignmentController::class, 'myRoles']);
     Route::post('/role-applications/business-owner', [RoleAssignmentController::class, 'applyBusinessOwner']);
     Route::post('/role-applications/manager', [\App\Http\Controllers\ManagerOnboardingController::class, 'apply']);
+    Route::get('/manager-applications/mine', [\App\Http\Controllers\ManagerOnboardingController::class, 'myApplications']);
     Route::get('/manager-discovery', [\App\Http\Controllers\ManagerOnboardingController::class, 'discover'])->middleware('throttle:30,1');
     Route::post('/manager-invitations/accept', [\App\Http\Controllers\ManagerOnboardingController::class, 'accept'])->middleware('throttle:10,1');
     Route::get('/branches/{branch}/manager-applications', [\App\Http\Controllers\ManagerOnboardingController::class, 'applications']);
     Route::patch('/branches/{branch}/manager-applications/{application}', [\App\Http\Controllers\ManagerOnboardingController::class, 'review']);
+    Route::get('/branches/{branch}/manager-invitations', [\App\Http\Controllers\ManagerOnboardingController::class, 'invitations']);
     Route::post('/branches/{branch}/manager-invitations', [\App\Http\Controllers\ManagerOnboardingController::class, 'invite']);
     Route::delete('/branches/{branch}/manager-invitations/{invitation}', [\App\Http\Controllers\ManagerOnboardingController::class, 'revokeInvitation']);
     Route::patch('/branches/{branch}/manager-assignment', [\App\Http\Controllers\ManagerOnboardingController::class, 'updateAssignment']);

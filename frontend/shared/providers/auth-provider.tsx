@@ -40,6 +40,7 @@ interface AuthContextValue {
   isAuthenticated: boolean;
   isFarmer: boolean;
   isManager: boolean;
+  canSell: boolean;
   isBuyer: boolean;
   isBusinessOwner: boolean;
   isAdmin: boolean;
@@ -119,6 +120,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (previous?.id !== accountId) return previous;
           return previous.role === current.role &&
             previous.managed_branch_id === current.managed_branch_id &&
+            previous.managed_branch_name === current.managed_branch_name &&
+            previous.managed_branch_can_sell === current.managed_branch_can_sell &&
             previous.verification === current.verification &&
             previous.verification_reason === current.verification_reason &&
             previous.trust_badge === current.trust_badge &&
@@ -240,15 +243,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const value = useMemo<AuthContextValue>(() => {
     const approved = isAccountApproved(user);
+    const hasManagedBranch = Boolean(user?.managed_branch_id);
+    const isManager =
+      (user?.role === "manager" && (hasManagedBranch || approved)) ||
+      (user?.role === "farmer" && (approved || user.verification === "pending"));
+    const canSell =
+      user?.role === "admin"
+        ? true
+        : user?.role === "business_owner"
+          ? approved
+          : user?.role === "manager"
+            ? hasManagedBranch
+              ? Boolean(user.managed_branch_can_sell)
+              : user.seller_status === "approved"
+            : user?.role === "farmer"
+              ? approved
+              : false;
+
     return {
       user,
       loading,
       isAuthenticated: Boolean(user),
       isFarmer: user?.role === "farmer",
-      // Solo Farmers can manage farm setup while pending; Managers unlock after approval.
-      isManager:
-        (user?.role === "manager" && approved) ||
-        (user?.role === "farmer" && (approved || user.verification === "pending")),
+      isManager,
+      canSell,
       isBuyer: user?.role === "buyer",
       isBusinessOwner: user?.role === "business_owner",
       isAdmin: user?.role === "admin",

@@ -42,16 +42,39 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   const router = useRouter();
   const [signingOut, setSigningOut] = useState(false);
   const [switching, setSwitching] = useState(false);
-  const sections = navForRole(user?.role, user?.seller_status, user?.verification);
-  const showAssignedBranchLink = Boolean(user?.managed_branch_id)
-    && !sections.some((section) => section.items.some((item) => item.href === "/branches"));
-  const verification = user?.role === "manager"
-    ? user.seller_status === "approved" ? "verified" : user.seller_status === "revoked" ? "rejected" : user.seller_status ?? "unverified"
-    : user?.verification ?? "unverified";
-  const canSwitch = user?.role !== "admin" && user?.seller_status === "approved"
-    && user.assigned_roles?.includes("buyer") && user.assigned_roles.includes("manager");
+
+  const sections = navForRole(
+    user?.role,
+    user?.seller_status,
+    user?.verification,
+    user?.managed_branch_id,
+    user?.managed_branch_can_sell,
+  );
+  const showAssignedBranchLink =
+    Boolean(user?.managed_branch_id) &&
+    !sections.some((section) => section.items.some((item) => item.href === "/branches"));
+
+  const verification =
+    user?.role === "manager"
+      ? user.managed_branch_id
+        ? user.verification === "rejected"
+          ? "rejected"
+          : "verified"
+        : user.seller_status === "approved"
+          ? "verified"
+          : user.seller_status === "revoked"
+            ? "rejected"
+            : (user.seller_status ?? "unverified")
+      : (user?.verification ?? "unverified");
+
+  const canSwitch =
+    user?.role !== "admin" &&
+    (Boolean(user?.managed_branch_id) || user?.seller_status === "approved") &&
+    Boolean(user?.assigned_roles?.includes("buyer")) &&
+    Boolean(user?.assigned_roles?.includes("manager"));
 
   const nextRole = user?.role === "buyer" ? "manager" : "buyer";
+  const managerRoleLabel = user?.managed_branch_id ? "Manager" : "Seller";
 
   async function handleSwitch() {
     setSwitching(true);
@@ -60,7 +83,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
       onNavigate?.();
       router.replace("/dashboard");
       toast({
-        title: nextRole === "manager" ? "Switched to Seller" : "Switched to Buyer",
+        title: nextRole === "manager" ? `Switched to ${managerRoleLabel}` : "Switched to Buyer",
         variant: "success",
       });
     } catch (error) {
@@ -94,12 +117,15 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
       </div>
 
       <nav className="flex-1 space-y-5 overflow-y-auto px-3 pb-4 pt-2">
-        {showAssignedBranchLink && (
-          <Link href={"/branches/" + user?.managed_branch_id} onClick={onNavigate}
-            className="block rounded-xl px-3 py-2 text-sm font-medium text-stone-700 hover:bg-stone-100">
+        {showAssignedBranchLink ? (
+          <Link
+            href={`/branches/${user?.managed_branch_id}`}
+            onClick={onNavigate}
+            className="block rounded-xl px-3 py-2 text-sm font-medium text-stone-700 hover:bg-stone-100"
+          >
             Assigned branch
           </Link>
-        )}
+        ) : null}
         {sections.map((section) => (
           <div key={section.title}>
             <p className="px-3 pb-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-stone-400">
@@ -160,13 +186,13 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
               variant="outline"
               size="sm"
               role="switch"
-              aria-label="Seller mode"
+              aria-label="Manager mode"
               aria-checked={user?.role === "manager"}
               onClick={handleSwitch}
               loading={switching}
               disabled={signingOut}
             >
-              <span>Switch to {nextRole === "manager" ? "Seller" : "Buyer"}</span>
+              <span>Switch to {nextRole === "manager" ? managerRoleLabel : "Buyer"}</span>
               <span
                 aria-hidden="true"
                 className={cn(
@@ -205,28 +231,60 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
-function isAllowedRoute(pathname: string, role: string | undefined) {
+function isAllowedRoute(
+  pathname: string,
+  role: string | undefined,
+  accountApproved: boolean,
+) {
   if (!role) return false;
   if (role === "admin" || role === "assistant") {
+    return pathname === "/branches" || pathname.startsWith("/branches/");
+  }
+  if (role === "business_owner" && accountApproved) {
     return pathname === "/branches" || pathname.startsWith("/branches/");
   }
   return false;
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const { user, loading } = useAuth();
+  const { user, loading, isApprovedAccount } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  const current = user ? activeNavItem(pathname, user.role, user.seller_status, user.verification) : undefined;
+  const current = user
+    ? activeNavItem(
+        pathname,
+        user.role,
+        user.seller_status,
+        user.verification,
+        user.managed_branch_id,
+        user.managed_branch_can_sell,
+      )
+    : undefined;
   const branchId = Number(useSearchParams().get("branch_id"));
   const assigned = Boolean(user?.managed_branch_id);
-  const branchWorkspace = branchId > 0
-    && (user?.role === "business_owner" || user?.managed_branch_id === branchId)
-    && ["/puhunan", "/break-even", "/harvest", "/offers", "/analytics"].includes(pathname);
-  const assignedBranchPage = assigned && (pathname === "/branches" || pathname.startsWith("/branches/"));
-  const routeAllowed = Boolean(current) || isAllowedRoute(pathname, user?.role) || branchWorkspace || assignedBranchPage;
+  const branchWorkspace =
+    branchId > 0 &&
+    (user?.role === "business_owner" || user?.managed_branch_id === branchId) &&
+    ["/puhunan", "/break-even", "/harvest", "/offers", "/analytics"].includes(pathname) &&
+    (pathname !== "/offers" || user?.role === "business_owner" || Boolean(user?.managed_branch_can_sell));
+  const assignedBranchPage =
+    assigned && (pathname === "/branches" || pathname.startsWith("/branches/"));
+  const cycleDetailPage =
+    Boolean(user) &&
+    (user?.role === "admin" ||
+      user?.role === "business_owner" ||
+      user?.role === "farmer" ||
+      user?.role === "manager" ||
+      assigned) &&
+    pathname.startsWith("/cycles/");
+  const routeAllowed =
+    Boolean(current) ||
+    isAllowedRoute(pathname, user?.role, isApprovedAccount) ||
+    branchWorkspace ||
+    assignedBranchPage ||
+    cycleDetailPage;
 
   useEffect(() => {
     setMobileOpen(false);

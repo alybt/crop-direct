@@ -144,7 +144,7 @@ function isApprovedAccount(user: User | null): boolean {
 }
 
 export function DashboardView() {
-  const { user } = useAuth();
+  const { user, canSell } = useAuth();
   const [adminScopeMode, setAdminScopeMode] = useState<AdminScopeMode>("business");
   const [selectedBusinessId, setSelectedBusinessId] = useState<number | null>(null);
   const [selectedBranchId, setSelectedBranchId] = useState<number | null>(null);
@@ -158,7 +158,10 @@ export function DashboardView() {
   }, []);
 
   const approved = isApprovedAccount(user);
+  const hasManagedBranch = Boolean(user?.managed_branch_id);
   const isSellerRole = user?.role === "farmer" || user?.role === "manager";
+  const isInventoryOnlyManager =
+    user?.role === "manager" && hasManagedBranch && !canSell;
 
   const { data, loading, error, refetch } = useAsync<DashboardData>(async () => {
     if (!user) return emptyData;
@@ -192,8 +195,8 @@ export function DashboardView() {
       const [cycles, listings, deals, offers] = await Promise.all([
         loadFullCycles(user.id, branchId),
         loadManagerListings(user.id, branchId),
-        listDeals(),
-        listOffers(),
+        listDeals().catch(() => [] as Deal[]),
+        listOffers().catch(() => [] as Offer[]),
       ]);
       const listingIds = new Set(listings.map((listing) => listing.id));
       return {
@@ -239,6 +242,7 @@ export function DashboardView() {
         listListings(),
         listCycles(),
       ]);
+      const branchIds = new Set(branches.map((branch) => branch.id));
       const managerIds = new Set(
         branches
           .map((branch) => branch.manager_id)
@@ -246,6 +250,13 @@ export function DashboardView() {
       );
       const visibleIds = new Set([user.id, ...managerIds]);
       const listings = allListings.filter((listing) => {
+        const listingBranchId =
+          listing.stock?.cycle?.branch_id ??
+          listing.stock?.cycle?.farm_planting?.branch_id ??
+          listing.forecast_cycle?.branch_id;
+        if (listingBranchId != null && branchIds.has(listingBranchId)) {
+          return true;
+        }
         const farmerId = listing.stock?.cycle?.farmer_id;
         return farmerId !== null && farmerId !== undefined && visibleIds.has(farmerId);
       });
@@ -269,7 +280,14 @@ export function DashboardView() {
       isAdmin ? listBranches() : Promise.resolve([]),
     ]);
     return { ...emptyData, users, documents, deals, listings, cycles, businesses, branches };
-  }, [user?.id, user?.role, user?.seller_status, user?.verification, user?.managed_branch_id]);
+  }, [
+    user?.id,
+    user?.role,
+    user?.seller_status,
+    user?.verification,
+    user?.managed_branch_id,
+    user?.managed_branch_can_sell,
+  ]);
 
   const isAdmin = user?.role === "admin";
   const source = useMemo(() => data ?? emptyData, [data]);
@@ -294,7 +312,7 @@ export function DashboardView() {
 
   if (!user) return null;
 
-  if (user.role === "manager" && !approved) {
+  if (user.role === "manager" && !hasManagedBranch && !approved) {
     return (
       <div className="space-y-4">
         <PageHeader
@@ -303,7 +321,8 @@ export function DashboardView() {
           description="Your business owner needs to approve your branch assignment before you can access branch cycles."
         />
         <Alert tone="warning" title="Waiting for business owner approval">
-          Check your profile to review your submitted ID and details.
+          Check your profile to review your manager applications, accept a private invitation code,
+          or inspect your submitted documents.
           <div className="mt-3">
             <LinkButton href="/profile" variant="outline" size="sm">
               Open profile
@@ -323,12 +342,17 @@ export function DashboardView() {
       <PageHeader
         eyebrow={greetingText}
         title={`${user.first_name}, here is your farm today`}
-        description={roleDescription(user.role)}
+        description={roleDescription(user.role, user.managed_branch_name)}
         actions={
           <>
             <Button variant="outline" size="sm" onClick={refetch}>
               <RefreshCw size={14} /> Refresh
             </Button>
+            {user.role === "manager" && user.managed_branch_id ? (
+              <LinkButton href={`/branches/${user.managed_branch_id}`} variant="outline" size="sm">
+                <Building size={14} /> {user.managed_branch_name ?? "Assigned branch"}
+              </LinkButton>
+            ) : null}
             {isSellerRole ? (
               <LinkButton href="/puhunan" size="sm">
                 <Plus size={14} /> Record expense
@@ -362,11 +386,25 @@ export function DashboardView() {
         </Alert>
       ) : null}
 
+      {isInventoryOnlyManager ? (
+        <Alert tone="info" title="Inventory-only branch access">
+          You are operating{" "}
+          <strong>{user.managed_branch_name ?? `Branch #${user.managed_branch_id}`}</strong> in
+          inventory-only mode. You can manage cycles, stages, workers, puhunan, break-even,
+          reports, and harvest inventory. Publishing listings and reviewing offers unlock when the
+          Business Owner grants selling permission.
+        </Alert>
+      ) : null}
+
       <CycleSelector cycles={scopedSource.cycles} selection={selection} onSelect={setSelection} />
 
       {data ? (
         isSellerRole ? (
-          <ManagerDashboard scope={scope} isPendingFarmer={user.role === "farmer" && !approved} />
+          <ManagerDashboard
+            scope={scope}
+            isPendingFarmer={user.role === "farmer" && !approved}
+            isInventoryOnly={isInventoryOnlyManager}
+          />
         ) : user.role === "buyer" ? (
           <BuyerDashboard scope={scope} user={user} />
         ) : user.role === "business_owner" ? (
@@ -389,12 +427,14 @@ export function DashboardView() {
   );
 }
 
-function roleDescription(role: User["role"]): string {
+function roleDescription(role: User["role"], branchName?: string | null): string {
   if (role === "farmer") {
     return "Track your farm cycles, puhunan, break-even price, harvest, and buyer offers.";
   }
   if (role === "manager") {
-    return "A live view of puhunan, harvest, offers, and deals across your branch crop cycles.";
+    return branchName
+      ? `A live view of puhunan, stages, harvest inventory, and performance for ${branchName}.`
+      : "A live view of puhunan, harvest, offers, and deals across your branch crop cycles.";
   }
   if (role === "buyer") {
     return "Track your private offers, commitments, and verified marketplace opportunities.";
@@ -507,12 +547,15 @@ function CropPortfolio({ scope }: { scope: CycleScope }) {
 function ManagerDashboard({
   scope,
   isPendingFarmer = false,
+  isInventoryOnly = false,
 }: {
   scope: CycleScope;
   isPendingFarmer?: boolean;
+  isInventoryOnly?: boolean;
 }) {
   if (scope.isNone) return <CycleRequired />;
 
+  const sellingLocked = isPendingFarmer || isInventoryOnly;
   const cycles = scope.cycles;
   const activeCycle = scope.selectedCycle;
   const currentStocks = activeCycle?.stocks ?? [];
@@ -561,7 +604,7 @@ function ManagerDashboard({
       ]
     : [
         { href: "/puhunan", label: "Add expense", icon: Wallet },
-        { href: "/harvest", label: "Log harvest", icon: Package },
+        { href: "/harvest", label: isInventoryOnly ? "Manage inventory" : "Log harvest", icon: Package },
         { href: "/break-even", label: "Set price", icon: Calculator },
         { href: "/analytics", label: "Analytics", icon: BarChart },
       ];
@@ -584,24 +627,34 @@ function ManagerDashboard({
         />
         <StatCard
           label="Open offers"
-          value={isPendingFarmer ? "Locked" : String(pendingOffers.length)}
+          value={sellingLocked ? (isInventoryOnly ? "Inventory only" : "Locked") : String(pendingOffers.length)}
           hint={
             isPendingFarmer
               ? "Unlocks after approval"
-              : `${ranked.filter((entry) => !entry.belowBreakEven).length} at or above break-even`
+              : isInventoryOnly
+                ? "Requires owner selling permission"
+                : `${ranked.filter((entry) => !entry.belowBreakEven).length} at or above break-even`
           }
           icon={<Handshake size={17} />}
           tone="blue"
         />
         <StatCard
-          label="Projected true net profit"
-          value={isPendingFarmer ? "—" : peso(projectedProfit)}
+          label={isInventoryOnly ? "Harvest stock on hand" : "Projected true net profit"}
+          value={
+            isPendingFarmer
+              ? "—"
+              : isInventoryOnly
+                ? kg(remaining)
+                : peso(projectedProfit)
+          }
           hint={
             isPendingFarmer
               ? "Selling unlocks after approval"
-              : `${activeDeals.length} active deal${activeDeals.length === 1 ? "" : "s"}`
+              : isInventoryOnly
+                ? `${kg(harvested)} harvested total`
+                : `${activeDeals.length} active deal${activeDeals.length === 1 ? "" : "s"}`
           }
-          icon={<BarChart size={17} />}
+          icon={isInventoryOnly ? <Package size={17} /> : <BarChart size={17} />}
           tone="violet"
         />
       </div>
@@ -904,7 +957,7 @@ function ManagerDashboard({
           <Card>
             <CardHeader>
               <CardTitle>Offers to review</CardTitle>
-              {!isPendingFarmer ? (
+              {!sellingLocked ? (
                 <Link href="/offers" className="text-xs font-semibold text-brand-700">
                   View all
                 </Link>
@@ -916,6 +969,14 @@ function ManagerDashboard({
                   <p className="text-xs font-medium text-stone-600">Selling locked until approved</p>
                   <p className="mt-1 text-[11px] text-stone-400">
                     Once your ID is approved, you can publish listings and review private offers here.
+                  </p>
+                </div>
+              ) : isInventoryOnly ? (
+                <div className="rounded-xl border border-dashed border-stone-200 p-4 text-center">
+                  <p className="text-xs font-medium text-stone-600">Inventory-only mode</p>
+                  <p className="mt-1 text-[11px] text-stone-400">
+                    Ask your Business Owner to grant selling permission to publish listings and
+                    review buyer offers.
                   </p>
                 </div>
               ) : ranked.length === 0 ? (
@@ -979,65 +1040,67 @@ function ManagerDashboard({
 
       {!isPendingFarmer ? (
         <div className="grid gap-6 xl:grid-cols-[1.6fr_1fr]">
-          <Card>
-            <CardHeader>
-              <CardTitle>Active deals</CardTitle>
-              <Link href="/deals" className="text-xs font-semibold text-brand-700">
-                View all
-              </Link>
-            </CardHeader>
-            <CardContent className="px-0 pb-0 pt-3">
-              {activeDeals.length === 0 ? (
-                <div className="px-5 pb-5 sm:px-6">
-                  <EmptyState
-                    icon={<Handshake size={22} />}
-                    title="No active deals"
-                    description="Accept an offer from the offers page to start a locked-in deal."
-                  />
-                </div>
-              ) : (
-                <TableWrap>
-                  <THead>
-                    <TR>
-                      <TH>Buyer</TH>
-                      <TH>Price</TH>
-                      <TH>Gross value</TH>
-                      <TH>Status</TH>
-                      <TH>Delivery</TH>
-                    </TR>
-                  </THead>
-                  <TBody>
-                    {activeDeals.slice(0, 5).map((deal) => (
-                      <TR key={deal.id}>
-                        <TD>
-                          <Link
-                            href={`/deals/${deal.id}`}
-                            className="font-semibold text-stone-900 hover:text-brand-700"
-                          >
-                            {displayName(deal.offer?.buyer)}
-                          </Link>
-                        </TD>
-                        <TD>
-                          {peso(deal.agreed_price_per_kg ?? deal.offer?.offered_price_per_kg)}/kg
-                        </TD>
-                        <TD className="font-semibold text-stone-900">
-                          {peso(dealGrossValue(deal))}
-                        </TD>
-                        <TD>
-                          <Badge tone={DEAL_STATUS_TONES[deal.status ?? ""] ?? "stone"}>
-                            {DEAL_STATUS_LABELS[deal.status ?? ""] ?? titleCase(deal.status)}
-                          </Badge>
-                        </TD>
-                        <TD>{dateLabel(deal.delivery_date)}</TD>
+          {!isInventoryOnly ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>Active deals</CardTitle>
+                <Link href="/deals" className="text-xs font-semibold text-brand-700">
+                  View all
+                </Link>
+              </CardHeader>
+              <CardContent className="px-0 pb-0 pt-3">
+                {activeDeals.length === 0 ? (
+                  <div className="px-5 pb-5 sm:px-6">
+                    <EmptyState
+                      icon={<Handshake size={22} />}
+                      title="No active deals"
+                      description="Accept an offer from the offers page to start a locked-in deal."
+                    />
+                  </div>
+                ) : (
+                  <TableWrap>
+                    <THead>
+                      <TR>
+                        <TH>Buyer</TH>
+                        <TH>Price</TH>
+                        <TH>Gross value</TH>
+                        <TH>Status</TH>
+                        <TH>Delivery</TH>
                       </TR>
-                    ))}
-                  </TBody>
-                </TableWrap>
-              )}
-            </CardContent>
-          </Card>
+                    </THead>
+                    <TBody>
+                      {activeDeals.slice(0, 5).map((deal) => (
+                        <TR key={deal.id}>
+                          <TD>
+                            <Link
+                              href={`/deals/${deal.id}`}
+                              className="font-semibold text-stone-900 hover:text-brand-700"
+                            >
+                              {displayName(deal.offer?.buyer)}
+                            </Link>
+                          </TD>
+                          <TD>
+                            {peso(deal.agreed_price_per_kg ?? deal.offer?.offered_price_per_kg)}/kg
+                          </TD>
+                          <TD className="font-semibold text-stone-900">
+                            {peso(dealGrossValue(deal))}
+                          </TD>
+                          <TD>
+                            <Badge tone={DEAL_STATUS_TONES[deal.status ?? ""] ?? "stone"}>
+                              {DEAL_STATUS_LABELS[deal.status ?? ""] ?? titleCase(deal.status)}
+                            </Badge>
+                          </TD>
+                          <TD>{dateLabel(deal.delivery_date)}</TD>
+                        </TR>
+                      ))}
+                    </TBody>
+                  </TableWrap>
+                )}
+              </CardContent>
+            </Card>
+          ) : null}
 
-          <Card>
+          <Card className={isInventoryOnly ? "xl:col-span-2" : undefined}>
             <CardHeader>
               <CardTitle>Inventory snapshot</CardTitle>
             </CardHeader>
@@ -1247,7 +1310,8 @@ function BuyerDashboard({ scope, user }: { scope: CycleScope; user: User }) {
                       · {gradeLabel(offer.listing?.stock?.quality_grade)}
                     </p>
                     <p className="text-[11px] text-stone-500">
-                      {peso(offer.offered_price_per_kg)}/kg · {kg(offer.listing?.quantity_kg)}
+                      {peso(offer.offered_price_per_kg)}/kg ·{" "}
+                      {kg(offer.requested_quantity_kg ?? offer.listing?.quantity_kg)}
                     </p>
                   </div>
                   <Badge tone={OFFER_STATUS_TONES[offer.status ?? ""] ?? "stone"}>
@@ -1422,7 +1486,7 @@ function BusinessOwnerDashboard({
             <EmptyState
               icon={<Building size={22} />}
               title="No branches yet"
-              description="Add a branch and share its invitation code with your manager from the branches page."
+              description="Add a branch and invite or assign its manager from the branches page."
               action={
                 <Link
                   href="/branches"
@@ -1434,9 +1498,10 @@ function BusinessOwnerDashboard({
             />
           ) : (
             branches.slice(0, 5).map((branch) => (
-              <div
+              <Link
                 key={branch.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-200 p-3.5"
+                href={`/branches/${branch.id}`}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-200 p-3.5 transition hover:border-brand-300"
               >
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-stone-900">{branch.name}</p>
@@ -1444,10 +1509,17 @@ function BusinessOwnerDashboard({
                     {branch.address || "No address recorded"}
                   </p>
                 </div>
-                <Badge tone={branch.manager ? "emerald" : "amber"} dot>
-                  {branch.manager ? displayName(branch.manager) : "Unassigned"}
-                </Badge>
-              </div>
+                <div className="flex items-center gap-2">
+                  <Badge tone={branch.manager ? "emerald" : "amber"} dot>
+                    {branch.manager ? displayName(branch.manager) : "Unassigned"}
+                  </Badge>
+                  {branch.manager_id ? (
+                    <Badge tone={branch.manager_can_sell ? "blue" : "stone"}>
+                      {branch.manager_can_sell ? "Can sell" : "Inventory only"}
+                    </Badge>
+                  ) : null}
+                </div>
+              </Link>
             ))
           )}
         </CardContent>

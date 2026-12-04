@@ -74,7 +74,7 @@ class Offer extends Model
         return match ($user->activeRole()) {
             'admin' => $query,
             'buyer' => $query->where('buyer_id', $user->id),
-            'manager', 'business_owner' => $this->sellerSide($query, $user),
+            'farmer', 'manager', 'business_owner' => $this->sellerSide($query, $user),
             default => $query->whereRaw('1 = 0'),
         };
     }
@@ -94,7 +94,7 @@ class Offer extends Model
         return match ($user->activeRole()) {
             'admin' => $query,
             'buyer' => $query->where('buyer_id', $user->id),
-            'manager', 'business_owner' => $this->sellerSide($query, $user, fulfillment: true),
+            'farmer', 'manager', 'business_owner' => $this->sellerSide($query, $user, fulfillment: true),
             default => $query->whereRaw('1 = 0'),
         };
     }
@@ -115,7 +115,7 @@ class Offer extends Model
                         $scope->whereIn('branch_id', $branchIds)
                             ->orWhere(fn (Builder $planting) => $planting->whereNull('branch_id')
                                 ->whereHas('farmPlanting', fn (Builder $farm) => $farm->whereIn('branch_id', $branchIds)));
-                        if ($history || $user->actingAsSeller()) {
+                        if ($history || $user->actingAsSeller() || ($user->activeRole() === 'farmer' && $user->isApproved())) {
                             $scope->orWhere(fn (Builder $legacy) => $legacy->whereNull('branch_id')
                                 ->whereNull('farm_planting_id')->where('farmer_id', $user->id));
                         }

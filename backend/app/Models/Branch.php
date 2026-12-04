@@ -27,10 +27,16 @@ class Branch extends Model
     protected function casts(): array
     {
         return [
+            'manager_can_sell' => 'boolean',
             'invitation_expires_at' => 'datetime',
             'created_at' => 'datetime',
             'updated_at' => 'datetime',
         ];
+    }
+
+    public function isActive(): bool
+    {
+        return ($this->status ?? 'active') === 'active';
     }
 
     public function farmBusiness(): BelongsTo

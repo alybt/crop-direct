@@ -2,10 +2,10 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Listing;
 use App\Models\Branch;
-use App\Services\OfferMatchmakerService;
+use App\Models\Listing;
 use App\Models\Offer;
+use App\Services\OfferMatchmakerService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -130,8 +130,11 @@ class OfferController extends Controller
     public function update(Request $request, Offer $offer): JsonResponse
     {
         $user = $request->user();
-        abort_unless($user->activeRole() === 'buyer' || $offer->listing?->visibleToSeller($user), 403);
-        if ($user->activeRole() === 'buyer') {
+        $canManageAsSeller = (bool) $offer->listing?->visibleToSeller($user);
+        $isBuyerActor = $user->activeRole() === 'buyer';
+
+        abort_unless($isBuyerActor || $canManageAsSeller, 403);
+        if ($isBuyerActor) {
             abort_unless(
                 $user->isApproved(),
                 403,
@@ -140,7 +143,7 @@ class OfferController extends Controller
         }
         abort_unless(Offer::visibleTo($user)->whereKey($offer->id)->exists(), 404);
 
-        $validated = $user->activeRole() !== 'buyer'
+        $validated = ! $isBuyerActor
             ? $request->validate(['status' => 'required|in:rejected'])
             : $request->validate([
                 'offered_price_per_kg' => 'sometimes|required|numeric|decimal:0,2|min:0|max:99999999.99',
@@ -179,8 +182,7 @@ class OfferController extends Controller
     public function updateMatchmakerExpenses(Request $request, Offer $offer): JsonResponse
     {
         $user = $request->user();
-        abort_if($user->activeRole() === 'buyer', 403);
-        abort_unless($offer->listing?->visibleToSeller($user), 404);
+        abort_unless($offer->listing?->visibleToSeller($user), 403, 'You do not have selling permission for this listing.');
 
         $validated = $request->validate([
             'estimated_transport_cost' => 'sometimes|nullable|numeric|decimal:0,2|min:0|max:99999999.99',

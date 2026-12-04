@@ -135,7 +135,7 @@ class Listing extends Model
 
     public function hideFinancialsFor(?User $viewer): self
     {
-        if ($viewer?->activeRole() !== 'admin' && !($viewer?->actingAsSeller() && $this->visibleToSeller($viewer))) {
+        if ($viewer?->activeRole() !== 'admin' && ! $this->visibleToSeller($viewer)) {
             $this->stock?->cycle?->makeHidden(['total_puhunan', 'target_profit', 'calculator', 'expenses']);
             if ($this->relationLoaded('components')) {
                 foreach ($this->components as $component) {

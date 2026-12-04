@@ -22,19 +22,20 @@ import {
   latestBuyerOffer,
   offerClosedMessage,
 } from "@/shared/lib/offers";
-import { canCancelListing } from "@/shared/lib/listings";
-import { OFFER_STATUS_LABELS, OFFER_STATUS_TONES, VERIFICATION_LABELS, VERIFICATION_TONES } from "@/shared/constants";
+import { canCancelListing, listingGradeLabel } from "@/shared/lib/listings";
 import {
-  grossPayout,
-  listingBreakEvenPrice,
+  OFFER_STATUS_LABELS,
+  OFFER_STATUS_TONES,
+  VERIFICATION_LABELS,
+  VERIFICATION_TONES,
+} from "@/shared/constants";
+import {
   listingAvailable,
+  listingBreakEvenPrice,
   listingPuhunan,
-  profitMargin,
-  trueNetProfit,
   offerQuantity,
   rankOffers,
 } from "@/shared/lib/finance";
-import { listingGradeLabel } from "@/shared/lib/listings";
 import {
   addDaysInput,
   dateLabel,
@@ -83,12 +84,13 @@ interface ListingDetailData {
 
 export function ListingDetailView({ listingId }: { listingId: number }) {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, isApprovedAccount } = useAuth();
   const { toast } = useToast();
   const [cancelOpen, setCancelOpen] = useState(false);
   const [harvestActionBusy, setHarvestActionBusy] = useState(false);
   const [harvestActionError, setHarvestActionError] = useState("");
   const [interestSent, setInterestSent] = useState(false);
+
   async function harvestAction(action: () => Promise<void>) {
     setHarvestActionBusy(true);
     setHarvestActionError("");
@@ -103,16 +105,24 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
 
   const { data, loading, error, refetch } = useAsync<ListingDetailData>(async () => {
     const listing = await getListing(listingId);
-    const ownsListing = listing.can_manage_listing;
-    const cycleId = user?.role === "admin" || ownsListing
-      ? listing.stock?.cycle_id
-      : undefined;
+    const canManage = Boolean(listing.can_manage_listing);
+    const cycleId =
+      user?.role === "admin" || canManage ? listing.stock?.cycle_id : undefined;
     const [offers, cycle] = await Promise.all([
-      user && !listing.forecast_cycle_id ? listOffers({ listing_id: listingId }) : Promise.resolve([]),
-      cycleId ? getCycle(cycleId) : Promise.resolve(null),
+      user && !listing.forecast_cycle_id
+        ? listOffers({ listing_id: listingId }).catch(() => [] as Offer[])
+        : Promise.resolve([]),
+      cycleId ? getCycle(cycleId).catch(() => null) : Promise.resolve(null),
     ]);
     return { listing, offers, cycle };
-  }, [listingId, user?.id, user?.role, user?.seller_status]);
+  }, [
+    listingId,
+    user?.id,
+    user?.role,
+    user?.seller_status,
+    user?.managed_branch_id,
+    user?.managed_branch_can_sell,
+  ]);
 
   if (loading && !data) {
     return <PageLoading label="Loading listing details…" />;
@@ -135,14 +145,23 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
   }
 
   const { listing, offers, cycle } = data;
-  const ownsListing = listing.stock?.cycle?.farmer_id === user?.id;
-  const isOwner = ownsListing && user?.role === "manager" && user.seller_status === "approved";
   const isAdmin = user?.role === "admin";
   const isBuyer = user?.role === "buyer";
+  const isOwner = Boolean(listing.can_manage_listing) && !isAdmin;
+  const listingBranchId =
+    listing.stock?.cycle?.branch_id ??
+    listing.stock?.cycle?.farm_planting?.branch_id ??
+    listing.forecast_cycle?.branch_id ??
+    undefined;
+  const ownsListing =
+    listing.stock?.cycle?.farmer_id === user?.id ||
+    listing.forecast_cycle?.farmer_id === user?.id ||
+    (Boolean(user?.managed_branch_id) && listingBranchId === user?.managed_branch_id);
+
   const available = listingAvailable(listing);
   const askingPrice = num(listing.asking_price_per_kg);
   const lotValue = available * askingPrice;
-  const manager = listing.stock?.cycle?.farmer;
+  const manager = listing.stock?.cycle?.farmer ?? listing.forecast_cycle?.farmer;
   const breakEven = listingBreakEvenPrice(listing, cycle ?? undefined);
   const myOffers = offers.filter((offer) => offer.buyer_id === user?.id);
   const activeOffer = myOffers.find(isActiveOffer);
@@ -150,24 +169,71 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
   const canSubmitNewOffer = buyerCanSubmitOffer(offers, user?.id);
   const visibleOffers = isOwner || isAdmin ? offers : myOffer ? [myOffer] : [];
   const verification = manager?.verification ?? "unverified";
+  const pickupLocation =
+    [manager?.city_municipality, manager?.province, manager?.region]
+      .filter(Boolean)
+      .join(", ") || "Farm location confirmed upon deal lock-in";
+  const offersHref = listingBranchId ? `/offers?branch_id=${listingBranchId}` : "/offers";
+  const harvestHref = listingBranchId ? `/harvest?branch_id=${listingBranchId}` : "/harvest";
 
   if (listing.forecast_cycle_id) {
-    return <div className="space-y-4">
-      <Link href="/marketplace" className="text-sm font-medium text-brand-700">Back to marketplace</Link>
-      <PageHeader eyebrow="Upcoming harvest" title={listing.forecast_cycle?.crop?.crop_name ?? "Crop forecast"}
-        description={kg(listing.quantity_kg) + " estimated · Expected " + dateLabel(listing.expected_harvest_on)} />
-      {harvestActionError && <Alert tone="error">{harvestActionError}</Alert>}
-      {listing.status !== "available" ? <Alert tone="info">This forecast is closed.</Alert> :
-        user?.role === "buyer" && <Button disabled={interestSent || harvestActionBusy} onClick={() => void harvestAction(async () => {
-          await api.post("/api/listings/" + listingId + "/interest");
-          setInterestSent(true);
-        })}>{interestSent ? "Interest recorded" : "Express interest"}</Button>}
-      {listing.status === "available" && isOwner && <Button variant="outline" disabled={harvestActionBusy} onClick={() => void harvestAction(async () => {
-        await api.delete("/api/harvest-forecasts/" + listingId);
-        await refetch();
-      })}>Close forecast</Button>}
-      <p className="text-sm text-stone-600">Private offers open only on harvested lots.</p>
-    </div>;
+    return (
+      <div className="space-y-4">
+        <Link
+          href="/marketplace"
+          className="inline-flex items-center gap-1.5 text-sm font-semibold text-stone-500 transition hover:text-brand-700"
+        >
+          <ArrowLeft size={15} /> Back to marketplace
+        </Link>
+        <PageHeader
+          eyebrow="Upcoming harvest"
+          title={listing.forecast_cycle?.crop?.crop_name ?? "Crop forecast"}
+          description={`${kg(listing.quantity_kg)} estimated · Expected ${dateLabel(listing.expected_harvest_on)}`}
+        />
+        {harvestActionError ? <Alert tone="error">{harvestActionError}</Alert> : null}
+        {listing.status !== "available" ? (
+          <Alert tone="info">This forecast is closed.</Alert>
+        ) : isBuyer && !ownsListing ? (
+          isApprovedAccount ? (
+            <Button
+              disabled={interestSent || harvestActionBusy}
+              onClick={() =>
+                void harvestAction(async () => {
+                  await api.post(`/api/listings/${listingId}/interest`);
+                  setInterestSent(true);
+                  toast({ title: "Interest recorded", variant: "success" });
+                })
+              }
+            >
+              {interestSent ? "Interest recorded" : "Express interest"}
+            </Button>
+          ) : (
+            <Alert tone="warning" title="Buyer verification required">
+              Verify your buyer account in your profile to express interest in upcoming harvests.
+            </Alert>
+          )
+        ) : null}
+        {listing.status === "available" && (isOwner || isAdmin) ? (
+          <Button
+            variant="outline"
+            disabled={harvestActionBusy}
+            onClick={() =>
+              void harvestAction(async () => {
+                await api.delete(`/api/harvest-forecasts/${listingId}`);
+                toast({ title: "Harvest forecast closed", variant: "info" });
+                await refetch();
+              })
+            }
+          >
+            Close forecast
+          </Button>
+        ) : null}
+        <p className="text-sm text-stone-600">
+          Buyers can express interest only on upcoming harvest listings. Private bidding opens once
+          actual harvest is recorded and published.
+        </p>
+      </div>
+    );
   }
 
   return (
@@ -181,7 +247,7 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
 
       <PageHeader
         eyebrow={`Listing #${listing.id}`}
-        title={`${listing.stock?.cycle?.crop?.crop_name ?? "Mango lot"} · ${listingGradeLabel(listing)}`}
+        title={`${listing.stock?.cycle?.crop?.crop_name ?? "Crop lot"} · ${listingGradeLabel(listing)}`}
         description={`${kg(available)} available at ${peso(askingPrice)} per kilo. ${
           listing.is_transportation_avail
             ? "Seller can arrange transport."
@@ -190,15 +256,11 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
         actions={
           isOwner ? (
             <>
-              <LinkButton href={listing.stock?.cycle?.branch_id ? "/offers?branch_id=" + listing.stock.cycle.branch_id : "/offers"} variant="outline" size="sm">
+              <LinkButton href={offersHref} variant="outline" size="sm">
                 <Handshake size={14} /> Manage offers
               </LinkButton>
               {canCancelListing(listing) && listing.stock ? (
-                <Button
-                  variant="danger"
-                  size="sm"
-                  onClick={() => setCancelOpen(true)}
-                >
+                <Button variant="danger" size="sm" onClick={() => setCancelOpen(true)}>
                   <X size={14} /> Cancel listing
                 </Button>
               ) : null}
@@ -211,24 +273,43 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
         }
       />
 
-      {listing.has_crop_photo && <Image unoptimized src={API_URL + "/api/listings/" + listingId + "/photo"} alt="Actual harvested crop" width={640} height={480} className="max-h-80 w-auto rounded-xl object-contain" />}
-      {harvestActionError && <Alert tone="error">{harvestActionError}</Alert>}
-      {isOwner && <Field label="Actual crop photo">
-        <Input type="file" accept="image/jpeg,image/png,image/webp" disabled={harvestActionBusy} onChange={(event) => {
-          const photo = event.target.files?.[0];
-          if (!photo) return;
-          void harvestAction(async () => {
-            const body = new FormData();
-            body.append("photo", photo);
-            await api.post("/api/listings/" + listingId + "/photo", body, { headers: { "Content-Type": undefined } });
-            await refetch();
-          });
-        }} />
-      </Field>}
+      {listing.has_crop_photo ? (
+        <Image
+          unoptimized
+          src={`${API_URL}/api/listings/${listingId}/photo`}
+          alt="Actual harvested crop"
+          width={640}
+          height={480}
+          className="max-h-80 w-auto rounded-xl object-contain"
+        />
+      ) : null}
+      {harvestActionError ? <Alert tone="error">{harvestActionError}</Alert> : null}
+      {isOwner ? (
+        <Field label="Actual crop photo">
+          <Input
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            disabled={harvestActionBusy}
+            onChange={(event) => {
+              const photo = event.target.files?.[0];
+              if (!photo) return;
+              void harvestAction(async () => {
+                const body = new FormData();
+                body.append("photo", photo);
+                await api.post(`/api/listings/${listingId}/photo`, body, {
+                  headers: { "Content-Type": undefined },
+                });
+                toast({ title: "Crop photo uploaded", variant: "success" });
+                await refetch();
+              });
+            }}
+          />
+        </Field>
+      ) : null}
 
       {listing.status && listing.status !== "available" ? (
         <Alert tone="warning" title={`This listing is ${titleCase(listing.status)}`}>
-          It is visible for reference but may no longer accept new offers.
+          It is visible for reference but no longer accepts new offers.
         </Alert>
       ) : null}
 
@@ -265,6 +346,15 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
                 </div>
               </div>
 
+              {listing.minimum_bid_per_kg != null ? (
+                <div className="flex items-center justify-between rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-2.5 text-xs">
+                  <span className="font-medium text-amber-900">Confirmed minimum bid</span>
+                  <span className="font-semibold text-amber-950">
+                    {peso(listing.minimum_bid_per_kg)}/kg
+                  </span>
+                </div>
+              ) : null}
+
               {listing.components && listing.components.length > 0 ? (
                 <div className="rounded-xl border border-stone-200 p-4">
                   <p className="mb-3 text-xs font-semibold text-stone-800">Lot composition</p>
@@ -275,18 +365,19 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
                         className="flex flex-wrap items-center justify-between gap-2 text-xs"
                       >
                         <span className="text-stone-600">
-                          Lot #{component.stock_id} · {gradeLabel(component.stock?.quality_grade)} · Cycle #{component.stock?.cycle_id}
+                          Lot #{component.stock_id} · {gradeLabel(component.stock?.quality_grade)} ·
+                          Cycle #{component.stock?.cycle_id}
                         </span>
                         <span className="font-medium text-stone-800">
                           {kg(component.quantity_kg)}
-                          {isOwner && component.puhunan_per_kg !== undefined
+                          {(isOwner || isAdmin) && component.puhunan_per_kg !== undefined
                             ? ` · ${peso(component.puhunan_per_kg)}/kg puhunan`
                             : ""}
                         </span>
                       </div>
                     ))}
                   </div>
-                  {isOwner ? (
+                  {isOwner || isAdmin ? (
                     <p className="mt-3 border-t border-stone-100 pt-3 text-xs font-semibold text-stone-800">
                       Total allocated puhunan: {peso(listingPuhunan(listing, cycle ?? undefined))}
                     </p>
@@ -298,18 +389,22 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
                 <Progress
                   value={
                     listing.components?.length
-                      ? (available
-                        / listing.components.reduce(
-                          (total, component) =>
-                            total + num(component.stock?.quantity_harvested_kg),
-                          0,
-                        )) * 100
+                      ? (available /
+                          Math.max(
+                            0.01,
+                            listing.components.reduce(
+                              (total, component) =>
+                                total + num(component.stock?.quantity_harvested_kg),
+                              0,
+                            ),
+                          )) *
+                        100
                       : num(listing.stock?.quantity_harvested_kg) > 0
                         ? (available / num(listing.stock?.quantity_harvested_kg)) * 100
-                      : 0
+                        : 0
                   }
                   tone="brand"
-                  label={`Share of harvested stock still available`}
+                  label="Share of harvested stock still available"
                   showValue
                 />
               </div>
@@ -330,9 +425,7 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
                   <MapPin size={16} className="mt-0.5 shrink-0 text-brand-700" />
                   <div>
                     <p className="text-xs font-semibold text-stone-800">Pickup area</p>
-                    <p className="mt-0.5 text-[11px] text-stone-500">
-                      Mango Group Sibugay farm, La Paz, Alicia, Zamboanga Sibugay
-                    </p>
+                    <p className="mt-0.5 text-[11px] text-stone-500">{pickupLocation}</p>
                   </div>
                 </div>
               </div>
@@ -340,7 +433,9 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
           </Card>
 
           {isBuyer && ownsListing ? (
-            <Alert tone="info" title="Your listing">You cannot bid on your own listing.</Alert>
+            <Alert tone="info" title="Your listing">
+              You cannot bid on a listing from your own farm or assigned branch.
+            </Alert>
           ) : isBuyer ? (
             <BuyerOfferCard
               listing={listing}
@@ -359,9 +454,9 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
               listing={listing}
               offers={visibleOffers}
               cycle={cycle}
-              available={available}
               breakEven={breakEven}
               isAdmin={isAdmin}
+              offersHref={offersHref}
             />
           )}
         </div>
@@ -409,8 +504,13 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
                   </span>
                 </div>
               </div>
-              {!isBuyer ? (
-                <LinkButton href="/messages" variant="outline" size="sm" className="mt-4 w-full">
+              {!isOwner && manager?.id ? (
+                <LinkButton
+                  href={`/messages?with=${manager.id}`}
+                  variant="outline"
+                  size="sm"
+                  className="mt-4 w-full"
+                >
                   <UserCircle size={14} /> Message seller
                 </LinkButton>
               ) : null}
@@ -447,8 +547,8 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
                   <span className="flex items-center gap-1.5 font-semibold text-stone-700">
                     <Info size={13} /> Private offer ranking
                   </span>
-                  Offers below are ranked by true net profit after allocated puhunan. The highest bid
-                  is not always the best offer.
+                  Offers below are ranked by true net profit after allocated puhunan. The highest
+                  bid is not always the best offer.
                 </div>
               </CardContent>
             </Card>
@@ -510,7 +610,7 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
               description: `${kg(restored)} returned to harvest stock.`,
               variant: "success",
             });
-            router.push("/harvest");
+            router.push(harvestHref);
           }}
         />
       ) : null}
@@ -536,7 +636,7 @@ function BuyerOfferCard({
   onSaved: (message: string) => void;
 }) {
   const pending = myOffer?.status === "pending";
-  const verified = verification === "verified";
+  const verified = verification === "verified" || verification === "approved";
   const biddingOpen = (listing.status ?? "available") === "available" && !listing.bidding_closed;
   const canEdit = biddingOpen && pending;
   const canCreateNew = biddingOpen && canSubmitNewOffer && !pending;
@@ -558,7 +658,13 @@ function BuyerOfferCard({
     setRequestedQty(String(num(myOffer?.requested_quantity_kg ?? available)));
     setValidUntil(myOffer?.valid_until ? myOffer.valid_until.slice(0, 10) : addDaysInput(7));
     setError(null);
-  }, [available, listing.asking_price_per_kg, myOffer?.offered_price_per_kg, myOffer?.requested_quantity_kg, myOffer?.valid_until]);
+  }, [
+    available,
+    listing.asking_price_per_kg,
+    myOffer?.offered_price_per_kg,
+    myOffer?.requested_quantity_kg,
+    myOffer?.valid_until,
+  ]);
 
   const priceValue = Number(price) || 0;
   const qtyValue = Number(requestedQty) || 0;
@@ -569,6 +675,15 @@ function BuyerOfferCard({
     if (!showForm) return;
     if (!Number.isFinite(qtyValue) || qtyValue <= 0 || qtyValue > available) {
       setError(`Requested quantity must be between 0.01 kg and ${available} kg.`);
+      return;
+    }
+    if (
+      listing.minimum_bid_per_kg != null &&
+      priceValue < num(listing.minimum_bid_per_kg)
+    ) {
+      setError(
+        `Offer price must be at least ${peso(listing.minimum_bid_per_kg)}/kg.`,
+      );
       return;
     }
     setSaving(true);
@@ -645,12 +760,16 @@ function BuyerOfferCard({
             <Alert tone="info" title={OFFER_STATUS_LABELS[myOffer.status ?? ""] ?? "Offer closed"}>
               {myOffer.status === "accepted"
                 ? "The seller awarded your offer. Open Deals for the next steps."
-                : myOffer.status === "lost" ? "The seller selected another offer." : "This offer is closed."}
-              {myOffer.status === "accepted" ? <div className="mt-2">
-                <LinkButton href="/deals" size="sm">
-                  Open deals
-                </LinkButton>
-              </div> : null}
+                : myOffer.status === "lost"
+                  ? "The seller selected another offer."
+                  : "This offer is closed."}
+              {myOffer.status === "accepted" ? (
+                <div className="mt-2">
+                  <LinkButton href="/deals" size="sm">
+                    Open deals
+                  </LinkButton>
+                </div>
+              ) : null}
             </Alert>
           )
         ) : null}
@@ -659,11 +778,7 @@ function BuyerOfferCard({
           <form onSubmit={handleSubmit} className="mt-4 space-y-4">
             {error ? <Alert tone="error">{error}</Alert> : null}
             <div className="grid gap-4 sm:grid-cols-3">
-              <Field
-                label="Requested qty (kg)"
-                hint={`Max ${kg(available)}`}
-                required
-              >
+              <Field label="Requested qty (kg)" hint={`Max ${kg(available)}`} required>
                 <Input
                   type="number"
                   min="0.01"
@@ -685,7 +800,11 @@ function BuyerOfferCard({
               >
                 <Input
                   type="number"
-                  min={listing.minimum_bid_per_kg != null ? String(num(listing.minimum_bid_per_kg)) : "0"}
+                  min={
+                    listing.minimum_bid_per_kg != null
+                      ? String(num(listing.minimum_bid_per_kg))
+                      : "0"
+                  }
                   step="0.01"
                   required
                   value={price}
@@ -752,16 +871,16 @@ function OwnerOffersCard({
   listing,
   offers,
   cycle,
-  available,
   breakEven,
   isAdmin,
+  offersHref,
 }: {
   listing: Listing;
   offers: Offer[];
   cycle: Cycle | null;
-  available: number;
   breakEven: number;
   isAdmin: boolean;
+  offersHref: string;
 }) {
   const [selected, setSelected] = useState<{
     offer: Offer;
@@ -783,7 +902,9 @@ function OwnerOffersCard({
             breakdown.
           </p>
         </div>
-        <Badge tone="stone">{offers.length} offer{offers.length === 1 ? "" : "s"}</Badge>
+        <Badge tone="stone">
+          {offers.length} offer{offers.length === 1 ? "" : "s"}
+        </Badge>
       </CardHeader>
       <CardContent className="px-0 pb-0 pt-3">
         {ranked.length === 0 ? (
@@ -828,7 +949,7 @@ function OwnerOffersCard({
                           {displayName(entry.offer.buyer)}
                         </p>
                         <p className="truncate text-[11px] text-stone-400">
-                          {kg(entry.quantity)} lot
+                          {kg(entry.quantity)} requested
                         </p>
                       </div>
                     </div>
@@ -915,7 +1036,9 @@ function OwnerOffersCard({
                         <p className="font-semibold text-stone-900">
                           {displayName(entry.offer.buyer)}
                           {entry.isRecommended ? (
-                            <Badge tone="emerald" className="ml-2">Recommended</Badge>
+                            <Badge tone="emerald" className="ml-2">
+                              Recommended
+                            </Badge>
                           ) : null}
                         </p>
                         <p className="text-[11px] text-stone-400">
@@ -964,10 +1087,10 @@ function OwnerOffersCard({
             </div>
           </>
         )}
-        {offers.length > 0 ? (
+        {offers.length > 0 && !isAdmin ? (
           <div className="border-t border-stone-100 px-5 py-3 sm:px-6">
-            <LinkButton href="/offers" size="sm" variant="outline">
-              <Handshake size={14} /> Accept or reject offers
+            <LinkButton href={offersHref} size="sm" variant="outline">
+              <Handshake size={14} /> Compare, evaluate &amp; award offers
             </LinkButton>
           </div>
         ) : null}

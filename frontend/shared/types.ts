@@ -30,6 +30,8 @@ export interface BusinessProfileFields {
 
 export interface User extends BusinessProfileFields {
   managed_branch_id?: number | null;
+  managed_branch_name?: string | null;
+  managed_branch_can_sell?: boolean;
   id: number;
   first_name: string;
   middle_name?: string | null;
@@ -667,7 +669,7 @@ export interface Deal {
   /** Derived from delivered kg minus sira/kulang deductions. */
   billable_kg?: Numeric;
   deducted_kg?: Numeric;
-  /** Agreed price × billable kg; the bill always follows inspection deductions. */
+  /** Agreed price x billable kg; the bill always follows inspection deductions. */
   bill_total?: Numeric;
   /** One or more agreed payment scenarios, stored one per line. */
   payment_terms?: string | null;
@@ -786,12 +788,11 @@ export interface RankedOffer {
   rank: number;
 }
 
-
 export interface DiscountVerification {
   id: number;
   user_id: number;
   discount_type: string;
-  status: 'pending' | 'approved' | 'rejected' | string;
+  status: "pending" | "approved" | "rejected" | string;
   reference_number?: string | null;
   document_path?: string | null;
   notes?: string | null;
@@ -800,8 +801,8 @@ export interface DiscountVerification {
   rejection_reason?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
-  user?: Pick<User, 'id' | 'first_name' | 'middle_name' | 'last_name' | 'email'>;
-  reviewer?: Pick<User, 'id' | 'first_name' | 'middle_name' | 'last_name' | 'email'> | null;
+  user?: Pick<User, "id" | "first_name" | "middle_name" | "last_name" | "email">;
+  reviewer?: Pick<User, "id" | "first_name" | "middle_name" | "last_name" | "email"> | null;
 }
 
 export interface AppNotification {
@@ -815,7 +816,7 @@ export interface AppNotification {
   created_by?: number | null;
   created_at?: string | null;
   updated_at?: string | null;
-  creator?: Pick<User, 'id' | 'first_name' | 'middle_name' | 'last_name' | 'email'> | null;
+  creator?: Pick<User, "id" | "first_name" | "middle_name" | "last_name" | "email"> | null;
 }
 
 export interface ProductionTemplate {
@@ -830,9 +831,9 @@ export interface ProductionTemplate {
   created_by?: number | null;
   created_at?: string | null;
   updated_at?: string | null;
-  crop?: Pick<Crop, 'id' | 'crop_name'> | null;
-  category?: Pick<CropCategory, 'id' | 'name'> | null;
-  creator?: Pick<User, 'id' | 'first_name' | 'middle_name' | 'last_name' | 'email'> | null;
+  crop?: Pick<Crop, "id" | "crop_name"> | null;
+  category?: Pick<CropCategory, "id" | "name"> | null;
+  creator?: Pick<User, "id" | "first_name" | "middle_name" | "last_name" | "email"> | null;
 }
 
 export interface HarvestYieldReference {
@@ -854,7 +855,7 @@ export interface HarvestYieldReference {
   notes?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
-  crop?: Pick<Crop, 'id' | 'crop_name'> | null;
-  variety?: Pick<CropVariety, 'id' | 'name'> | null;
-  validator?: Pick<User, 'id' | 'first_name' | 'middle_name' | 'last_name' | 'email'> | null;
+  crop?: Pick<Crop, "id" | "crop_name"> | null;
+  variety?: Pick<CropVariety, "id" | "name"> | null;
+  validator?: Pick<User, "id" | "first_name" | "middle_name" | "last_name" | "email"> | null;
 }
