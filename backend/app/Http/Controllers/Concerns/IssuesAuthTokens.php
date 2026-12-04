@@ -14,12 +14,12 @@ trait IssuesAuthTokens
     {
         // Refresh the web guard too: Sanctum reuses it for session-authenticated
         // requests, and the pre-verification user object would otherwise be stale.
-        Auth::login($user);
-
         if ($request->hasSession()) {
+            Auth::guard('web')->login($user);
             $request->session()->regenerate();
         }
 
+        $user->tokens()->where('name', 'onboarding')->delete();
         $trusted = app(TrustedDeviceService::class)->issue($request, $user);
 
         $response = response()->json([

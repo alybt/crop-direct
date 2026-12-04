@@ -48,6 +48,48 @@ class ListingCompositionTest extends TestCase
             ->assertJsonMissingPath('components.0.puhunan_per_kg');
     }
 
+    public function test_legacy_seller_cannot_publish_single_or_mixed_stock(): void
+    {
+        $manager = $this->createUser('manager');
+        $manager->sellerApplication()->create(['status' => 'approved']);
+        $crop = Crop::create(['crop_name' => 'Mango']);
+        $stock = $this->createStock($manager, $crop, 100, 'Good');
+
+        $this->actingAs($manager, 'sanctum');
+        $this->postJson('/api/listings', [
+            'stock_id' => $stock->id,
+            'quantity_kg' => 25,
+            'asking_price_per_kg' => 50,
+        ])->assertForbidden();
+        $this->postJson('/api/listings', [
+            'components' => [['stock_id' => $stock->id, 'quantity_kg' => 25, 'puhunan_per_kg' => 10]],
+            'asking_price_per_kg' => 50,
+        ])->assertForbidden();
+
+        $this->assertDatabaseCount('listings', 0);
+        $this->assertSame(100.0, (float) $stock->fresh()->quantity_remaining_kg);
+    }
+
+    public function test_mixed_listing_cannot_reserve_stock_from_another_branch(): void
+    {
+        [$manager, $crop] = $this->createManagerAndCrop();
+        [$otherManager] = $this->createManagerAndCrop();
+        $first = $this->createStock($manager, $crop, 100, 'Good');
+        $other = $this->createStock($otherManager, $crop, 60, 'Good');
+
+        $this->actingAs($manager, 'sanctum')->postJson('/api/listings', [
+            'components' => [
+                ['stock_id' => $first->id, 'quantity_kg' => 25, 'puhunan_per_kg' => 10],
+                ['stock_id' => $other->id, 'quantity_kg' => 15, 'puhunan_per_kg' => 10],
+            ],
+            'asking_price_per_kg' => 50,
+        ])->assertNotFound();
+
+        $this->assertDatabaseCount('listings', 0);
+        $this->assertSame(100.0, (float) $first->fresh()->quantity_remaining_kg);
+        $this->assertSame(60.0, (float) $other->fresh()->quantity_remaining_kg);
+    }
+
     public function test_mixed_listing_rejects_a_different_crop_without_reserving_stock(): void
     {
         [$manager, $crop] = $this->createManagerAndCrop();

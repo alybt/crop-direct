@@ -38,6 +38,8 @@ class DualRoleTest extends TestCase
             'email' => 'jamie@example.com',
             'phone' => '09181234567',
             'password' => 'test-password',
+            'password_confirmation' => 'test-password',
+            'verify_channel' => 'email',
             'role' => 'buyer',
             'verification' => 'verified',
             'company_name' => 'Jamie Farm',
@@ -51,15 +53,21 @@ class DualRoleTest extends TestCase
             'postal_code' => '7001',
         ])->assertCreated()
             ->assertJsonPath('user.role', 'buyer')
-            ->assertJsonPath('user.verification', 'pending')
+            ->assertJsonPath('user.verification', 'unverified')
             ->assertJsonPath('user.assigned_roles', ['buyer'])
             ->assertJsonPath('user.seller_status', 'not_applied');
         $id = $registration->json('user.id');
-        $registration->assertJsonMissingPath('token');
+        \Illuminate\Support\Facades\Storage::fake('local');
+        $this->useToken($registration->json('token'));
+        $this->postJson('/api/seller-application')->assertForbidden();
+        $this->postJson('/api/documents', [
+            'document_type' => 'Passport',
+            'document_category' => 'valid_id',
+            'file' => \Illuminate\Http\UploadedFile::fake()->create('id.pdf', 10, 'application/pdf'),
+        ])->assertCreated();
         $buyerToken = $this->postJson('/api/verification/login', [
             'challenge_token' => $registration->json('challenge_token'),
             'email_code' => $registration->json('codes.email'),
-            'sms_code' => $registration->json('codes.phone'),
         ])->assertOk()->assertJsonPath('user.assigned_roles', ['buyer'])->json('token');
         $admin = User::create([
             'first_name' => 'Admin',

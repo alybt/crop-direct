@@ -15,6 +15,7 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         // Enable cookie/session-based authentication for the Next.js SPA.
         $middleware->statefulApi();
+        $middleware->api(append: [\App\Http\Middleware\RestrictSignupSession::class]);
         $middleware->redirectGuestsTo(fn (Request $request) => $request->is('api/*') ? null : '/login');
     })
     ->withExceptions(function (Exceptions $exceptions): void {

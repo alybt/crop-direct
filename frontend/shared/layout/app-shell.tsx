@@ -8,6 +8,7 @@ import { useToast } from "@/shared/providers/toast-provider";
 import { switchRoleRequest } from "@/shared/api/auth";
 import { getErrorMessage } from "@/shared/api/client";
 import { activeNavItem, navForRole } from "@/shared/layout/nav-config";
+import { Alert } from "@/shared/ui/alert";
 import { Logo } from "@/shared/ui/logo";
 import { Avatar } from "@/shared/ui/avatar";
 import { Badge } from "@/shared/ui/badge";
@@ -17,6 +18,22 @@ import { ROLE_LABELS, VERIFICATION_LABELS, VERIFICATION_TONES } from "@/shared/c
 import { displayName } from "@/shared/lib/format";
 import { cn } from "@/shared/lib/cn";
 import { LogOut, Menu, X } from "@/shared/ui/icons";
+import type { Role } from "@/shared/types";
+
+function pendingMessageForRole(role: Role): string {
+  switch (role) {
+    case "buyer":
+      return "Your documents are being checked. You can browse the marketplace now — bidding and offers unlock after approval.";
+    case "farmer":
+      return "Your documents are being checked. You can browse the marketplace and set up your farm and costs now — listing and selling unlock after approval.";
+    case "business_owner":
+      return "Your documents are being checked. You can browse the marketplace and set up your business profile now — branches and managers unlock after approval.";
+    case "manager":
+      return "Your account is pending approval from your business owner. You will get access to your assigned branch once approved.";
+    default:
+      return "Your documents are being checked. We will notify you when your account is approved.";
+  }
+}
 
 function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   const { user, logout, setUser, refresh } = useAuth();
@@ -25,7 +42,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   const router = useRouter();
   const [signingOut, setSigningOut] = useState(false);
   const [switching, setSwitching] = useState(false);
-  const sections = navForRole(user?.role, user?.seller_status);
+  const sections = navForRole(user?.role, user?.seller_status, user?.verification);
   const showAssignedBranchLink = Boolean(user?.managed_branch_id)
     && !sections.some((section) => section.items.some((item) => item.href === "/branches"));
   const verification = user?.role === "manager"
@@ -33,6 +50,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
     : user?.verification ?? "unverified";
   const canSwitch = user?.role !== "admin" && user?.seller_status === "approved"
     && user.assigned_roles?.includes("buyer") && user.assigned_roles.includes("manager");
+
   const nextRole = user?.role === "buyer" ? "manager" : "buyer";
 
   async function handleSwitch() {
@@ -41,9 +59,16 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
       setUser(await switchRoleRequest(nextRole));
       onNavigate?.();
       router.replace("/dashboard");
-      toast({ title: nextRole === "manager" ? "Switched to Seller" : "Switched to Buyer", variant: "success" });
+      toast({
+        title: nextRole === "manager" ? "Switched to Seller" : "Switched to Buyer",
+        variant: "success",
+      });
     } catch (error) {
-      toast({ title: "Could not switch roles", description: getErrorMessage(error), variant: "error" });
+      toast({
+        title: "Could not switch roles",
+        description: getErrorMessage(error),
+        variant: "error",
+      });
       void refresh();
     } finally {
       setSwitching(false);
@@ -136,14 +161,25 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
               size="sm"
               role="switch"
               aria-label="Seller mode"
-              aria-checked={user.role === "manager"}
+              aria-checked={user?.role === "manager"}
               onClick={handleSwitch}
               loading={switching}
               disabled={signingOut}
             >
               <span>Switch to {nextRole === "manager" ? "Seller" : "Buyer"}</span>
-              <span aria-hidden="true" className={cn("relative h-4 w-7 rounded-full", user.role === "manager" ? "bg-brand-700" : "bg-stone-300")}>
-                <span className={cn("absolute left-0.5 top-0.5 h-3 w-3 rounded-full bg-white transition-transform", user.role === "manager" && "translate-x-3")} />
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "relative h-4 w-7 rounded-full",
+                  user?.role === "manager" ? "bg-brand-700" : "bg-stone-300",
+                )}
+              >
+                <span
+                  className={cn(
+                    "absolute left-0.5 top-0.5 h-3 w-3 rounded-full bg-white transition-transform",
+                    user?.role === "manager" && "translate-x-3",
+                  )}
+                />
               </span>
             </Button>
           ) : null}
@@ -174,9 +210,6 @@ function isAllowedRoute(pathname: string, role: string | undefined) {
   if (role === "admin" || role === "assistant") {
     return pathname === "/branches" || pathname.startsWith("/branches/");
   }
-  if (role === "business_owner") {
-    return pathname === "/branches" || pathname.startsWith("/branches/");
-  }
   return false;
 }
 
@@ -185,7 +218,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const current = user ? activeNavItem(pathname, user.role, user.seller_status) : undefined;
+
+  const current = user ? activeNavItem(pathname, user.role, user.seller_status, user.verification) : undefined;
   const branchId = Number(useSearchParams().get("branch_id"));
   const assigned = Boolean(user?.managed_branch_id);
   const branchWorkspace = branchId > 0
@@ -217,6 +251,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </>
     );
   }
+
+  const isStaff = user.role === "admin" || user.role === "assistant";
+  const showPendingBanner = !isStaff && user.verification === "pending";
+  const showRejectedBanner = !isStaff && user.verification === "rejected";
+  const rejectionReason = user.verification_reason ?? user.seller_rejection_reason;
 
   return (
     <div className="min-h-screen bg-stone-50">
@@ -275,7 +314,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </Link>
               <div className="hidden min-w-0 lg:block">
                 <p className="truncate text-sm font-semibold text-stone-900">
-                  {current?.label ?? "CropDirect"}
+                  {current?.label ?? "Dashboard"}
                 </p>
                 <p className="truncate text-xs text-stone-500">
                   {current?.hint ?? "Crop selling, made clear"}
@@ -297,7 +336,31 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        <main key={`${user.id}-${user.role}`} className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+        <main
+          key={`${user.id}-${user.role}`}
+          className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8"
+        >
+          {showPendingBanner ? (
+            <div className="mb-5">
+              <Alert tone="warning" title="Pending approval">
+                {pendingMessageForRole(user.role)}
+              </Alert>
+            </div>
+          ) : null}
+
+          {showRejectedBanner ? (
+            <div className="mb-5">
+              <Alert tone="error" title="Documents need attention">
+                Your documents were not accepted
+                {rejectionReason ? `: ${rejectionReason}` : "."}{" "}
+                <Link href="/profile" className="font-semibold underline underline-offset-2">
+                  Upload your documents again
+                </Link>
+                .
+              </Alert>
+            </div>
+          ) : null}
+
           {children}
         </main>
 

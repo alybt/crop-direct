@@ -6,13 +6,15 @@ import { isSupabaseConfigured, startSocialSignIn } from "@/shared/lib/supabase";
 import { Alert } from "@/shared/ui/alert";
 import { Button } from "@/shared/ui/button";
 import { Google } from "@/shared/ui/icons";
-import type { Role } from "@/shared/types";
+import type { OnboardingRole } from "@/shared/types";
 
 interface SocialSignInProps {
   /** "login" labels the button "Log in with Google"; "register" uses "Sign up". */
   mode: "login" | "register";
   /** Role applied only when the social sign-in creates a new account. */
-  role?: Extract<Role, "manager" | "buyer" | "business_owner">;
+  role?: OnboardingRole;
+  /** Optional manager invitation code preserved across the OAuth redirect. */
+  invitationCode?: string;
   /** Where to land after sign-in completes. */
   nextPath?: string;
 }
@@ -20,10 +22,8 @@ interface SocialSignInProps {
 /**
  * "Continue with Google" powered by Supabase Auth. The button is hidden until
  * NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_ANON_KEY are configured.
- * More providers (github, facebook, apple, ...) can be added here once they
- * are enabled in the Supabase dashboard.
  */
-export function SocialSignIn({ mode, role, nextPath }: SocialSignInProps) {
+export function SocialSignIn({ mode, role, invitationCode, nextPath }: SocialSignInProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -33,8 +33,7 @@ export function SocialSignIn({ mode, role, nextPath }: SocialSignInProps) {
     setLoading(true);
     setError(null);
     try {
-      // The browser leaves for Google here; the return trip lands on /auth/callback.
-      await startSocialSignIn("google", { nextPath, role });
+      await startSocialSignIn("google", { nextPath, role, invitationCode });
     } catch (reason: unknown) {
       setError(getErrorMessage(reason));
       setLoading(false);

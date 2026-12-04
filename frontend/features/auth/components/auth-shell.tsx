@@ -10,13 +10,13 @@ const highlights = [
   },
   {
     icon: ShieldCheck,
-    title: "Deal with verified buyers",
-    description: "Buyer documents are reviewed by an admin before bidding privileges are trusted.",
+    title: "Deal with verified accounts",
+    description: "Buyer, farmer, and business documents are reviewed before trading privileges unlock.",
   },
   {
     icon: Leaf,
-    title: "Built for mango farming",
-    description: "Track production costs, grade your harvest, and lock in fair prices per kilo.",
+    title: "Built for crop production",
+    description: "Track production costs, grade your harvest, and lock in fair prices per unit or kilo.",
   },
 ];
 
@@ -48,11 +48,11 @@ export function AuthShell({
             <Leaf size={13} /> Group 08 · Project viability
           </p>
           <h1 className="text-balance text-3xl font-semibold leading-tight tracking-tight xl:text-4xl">
-            From puhunan to payout, every kilo accounted for.
+            From puhunan to payout, every harvest accounted for.
           </h1>
           <p className="mt-4 text-sm leading-6 text-brand-100/90">
-            CropDirect gives mango managers a clear view of production costs, break-even price, and
-            the real profit behind each buyer offer.
+            CropDirect gives farmers, managers, and business owners a clear view of production costs,
+            break-even price, and the real profit behind each buyer offer.
           </p>
 
           <ul className="mt-8 space-y-4">
@@ -77,7 +77,7 @@ export function AuthShell({
 
         <div className="relative flex items-center gap-2 text-xs text-brand-200">
           <CheckCircle size={14} className="text-mango-300" />
-          Payments are recorded for tracking only. No money is processed in-app.
+          IDs and business papers are private and reviewed by authorized staff only.
         </div>
       </div>
 

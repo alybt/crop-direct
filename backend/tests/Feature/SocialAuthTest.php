@@ -40,17 +40,16 @@ class SocialAuthTest extends TestCase
         ]);
     }
 
-    public function test_new_social_user_is_created_and_finishes_phone_verification(): void
+    public function test_new_social_user_completes_profile_and_uploads_id_without_sms(): void
     {
+        \Illuminate\Support\Facades\Storage::fake('local');
         $this->fakeSupabaseUser();
 
-        $response = $this->postJson('/api/auth/social', ['access_token' => 'supabase-jwt']);
-
-        $response->assertOk()
-            ->assertJsonPath('verification_required', true)
-            ->assertJsonPath('flow', 'social_login')
-            ->assertJsonPath('phone_required', true)
-            ->assertJsonMissingPath('token');
+        $response = $this->postJson('/api/auth/social', ['access_token' => 'supabase-jwt'])
+            ->assertCreated()
+            ->assertJsonPath('next_step', 'personal')
+            ->assertJsonPath('skip_verification', true)
+            ->assertJsonMissingPath('challenge_token');
 
         $user = User::where('email', 'google.user@gmail.com')->firstOrFail();
         $this->assertSame('Maria', $user->first_name);
@@ -59,45 +58,54 @@ class SocialAuthTest extends TestCase
         $this->assertNotNull($user->email_verified_at);
         $this->assertNull($user->phone);
 
-        // Step 1: supply the mobile number; an SMS code is sent to it.
-        $challenge = $response->json('challenge_token');
-        $withPhone = $this->postJson('/api/verification/login', [
-            'challenge_token' => $challenge,
+        $this->withToken($response->json('token'));
+        $this->getJson('/api/branches')->assertForbidden();
+        $this->postJson('/api/register/complete-profile', [
+            'role' => 'buyer',
+            'first_name' => 'Maria',
+            'last_name' => 'Santos',
+            'birthdate' => '1990-01-01',
             'phone' => '09175551234',
-        ]);
+            'street' => 'Farm Road',
+            'barangay' => 'Central',
+            'city_municipality' => 'Ipil',
+            'province' => 'Zamboanga Sibugay',
+            'region' => 'Region IX',
+            'postal_code' => '7001',
+        ])->assertOk()->assertJsonPath('next_step', 'documents');
 
-        $withPhone->assertOk()
-            ->assertJsonPath('phone_required', false)
-            ->assertJsonPath('destination.phone', '+63 9•• ••• 1234');
+        $this->postJson('/api/register/submit')->assertUnprocessable();
+        $this->postJson('/api/documents', [
+            'document_type' => 'Passport',
+            'document_category' => 'valid_id',
+            'file' => \Illuminate\Http\UploadedFile::fake()->create('id.pdf', 10, 'application/pdf'),
+        ])->assertCreated();
 
-        // Step 2: only the SMS code is needed — the provider already verified email.
-        $verified = $this->postJson('/api/verification/login', [
-            'challenge_token' => $challenge,
-            'sms_code' => $withPhone->json('codes.phone'),
-        ]);
-
-        $verified->assertOk()->assertJsonStructure(['message', 'user', 'token']);
-
-        $user->refresh();
-        $this->assertSame('639175551234', $user->phone);
-        $this->assertNotNull($user->phone_verified_at);
-
-        $this->withHeader('Authorization', "Bearer {$verified->json('token')}")
-            ->getJson('/api/user')
-            ->assertOk()
-            ->assertJsonPath('email', 'google.user@gmail.com');
+        $finished = $this->postJson('/api/register/submit')
+            ->assertOk()->assertJsonPath('user.verification', 'pending')->assertJsonStructure(['token']);
+        $this->assertSame('639175551234', $user->refresh()->phone);
+        $this->assertNull($user->phone_verified_at);
+        $this->withToken($finished->json('token'))->getJson('/api/user')
+            ->assertOk()->assertJsonPath('email', 'google.user@gmail.com');
     }
 
-    public function test_public_social_signup_rejects_manager_role(): void
+    public function test_public_social_signup_cannot_grant_manager_role_without_invitation(): void
     {
         $this->fakeSupabaseUser();
 
-        $this->postJson('/api/auth/social', [
+        $draft = $this->postJson('/api/auth/social', [
             'access_token' => 'supabase-jwt',
             'role' => 'manager',
-        ])->assertUnprocessable()->assertJsonValidationErrors('role');
+        ])->assertCreated()->assertJsonPath('user.role', 'buyer');
 
-        $this->assertDatabaseMissing('users', ['email' => 'google.user@gmail.com']);
+        $this->withToken($draft->json('token'))->postJson('/api/register/complete-profile', [
+            'role' => 'manager',
+            'first_name' => 'Maria',
+            'last_name' => 'Santos',
+            'birthdate' => '1990-01-01',
+            'phone' => '09175551234',
+        ])->assertUnprocessable()->assertJsonValidationErrors('invitation_code');
+        $this->assertDatabaseMissing('users', ['email' => 'google.user@gmail.com', 'role' => 'manager']);
     }
 
     public function test_existing_social_user_with_phone_gets_a_token_immediately(): void
@@ -143,27 +151,18 @@ class SocialAuthTest extends TestCase
         config(['services.supabase.url' => 'https://test-project.supabase.co/rest/v1/']);
         $this->fakeSupabaseUser();
 
-        $this->postJson('/api/auth/social', ['access_token' => 'supabase-jwt'])->assertOk();
+        $this->postJson('/api/auth/social', ['access_token' => 'supabase-jwt'])->assertCreated();
 
         Http::assertSent(
             fn ($request) => $request->url() === 'https://test-project.supabase.co/auth/v1/user',
         );
     }
 
-    public function test_social_challenge_cannot_be_completed_without_the_sms_code(): void
+    public function test_fully_registered_account_cannot_restart_social_role_selection(): void
     {
-        $this->fakeSupabaseUser();
-
-        $challenge = $this->postJson('/api/auth/social', ['access_token' => 'supabase-jwt'])
-            ->json('challenge_token');
-
-        $this->postJson('/api/verification/login', [
-            'challenge_token' => $challenge,
-            'phone' => '09175551234',
-        ])->assertOk();
-
-        $this->postJson('/api/verification/login', [
-            'challenge_token' => $challenge,
-        ])->assertStatus(422)->assertJsonValidationErrors('sms_code');
+        $user = User::where('role', 'buyer')->firstOrFail();
+        $this->withToken($user->createToken('test')->plainTextToken)
+            ->postJson('/api/register/complete-profile', ['role' => 'business_owner'])
+            ->assertForbidden();
     }
 }

@@ -228,7 +228,7 @@ class ManagerOnboardingController extends Controller
     private function assign(Branch $branch, User $candidate, User $actor): void
     {
         $this->checkEligibility($candidate, $branch);
-        $branch->forceFill(['manager_id' => $candidate->id, 'manager_can_sell' => false])->save();
+        $branch->forceFill(['manager_id' => $candidate->id, 'manager_can_sell' => false, 'invitation_code' => null, 'invitation_expires_at' => null])->save();
         $this->record($branch, $candidate->id, $actor, 'assigned');
     }
 

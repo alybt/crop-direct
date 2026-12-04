@@ -2,13 +2,13 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Offer;
 use App\Models\Listing;
 use App\Models\Branch;
 use App\Services\OfferMatchmakerService;
+use App\Models\Offer;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -57,7 +57,12 @@ class OfferController extends Controller
     public function store(Request $request): JsonResponse
     {
         $buyer = $request->user();
-        abort_unless($buyer->activeRole() === 'buyer', 403);
+        abort_unless($buyer->activeRole() === 'buyer', 403, 'Only buyer accounts can submit offers.');
+        abort_unless(
+            $buyer->isApproved(),
+            403,
+            'Your buyer account is pending approval. You can browse listings now, and bidding unlocks once approved.',
+        );
 
         $validated = $request->validate([
             'listing_id' => 'required|exists:listings,id',
@@ -126,6 +131,13 @@ class OfferController extends Controller
     {
         $user = $request->user();
         abort_unless($user->activeRole() === 'buyer' || $offer->listing?->visibleToSeller($user), 403);
+        if ($user->activeRole() === 'buyer') {
+            abort_unless(
+                $user->isApproved(),
+                403,
+                'Your buyer account must be approved before you can modify offers.',
+            );
+        }
         abort_unless(Offer::visibleTo($user)->whereKey($offer->id)->exists(), 404);
 
         $validated = $user->activeRole() !== 'buyer'

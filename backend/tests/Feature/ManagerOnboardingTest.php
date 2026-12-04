@@ -14,6 +14,61 @@ class ManagerOnboardingTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_signup_code_requires_branch_owner_review_and_keeps_selling_locked(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('local');
+        [$owner, $branch, $otherBranch] = $this->business('signup-owner@example.test');
+        [$otherOwner] = $this->business('other-signup-owner@example.test');
+
+        Sanctum::actingAs($owner);
+        $code = $this->postJson("/api/branches/{$branch->id}/regenerate-invite")
+            ->assertOk()->json('invitation_code');
+        $this->postJson('/api/invitations/verify', ['invitation_code' => $code])
+            ->assertOk()->assertJsonPath('branch.id', $branch->id);
+
+        $this->app['auth']->forgetGuards();
+        $registered = $this->postJson('/api/register', [
+            'first_name' => 'Ari',
+            'last_name' => 'Manager',
+            'birthdate' => '1990-01-01',
+            'email' => 'invited-manager@example.test',
+            'phone' => '09181234567',
+            'password' => 'secret123',
+            'password_confirmation' => 'secret123',
+            'verify_channel' => 'phone',
+            'role' => 'manager',
+            'invitation_code' => $code,
+        ])->assertCreated();
+        $manager = User::findOrFail($registered->json('user.id'));
+
+        $this->withToken($registered->json('token'))->postJson('/api/documents', [
+            'document_type' => 'Passport',
+            'document_category' => 'valid_id',
+            'file' => \Illuminate\Http\UploadedFile::fake()->create('id.pdf', 10, 'application/pdf'),
+        ])->assertCreated();
+        $this->postJson('/api/verification/login', [
+            'challenge_token' => $registered->json('challenge_token'),
+            'channel' => 'phone',
+            'code' => $registered->json('codes.phone'),
+        ])->assertOk()->assertJsonPath('user.verification', 'pending');
+
+        $review = "/api/branches/{$branch->id}/managers/{$manager->id}/review";
+        Sanctum::actingAs($manager->fresh());
+        $this->getJson("/api/branches/{$branch->id}")->assertForbidden();
+        Sanctum::actingAs($otherOwner);
+        $this->patchJson($review, ['status' => 'approved'])->assertForbidden();
+        Sanctum::actingAs($owner);
+        $this->patchJson($review, ['status' => 'approved'])->assertOk()
+            ->assertJsonPath('branch.manager_id', $manager->id)
+            ->assertJsonPath('branch.invitation_code', null);
+        $this->assertFalse((bool) $branch->fresh()->manager_can_sell);
+
+        Sanctum::actingAs($manager->fresh());
+        $this->getJson("/api/branches/{$branch->id}")->assertOk();
+        $this->getJson("/api/branches/{$otherBranch->id}")->assertForbidden();
+        $this->assertFalse($manager->fresh()->sellerApproved());
+    }
+
     public function test_owned_branch_review_and_business_wide_cooldown(): void
     {
         [$owner, $first, $second] = $this->business('owner@example.test');

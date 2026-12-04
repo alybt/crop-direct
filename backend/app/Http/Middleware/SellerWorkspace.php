@@ -17,9 +17,16 @@ use Symfony\Component\HttpFoundation\Response;
 
 class SellerWorkspace
 {
+    /** Routes blocked for Pending Farmers (farm & cost setup stays open; selling stays locked). */
+    private const SELLING_ROUTE_PREFIXES = [
+        'listings.',
+        'local-buys.',
+    ];
+
     public function handle(Request $request, Closure $next): Response
     {
         $user = $request->user();
+        $role = $user->activeRole();
         $route = $request->route();
         $cycles = [];
         foreach ($route->parameters() as $record) {
@@ -76,25 +83,6 @@ class SellerWorkspace
             return $next($request);
         }
 
-        // Handle Business Owner for branch-owned stock (e.g., listing creation)
-        if ($user->activeRole() === 'business_owner' && $user->verification === 'verified') {
-            $ownedBranchIds = $user->ownedBranches()->whereHas('farmBusiness', fn ($b) => $b->where('owner_user_id', $user->id))->pluck('id')->all();
-            if (!empty($ownedBranchIds)) {
-                // Check if all cycles belong to owned branches
-                $unauthorizedCycles = collect($cycles)->filter(fn ($cycle) => !in_array((int) $cycle->branch_id, $ownedBranchIds));
-                abort_unless($unauthorizedCycles->isEmpty(), 403, 'Stock does not belong to your authorized branch.');
-
-                // Use the first branch_id as authorized_branch_id
-                $branchId = collect($cycles)->pluck('branch_id')->filter()->first();
-                if ($branchId) {
-                    $branch = Branch::findOrFail((int) $branchId);
-                    $request->attributes->set('authorized_branch_id', (int) $branchId);
-                    $request->attributes->set('authorized_business_id', (int) $branch->farm_business_id);
-                    return $next($request);
-                }
-            }
-        }
-
         if ($user->activeRole() === 'admin') {
             abort_if(str_starts_with((string) $route->getName(), 'workers.'), 403);
             return $next($request);
@@ -108,7 +96,21 @@ class SellerWorkspace
             return $next($request);
         }
 
-        abort_unless($user->actingAsSeller(), 403, 'Switch to an approved Seller account.');
+        // Solo Farmer / Seller: can set up farm & costs while Pending, cannot list or sell until Approved.
+        if ($role === 'farmer' && $user->canManageFarmSetup()) {
+            $routeName = (string) ($request->route()?->getName() ?? '');
+            foreach (self::SELLING_ROUTE_PREFIXES as $prefix) {
+                if (str_starts_with($routeName, $prefix)) {
+                    abort(
+                        403,
+                        'Your account is pending approval. You can set up your farm and costs now, but listing and selling unlock after approval.',
+                    );
+                }
+            }
+        } else {
+            abort_unless($user->actingAsSeller(), 403, 'An approved seller account is required.');
+        }
+
         $request->attributes->set('seller_id', $user->id);
 
         if ($route->parameter('worker')?->business_id !== null
@@ -123,19 +125,22 @@ class SellerWorkspace
             }
         }
 
-        if ($request->has('farmer_id') && !$request->isMethod('GET')) {
+        if ($request->has('farmer_id') && ! $request->isMethod('GET')) {
             abort_unless((string) $request->input('farmer_id') === (string) $user->id, 403);
         }
-        if (!$request->isMethod('GET') && $request->has('cycle_id')) {
+
+        if (! $request->isMethod('GET') && $request->has('cycle_id')) {
             $cycleId = $request->validate(['cycle_id' => 'required|integer'])['cycle_id'];
             abort_unless(Cycle::whereKey($cycleId)->whereNull('branch_id')->where('farmer_id', $user->id)->exists(), 403);
         }
-        if (!$request->isMethod('GET') && $request->has('stock_id')) {
+
+        if (! $request->isMethod('GET') && $request->has('stock_id')) {
             $stockId = $request->validate(['stock_id' => 'required|integer'])['stock_id'];
             abort_unless(Stock::whereKey($stockId)
                 ->whereHas('cycle', fn ($cycle) => $cycle->whereNull('branch_id')->where('farmer_id', $user->id))->exists(), 403);
         }
-        if (!$request->isMethod('GET') && $request->has('expense_id')) {
+
+        if (! $request->isMethod('GET') && $request->has('expense_id')) {
             $expenseId = $request->validate(['expense_id' => 'required|integer'])['expense_id'];
             abort_unless(Expense::whereKey($expenseId)->whereHas('cycle', fn ($cycle) => $cycle->whereNull('branch_id')->where('farmer_id', $user->id))->exists(), 403);
         }

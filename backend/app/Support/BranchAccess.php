@@ -53,6 +53,8 @@ class BranchAccess
         $owner = $branch->owner;
         return $owner?->role === 'business_owner' && $owner->verification === 'verified'
             && (int) $branch->farmBusiness?->owner_user_id === (int) $branch->owner_id
-            && ((int) $branch->owner_id === $user->id || ((int) $branch->manager_id === $user->id && ($user->activeRole() !== 'buyer' || ! $user->sellerApproved())));
+            && ((int) $branch->owner_id === $user->id || ((int) $branch->manager_id === $user->id
+                && ($user->invited_branch_id === null || $user->isApproved())
+                && ($user->activeRole() !== 'buyer' || ! $user->sellerApproved())));
     }
 }

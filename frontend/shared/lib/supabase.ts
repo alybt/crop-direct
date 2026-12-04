@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import type { OnboardingRole } from "@/shared/types";
 
 const supabaseUrl = (() => {
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL) return undefined;
@@ -31,16 +32,19 @@ export function getSupabase(): SupabaseClient | null {
  */
 export async function startSocialSignIn(
   provider: "google" | "github" | "facebook" | "apple",
-  options: { nextPath?: string; role?: "manager" | "buyer" | "business_owner" } = {},
+  options: { nextPath?: string; role?: OnboardingRole; invitationCode?: string } = {},
 ): Promise<void> {
   const supabase = getSupabase();
   if (!supabase) {
-    throw new Error("Social sign-in is not configured. Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY.");
+    throw new Error(
+      "Social sign-in is not configured. Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY.",
+    );
   }
 
   const params = new URLSearchParams();
   if (options.nextPath && options.nextPath.startsWith("/")) params.set("next", options.nextPath);
   if (options.role) params.set("role", options.role);
+  if (options.invitationCode?.trim()) params.set("invite", options.invitationCode.trim());
   const query = params.toString();
   const redirectTo = `${window.location.origin}/auth/callback${query ? `?${query}` : ""}`;
 

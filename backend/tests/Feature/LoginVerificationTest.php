@@ -17,8 +17,9 @@ class LoginVerificationTest extends TestCase
         $this->seed(DatabaseSeeder::class);
     }
 
-    public function test_registration_sends_both_codes_and_issues_token_after_verification(): void
+    public function test_registration_uploads_documents_and_verifies_one_contact_before_review(): void
     {
+        \Illuminate\Support\Facades\Storage::fake('local');
         $registered = $this->postJson('/api/register', [
             'first_name' => 'Ana',
             'last_name' => 'Reyes',
@@ -26,53 +27,64 @@ class LoginVerificationTest extends TestCase
             'email' => 'ana@example.com',
             'phone' => '09181234567',
             'password' => 'secret123',
+            'password_confirmation' => 'secret123',
             'role' => 'business_owner',
             'company_name' => 'Farm Group',
-            'business_type' => 'Farm',
-            'tin_dti_number' => '123456789',
+            'business_type' => 'Farm Group / Association',
+            'registration_number' => '123456789',
+            'tin' => '123456789',
             'street' => 'Farm Road',
             'barangay' => 'Central',
             'city_municipality' => 'Ipil',
             'province' => 'Zamboanga Sibugay',
             'region' => 'Region IX',
             'postal_code' => '7001',
-        ]);
+        ])->assertCreated()
+            ->assertJsonPath('user.verification', 'unverified')
+            ->assertJsonPath('next_step', 'documents')
+            ->assertJsonMissingPath('codes');
 
-        $registered->assertCreated()
-            ->assertJsonPath('verification_required', true)
-            ->assertJsonPath('flow', 'register')
-            ->assertJsonPath('destination.phone', '+63 9•• ••• 4567')
-            ->assertJsonMissingPath('token');
+        $this->withToken($registered->json('token'));
+        $this->postJson('/api/register/submit')->assertUnprocessable();
+        foreach (['valid_id', 'business_paper'] as $category) {
+            $this->postJson('/api/documents', [
+                'document_type' => $category,
+                'document_category' => $category,
+                'file' => \Illuminate\Http\UploadedFile::fake()->create('document.pdf', 10, 'application/pdf'),
+            ])->assertCreated();
+        }
 
         $challenge = $registered->json('challenge_token');
-        $codes = $registered->json('codes');
-        $this->assertArrayHasKey('email', $codes);
-        $this->assertArrayHasKey('phone', $codes);
+        $sent = $this->postJson('/api/verification/send', [
+            'challenge_token' => $challenge,
+            'channel' => 'email',
+        ])->assertOk()->assertJsonMissingPath('codes.phone');
+        $code = $sent->json('codes.email');
 
-        $wrongCode = $codes['email'] === '999999' ? '888888' : '999999';
         $this->postJson('/api/verification/login', [
             'challenge_token' => $challenge,
-            'email_code' => $wrongCode,
-            'sms_code' => $codes['phone'],
-        ])->assertStatus(422);
+            'channel' => 'email',
+            'code' => $code === '999999' ? '888888' : '999999',
+        ])->assertUnprocessable();
 
         $verified = $this->postJson('/api/verification/login', [
             'challenge_token' => $challenge,
-            'email_code' => $codes['email'],
-            'sms_code' => $codes['phone'],
-        ]);
-
-        $verified->assertOk()->assertJsonStructure(['message', 'user', 'token']);
+            'channel' => 'email',
+            'code' => $code,
+        ])->assertOk()->assertJsonPath('user.verification', 'pending')->assertJsonStructure(['token']);
 
         $user = User::where('email', 'ana@example.com')->firstOrFail();
         $this->assertNotNull($user->email_verified_at);
-        $this->assertNotNull($user->phone_verified_at);
+        $this->assertNull($user->phone_verified_at);
         $this->assertSame('639181234567', $user->phone);
 
-        $this->withHeader('Authorization', "Bearer {$verified->json('token')}")
-            ->getJson('/api/user')
-            ->assertOk()
-            ->assertJsonPath('email', 'ana@example.com');
+        $this->withToken($verified->json('token'))->getJson('/api/user')
+            ->assertOk()->assertJsonPath('email', 'ana@example.com');
+        $admin = User::where('role', 'admin')->firstOrFail();
+        $this->app['auth']->forgetGuards();
+        $this->withToken($admin->createToken('test')->plainTextToken)
+            ->patchJson("/api/account-verifications/{$user->id}", ['status' => 'approved'])
+            ->assertOk()->assertJsonPath('user.verification', 'verified');
     }
 
     public function test_a_verification_challenge_can_only_be_used_once(): void
@@ -84,17 +96,25 @@ class LoginVerificationTest extends TestCase
             'email' => 'lito@example.com',
             'phone' => '09191112222',
             'password' => 'secret123',
+            'password_confirmation' => 'secret123',
+            'verify_channel' => 'email',
             'role' => 'buyer',
+            'street' => 'Farm Road',
+            'barangay' => 'Central',
+            'city_municipality' => 'Ipil',
+            'province' => 'Zamboanga Sibugay',
+            'region' => 'Region IX',
+            'postal_code' => '7001',
         ])->assertCreated();
 
         $payload = [
             'challenge_token' => $registered->json('challenge_token'),
             'email_code' => $registered->json('codes.email'),
-            'sms_code' => $registered->json('codes.phone'),
         ];
 
-        $this->postJson('/api/verification/login', $payload)->assertOk();
-        $this->postJson('/api/verification/login', $payload)->assertStatus(422);
+        $this->postJson('/api/verification/login', $payload)->assertOk()
+            ->assertJsonPath('contact_verified', true)->assertJsonMissingPath('token');
+        $this->postJson('/api/verification/login', $payload)->assertUnprocessable();
     }
 
     public function test_passwordless_login_with_email_code(): void
@@ -143,6 +163,26 @@ class LoginVerificationTest extends TestCase
             'challenge_token' => $request->json('challenge_token'),
             'code' => $request->json('codes.phone'),
         ])->assertOk()->assertJsonStructure(['token']);
+    }
+
+    public function test_trusted_device_survives_logout_without_extending_expiry(): void
+    {
+        $credentials = ['email' => 'buyer@cropdirect.ph', 'password' => 'password123'];
+        $challenge = $this->postJson('/api/login', $credentials)->assertOk();
+        $session = $this->postJson('/api/verification/login', [
+            'challenge_token' => $challenge->json('challenge_token'),
+            'email_code' => $challenge->json('codes.email'),
+        ])->assertOk();
+
+        $user = User::where('email', $credentials['email'])->firstOrFail();
+        $expiresAt = $user->trustedDevices()->sole()->expires_at;
+        $this->withToken($session->json('token'))->postJson('/api/logout')->assertOk();
+
+        $this->travel(5)->days();
+        $this->app['auth']->forgetGuards();
+        $this->postJson('/api/login', [...$credentials, 'device_token' => $session->json('device_token')])
+            ->assertOk()->assertJsonStructure(['token', 'device_token'])->assertJsonMissingPath('challenge_token');
+        $this->assertTrue($user->trustedDevices()->sole()->expires_at->equalTo($expiresAt));
     }
 
     public function test_resend_issues_a_fresh_code(): void

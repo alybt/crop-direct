@@ -17,15 +17,37 @@ class Document extends Model
     protected $fillable = [
         'user_id',
         'document_type',
+        'document_category',
+        'notes',
+        'file_path',
+        'original_name',
+        'mime_type',
+        'file_size',
         'status',
         'verified_at',
+        'uploaded_at',
+    ];
+
+    protected $hidden = [
+        'file_path',
+    ];
+
+    protected $appends = [
+        'has_file',
     ];
 
     protected function casts(): array
     {
         return [
+            'file_size' => 'integer',
             'verified_at' => 'datetime',
+            'uploaded_at' => 'datetime',
         ];
+    }
+
+    public function getHasFileAttribute(): bool
+    {
+        return ! empty($this->file_path);
     }
 
     public function user(): BelongsTo

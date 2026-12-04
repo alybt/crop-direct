@@ -5,17 +5,21 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { getErrorMessage } from "@/shared/api/client";
 import { isVerificationChallenge } from "@/shared/api/auth";
-import { saveVerificationChallenge } from "@/shared/lib/verification-challenge";
+import {
+  saveOnboardingDraft,
+  saveVerificationChallenge,
+} from "@/shared/lib/verification-challenge";
 import { getSupabase } from "@/shared/lib/supabase";
 import { Alert } from "@/shared/ui/alert";
 import { Button } from "@/shared/ui/button";
 import { ArrowLeft, Loader } from "@/shared/ui/icons";
-import type { Role } from "@/shared/types";
+import type { OnboardingRole } from "@/shared/types";
 
 /**
- * Landing page for the Supabase OAuth redirect. Exchanges the Supabase
- * session for a CropDirect token (or a phone-verification challenge for
- * brand-new accounts), then forwards to /verify or the requested page.
+ * Landing page for the Supabase OAuth redirect. Exchanges the Supabase session
+ * for a CropDirect token:
+ * - Completed accounts go straight to their destination (Google already verified email).
+ * - New/draft accounts save onboarding state and resume Steps 3–5 on /register (skipping Step 6).
  */
 export function SocialCallback() {
   const { socialLogin, setUser } = useAuth();
@@ -32,13 +36,19 @@ export function SocialCallback() {
       const nextParam = params.get("next");
       const nextPath = nextParam && nextParam.startsWith("/") ? nextParam : "/dashboard";
       const roleParam = params.get("role");
+      const inviteParam = params.get("invite") ?? undefined;
       const role =
-        roleParam === "manager" || roleParam === "buyer" || roleParam === "business_owner"
-          ? (roleParam as Extract<Role, "manager" | "buyer" | "business_owner">)
+        roleParam === "buyer" ||
+        roleParam === "farmer" ||
+        roleParam === "business_owner" ||
+        roleParam === "manager"
+          ? (roleParam as OnboardingRole)
           : undefined;
 
       if (params.get("error")) {
-        setError(params.get("error_description") ?? "The social sign-in was cancelled. Please try again.");
+        setError(
+          params.get("error_description") ?? "The social sign-in was cancelled. Please try again.",
+        );
         return;
       }
 
@@ -48,7 +58,6 @@ export function SocialCallback() {
         return;
       }
 
-      // supabase-js picks up the tokens/code from the redirect URL automatically.
       let { data } = await supabase.auth.getSession();
       if (!data.session) {
         const code = params.get("code");
@@ -68,8 +77,20 @@ export function SocialCallback() {
         role,
       });
 
-      // CropDirect keeps its own session token; drop the Supabase one locally.
       await supabase.auth.signOut({ scope: "local" }).catch(() => undefined);
+
+      // New or unfinished Google account: continue Steps 3–5 on /register (Step 6 is skipped).
+      if (response.onboarding_required && response.user) {
+        saveOnboardingDraft({
+          user: response.user,
+          nextStep: response.next_step ?? "personal",
+          skipVerification: response.skip_verification ?? true,
+          invitationCode: inviteParam,
+          nextPath,
+        });
+        router.replace("/register?resume=google");
+        return;
+      }
 
       if (isVerificationChallenge(response)) {
         saveVerificationChallenge(response, nextPath);

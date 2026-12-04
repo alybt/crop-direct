@@ -41,7 +41,7 @@ class HarvestListingController extends Controller
     public function interest(Request $request, Listing $listing): JsonResponse
     {
         $buyer = $request->user();
-        abort_unless($buyer->activeRole() === 'buyer' && $buyer->verification === 'verified', 403);
+        abort_unless($buyer->activeRole() === 'buyer' && $buyer->isApproved(), 403);
 
         DB::transaction(function () use ($buyer, $listing) {
             $listing = Listing::query()->lockForUpdate()->findOrFail($listing->id);
