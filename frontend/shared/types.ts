@@ -32,6 +32,8 @@ export interface User extends BusinessProfileFields {
   primary_role?: Role;
   active_role?: Role;
   assigned_roles?: Role[];
+  available_roles?: Role[];
+  can_sell?: boolean;
   seller_status?: SellerStatus;
   seller_rejection_reason?: string | null;
   verification?: string | null;

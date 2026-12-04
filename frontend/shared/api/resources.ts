@@ -145,6 +145,24 @@ export function getBranch(id: number): Promise<Branch> {
   return getOne<Branch>(`/api/branches/${id}`);
 }
 
+/** Manager/seller accounts the signed-in business owner has created. */
+export type BranchManager = User & { branches_count?: number };
+
+export function listBranchManagers(): Promise<BranchManager[]> {
+  return getList<BranchManager>("/api/branches/managers");
+}
+
+export function createBranchManager(payload: {
+  first_name: string;
+  middle_name?: string | null;
+  last_name: string;
+  email: string;
+  phone?: string | null;
+  password: string;
+}): Promise<BranchManager> {
+  return postOne<BranchManager>("/api/branches/managers", payload);
+}
+
 export function createBranch(payload: {
   name: string;
   address?: string | null;

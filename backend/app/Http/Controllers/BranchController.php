@@ -101,7 +101,7 @@ class BranchController extends Controller
         $validated = $request->validate([
             'name' => 'required|string|max:150',
             'address' => 'nullable|string|max:255',
-            'manager_id' => ['nullable', $this->managerRule()],
+            'manager_id' => ['nullable', $this->managerRule($user)],
             'owner_id' => [$this->isAdmin($user) ? 'required' : 'sometimes', $this->ownerRule()],
         ]);
 
@@ -109,6 +109,9 @@ class BranchController extends Controller
         $validated['owner_id'] = $this->isAdmin($user)
             ? $validated['owner_id']
             : $user->id;
+        $validated['farm_business_id'] = FarmBusiness::where('owner_user_id', $validated['owner_id'])
+            ->orderBy('id')
+            ->value('id');
 
         $branch = Branch::create($validated);
 
@@ -131,7 +134,7 @@ class BranchController extends Controller
         $validated = $request->validate([
             'name' => 'sometimes|required|string|max:150',
             'address' => 'nullable|string|max:255',
-            'manager_id' => ['nullable', $this->managerRule()],
+            'manager_id' => ['nullable', $this->managerRule($user)],
             'owner_id' => ['sometimes', $this->ownerRule()],
         ]);
 
@@ -273,9 +276,18 @@ class BranchController extends Controller
         return $user->actingAsSeller();
     }
 
-    private function managerRule(): \Illuminate\Validation\Rules\Exists
+    private function managerRule(User $actor): \Illuminate\Validation\Rules\Exists
     {
-        return Rule::exists('users', 'id')->where(function ($query) {
+        return Rule::exists('users', 'id')->where(function ($query) use ($actor) {
+            // A business owner may only assign managers they created, or ones
+            // already leading one of their branches. Admins may assign anyone.
+            if ($this->isBusinessOwner($actor)) {
+                $query->where(fn ($scope) => $scope->where('created_by_owner_id', $actor->id)
+                    ->orWhereExists(fn ($led) => $led->selectRaw('1')->from('branches')
+                        ->whereColumn('branches.manager_id', 'users.id')
+                        ->where('branches.owner_id', $actor->id)));
+            }
+
             $query->whereExists(fn ($applications) => $applications->selectRaw('1')
                 ->from('seller_applications')->whereColumn('seller_applications.user_id', 'users.id')
                 ->where('seller_applications.status', 'approved'))

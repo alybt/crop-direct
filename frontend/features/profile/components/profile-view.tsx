@@ -8,7 +8,7 @@ import { useAuth } from "@/shared/providers/auth-provider";
 import { useToast } from "@/shared/providers/toast-provider";
 import { useAsync } from "@/shared/hooks/use-async";
 import { useToday } from "@/shared/hooks/use-today";
-import { createDocument, listDocuments, updateUser } from "@/shared/api/resources";
+import { listDocuments, updateUser } from "@/shared/api/resources";
 import { getErrorMessage } from "@/shared/api/client";
 import {
   businessProfileFromUser,
@@ -18,7 +18,6 @@ import {
 } from "@/shared/lib/business-profile";
 import type { BusinessProfileFields, DocumentRecord } from "@/shared/types";
 import {
-  DOCUMENT_TYPES,
   ROLE_LABELS,
   ROLE_TONES,
   VERIFICATION_LABELS,
@@ -31,7 +30,7 @@ import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Avatar } from "@/shared/ui/avatar";
 import { BusinessFields, type BusinessFieldKey } from "@/shared/ui/business-fields";
-import { Field, Input, Select } from "@/shared/ui/input";
+import { Field, Input } from "@/shared/ui/input";
 import { PersonalNameFields } from "@/shared/ui/personal-name-fields";
 import { Modal } from "@/shared/ui/modal";
 import { Alert } from "@/shared/ui/alert";
@@ -46,7 +45,6 @@ import {
   Mail,
   MapPin,
   Pencil,
-  Plus,
   RefreshCw,
   ShieldCheck,
   UserCircle,
@@ -57,8 +55,6 @@ export function ProfileView() {
   const { user, refresh } = useAuth();
   const { toast } = useToast();
   const [editing, setEditing] = useState(false);
-  const [docOpen, setDocOpen] = useState(false);
-
   const { data: documents, loading, error, refetch } = useAsync<DocumentRecord[]>(
     () => (user ? listDocuments({ user_id: user.id }) : Promise.resolve([])),
     [user?.id],
@@ -79,10 +75,6 @@ export function ProfileView() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [savingPassword, setSavingPassword] = useState(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
-
-  const [documentType, setDocumentType] = useState<string>(DOCUMENT_TYPES[0]);
-  const [savingDocument, setSavingDocument] = useState(false);
-  const [documentError, setDocumentError] = useState<string | null>(null);
 
   useEffect(() => {
     setFirstName(user?.first_name ?? "");
@@ -171,39 +163,12 @@ export function ProfileView() {
     }
   }
 
-  async function submitDocument() {
-    setSavingDocument(true);
-    setDocumentError(null);
-    try {
-      await createDocument({
-        user_id: currentUser.id,
-        document_type: documentType,
-        status: "pending",
-      });
-      if (verification !== "verified") {
-        await updateUser(currentUser.id, { verification: "pending" });
-        await refresh();
-      }
-      setDocOpen(false);
-      refetch();
-      toast({
-        title: "Document submitted",
-        description: "An administrator will review it shortly.",
-        variant: "success",
-      });
-    } catch (reason: unknown) {
-      setDocumentError(getErrorMessage(reason));
-    } finally {
-      setSavingDocument(false);
-    }
-  }
-
   return (
     <div className="space-y-6">
       <PageHeader
         eyebrow="Account"
         title="Your profile"
-        description="Keep your contact details accurate and submit verification documents for marketplace trust."
+        description="Keep your contact details accurate and review your verification status."
         actions={
           <>
             <Button variant="outline" size="sm" onClick={refetch}>
@@ -357,12 +322,9 @@ export function ProfileView() {
               <div>
                 <CardTitle>Verification documents</CardTitle>
                 <p className="mt-1 text-sm text-stone-500">
-                  Buyers need an approved document to bid; business owners need one before managing branches.
+                  Documents submitted for administrator review appear here.
                 </p>
               </div>
-              <Button size="sm" onClick={() => setDocOpen(true)}>
-                <Plus size={14} /> Submit document
-              </Button>
             </CardHeader>
             <CardContent className="space-y-3">
               {loading && !documents ? (
@@ -370,13 +332,8 @@ export function ProfileView() {
               ) : (documents ?? []).length === 0 ? (
                 <EmptyState
                   icon={<FileText size={22} />}
-                  title="No documents submitted"
-                  description="Add a government ID, business permit, or other supporting document."
-                  action={
-                    <Button size="sm" onClick={() => setDocOpen(true)}>
-                      <Plus size={14} /> Submit document
-                    </Button>
-                  }
+                  title="No documents on file"
+                  description="Verification documents will appear here after they are submitted for review."
                 />
               ) : (
                 (documents ?? []).map((document) => (
@@ -429,7 +386,6 @@ export function ProfileView() {
             </CardHeader>
             <CardContent className="space-y-3">
               {[
-                { title: "Submit", text: "Upload a document type that proves your identity or business." },
                 { title: "Review", text: "An administrator checks the document and approves or rejects it." },
                 {
                   title: "Bid or manage",
@@ -495,43 +451,6 @@ export function ProfileView() {
               required={needsBusinessDetails}
             />
           </div>
-        </div>
-      </Modal>
-
-      <Modal
-        open={docOpen}
-        onClose={() => setDocOpen(false)}
-        title="Submit a verification document"
-        description="Choose the document type you are submitting. An administrator will review it for buying or business approval."
-        footer={
-          <>
-            <Button variant="outline" onClick={() => setDocOpen(false)} disabled={savingDocument}>
-              Cancel
-            </Button>
-            <Button onClick={submitDocument} loading={savingDocument}>
-              <Plus size={15} /> Submit for review
-            </Button>
-          </>
-        }
-      >
-        <div className="space-y-4">
-          {documentError ? <Alert tone="error">{documentError}</Alert> : null}
-          <Field label="Document type" required>
-            <Select
-              value={documentType}
-              onChange={(event) => setDocumentType(event.target.value)}
-            >
-              {DOCUMENT_TYPES.map((type) => (
-                <option key={type} value={type}>
-                  {type}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Alert tone="info" title="No file upload in this demo">
-            This records the document type for administrator review. The Laravel API stores document
-            metadata only, not file attachments.
-          </Alert>
         </div>
       </Modal>
     </div>

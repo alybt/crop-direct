@@ -4,6 +4,7 @@ use Illuminate\Support\Facades\Route;
 
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BranchController;
+use App\Http\Controllers\BranchManagerController;
 use App\Http\Controllers\StatusChangeLogController;
 use App\Http\Controllers\DiscountVerificationController;
 use App\Http\Controllers\AppNotificationController;
@@ -170,6 +171,9 @@ Route::post('payrex/webhook', [PayrexController::class, 'webhook']);
 */
 Route::apiResource('users', UserController::class)->except(['destroy'])->middleware('auth:sanctum');
 Route::middleware('auth:sanctum')->group(function () {
+    // Owner-created manager accounts (declared before the branches resource).
+    Route::get('branches/managers', [BranchManagerController::class, 'index']);
+    Route::post('branches/managers', [BranchManagerController::class, 'store']);
     Route::patch('branches/{branch}/status', [BranchController::class, 'updateStatus']);
     Route::get('branches/{branch}/status-logs', [BranchController::class, 'statusLogs']);
     Route::patch('cycles/{cycle}/status', [CycleController::class, 'updateStatus']);

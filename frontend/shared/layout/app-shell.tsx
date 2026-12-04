@@ -14,9 +14,11 @@ import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { PageLoading } from "@/shared/ui/spinner";
 import { ROLE_LABELS, VERIFICATION_LABELS, VERIFICATION_TONES } from "@/shared/constants";
+import { buttonClasses } from "@/shared/ui/button-styles";
 import { displayName } from "@/shared/lib/format";
 import { cn } from "@/shared/lib/cn";
-import { LogOut, Menu, X } from "@/shared/ui/icons";
+import type { Role } from "@/shared/types";
+import { ChevronDown, LogOut, Menu, X } from "@/shared/ui/icons";
 
 function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   const { user, logout, setUser, refresh } = useAuth();
@@ -25,21 +27,23 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   const router = useRouter();
   const [signingOut, setSigningOut] = useState(false);
   const [switching, setSwitching] = useState(false);
-  const sections = navForRole(user?.role, user?.seller_status);
+  const sections = navForRole(user?.role, user?.seller_status, user?.can_sell);
   const verification = user?.role === "manager"
-    ? user.seller_status === "approved" ? "verified" : user.seller_status === "revoked" ? "rejected" : user.seller_status ?? "unverified"
+    ? user.can_sell ? "verified" : user.seller_status === "approved" ? "verified" : user.seller_status === "revoked" ? "rejected" : user.seller_status ?? "unverified"
     : user?.verification ?? "unverified";
-  const canSwitch = user?.role !== "admin" && user?.seller_status === "approved"
-    && user.assigned_roles?.includes("buyer") && user.assigned_roles.includes("manager");
-  const nextRole = user?.role === "buyer" ? "manager" : "buyer";
+  const availableRoles = (user?.available_roles ?? (user ? [user.role] : [])).filter(
+    (role): role is Extract<Role, "business_owner" | "buyer" | "manager"> =>
+      role === "business_owner" || role === "buyer" || role === "manager",
+  );
 
-  async function handleSwitch() {
+  async function handleSwitch(role: Extract<Role, "business_owner" | "buyer" | "manager">) {
+    if (role === user?.role) return;
     setSwitching(true);
     try {
-      setUser(await switchRoleRequest(nextRole));
+      setUser(await switchRoleRequest(role));
       onNavigate?.();
       router.replace("/dashboard");
-      toast({ title: nextRole === "manager" ? "Switched to Seller" : "Switched to Buyer", variant: "success" });
+      toast({ title: `Switched to ${ROLE_LABELS[role]}`, variant: "success" });
     } catch (error) {
       toast({ title: "Could not switch roles", description: getErrorMessage(error), variant: "error" });
       void refresh();
@@ -121,23 +125,44 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
               </p>
             </div>
           </div>
-          {canSwitch ? (
-            <Button
-              className="mt-2 w-full justify-between"
-              variant="outline"
-              size="sm"
-              role="switch"
-              aria-label="Seller mode"
-              aria-checked={user.role === "manager"}
-              onClick={handleSwitch}
-              loading={switching}
-              disabled={signingOut}
-            >
-              <span>Switch to {nextRole === "manager" ? "Seller" : "Buyer"}</span>
-              <span aria-hidden="true" className={cn("relative h-4 w-7 rounded-full", user.role === "manager" ? "bg-brand-700" : "bg-stone-300")}>
-                <span className={cn("absolute left-0.5 top-0.5 h-3 w-3 rounded-full bg-white transition-transform", user.role === "manager" && "translate-x-3")} />
-              </span>
-            </Button>
+          {availableRoles.length > 1 ? (
+            <details className="group relative mt-2">
+              <summary
+                className={buttonClasses({
+                  variant: "outline",
+                  size: "sm",
+                  className: "w-full cursor-pointer list-none justify-between",
+                })}
+                aria-label={`Choose role. Current role: ${user ? ROLE_LABELS[user.role] : "unknown"}`}
+                aria-disabled={switching || signingOut}
+              >
+                <span>Switch role</span>
+                <ChevronDown size={14} className="transition-transform group-open:rotate-180" />
+              </summary>
+              <div className="absolute bottom-full z-50 mb-1 w-full rounded-xl border border-stone-200 bg-white p-1.5 shadow-lg">
+                {availableRoles.map((role) => (
+                  <button
+                    key={role}
+                    type="button"
+                    className={cn(
+                      "w-full rounded-lg px-3 py-2 text-left text-xs font-medium transition",
+                      role === user?.role
+                        ? "bg-brand-50 text-brand-800"
+                        : "text-stone-600 hover:bg-stone-50 hover:text-stone-900",
+                    )}
+                    aria-current={role === user?.role ? "true" : undefined}
+                    disabled={switching || signingOut || role === user?.role}
+                    onClick={(event) => {
+                      event.currentTarget.closest("details")?.removeAttribute("open");
+                      void handleSwitch(role);
+                    }}
+                  >
+                    {ROLE_LABELS[role]}
+                    {role === user?.role ? " · Current" : ""}
+                  </button>
+                ))}
+              </div>
+            </details>
           ) : null}
           <div className="mt-2.5 flex items-center justify-between gap-2">
             <Badge tone={VERIFICATION_TONES[verification] ?? "stone"} dot>
@@ -177,7 +202,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const current = user ? activeNavItem(pathname, user.role, user.seller_status) : undefined;
+  const current = user ? activeNavItem(pathname, user.role, user.seller_status, user.can_sell) : undefined;
   const routeAllowed = Boolean(current) || isAllowedRoute(pathname, user?.role);
 
   useEffect(() => {
