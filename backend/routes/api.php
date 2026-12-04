@@ -32,6 +32,7 @@ use App\Http\Controllers\LocalBuyController;
 use App\Http\Controllers\ListingController;
 use App\Http\Controllers\OfferController;
 use App\Http\Controllers\DealController;
+use App\Http\Controllers\AdminMarketplaceController;
 use App\Http\Controllers\DealDeliveryController;
 use App\Http\Controllers\DealInstallmentController;
 use App\Http\Controllers\AdjustmentController;
@@ -100,6 +101,20 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::patch('/role-assignments/{roleUser}', [RoleAssignmentController::class, 'review']);
     });
 });
+
+/*
+|--------------------------------------------------------------------------
+| Admin Marketplace Operations
+|--------------------------------------------------------------------------
+*/
+Route::middleware(['auth:sanctum', 'can:administer-accounts'])
+    ->prefix('admin/marketplace')
+    ->group(function () {
+        Route::get('edits', [AdminMarketplaceController::class, 'edits']);
+        Route::patch('listings/{listing}', [AdminMarketplaceController::class, 'updateListing']);
+        Route::post('offers/{offer}/reject', [AdminMarketplaceController::class, 'rejectOffer']);
+        Route::patch('deals/{deal}/terms', [AdminMarketplaceController::class, 'updateDealTerms']);
+    });
 
 /*
 |--------------------------------------------------------------------------
@@ -189,6 +204,7 @@ Route::apiResource('crop-varieties', CropVarietyController::class)->parameters([
 Route::get('yield-calculation-models', [YieldCalculationModelController::class, 'index']);
 Route::get('yield-calculation-models/{yieldCalculationModel}', [YieldCalculationModelController::class, 'show']);
 Route::middleware('auth:sanctum')->group(function () {
+    Route::post('yield-calculation-models/import', [YieldCalculationModelController::class, 'importArtifact']);
     Route::post('yield-calculation-models', [YieldCalculationModelController::class, 'store']);
     Route::match(['put','patch'], 'yield-calculation-models/{yieldCalculationModel}', [YieldCalculationModelController::class, 'update']);
     Route::delete('yield-calculation-models/{yieldCalculationModel}', [YieldCalculationModelController::class, 'destroy']);
@@ -228,14 +244,16 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::delete('listings/{listing}', [ListingController::class, 'destroy']);
 });
 Route::apiResource('offers', OfferController::class)->middleware('auth:sanctum');
-Route::apiResource('deals', DealController::class);
+Route::apiResource('deals', DealController::class)->middleware(['auth:sanctum', TransactionAccess::class]);
 Route::apiResource('deal-deliveries', DealDeliveryController::class)
-    ->parameters(['deal-deliveries' => 'dealDelivery']);
+    ->parameters(['deal-deliveries' => 'dealDelivery'])
+    ->middleware(['auth:sanctum', TransactionAccess::class]);
 Route::apiResource('deal-installments', DealInstallmentController::class)
-    ->parameters(['deal-installments' => 'dealInstallment']);
-Route::apiResource('adjustments', AdjustmentController::class);
-Route::apiResource('deal-inspections', DealInspectionController::class);
-Route::apiResource('payments', PaymentController::class);
+    ->parameters(['deal-installments' => 'dealInstallment'])
+    ->middleware(['auth:sanctum', TransactionAccess::class]);
+Route::apiResource('adjustments', AdjustmentController::class)->middleware(['auth:sanctum', TransactionAccess::class]);
+Route::apiResource('deal-inspections', DealInspectionController::class)->middleware(['auth:sanctum', TransactionAccess::class]);
+Route::apiResource('payments', PaymentController::class)->middleware(['auth:sanctum', TransactionAccess::class]);
 
 // Messaging & Communication
 Route::apiResource('chats', ChatController::class);
@@ -273,6 +291,7 @@ Route::get('yield-forecast-settings', [YieldForecastSettingController::class, 's
 Route::put('yield-forecast-settings', [YieldForecastSettingController::class, 'update'])
     ->middleware(['auth:sanctum', 'can:administer-accounts']);
 Route::middleware('auth:sanctum')->group(function () {
+    Route::post('harvest-yield-references/import', [HarvestYieldReferenceController::class, 'importCsv']);
     Route::post('harvest-yield-references', [HarvestYieldReferenceController::class, 'store']);
     Route::match(['put','patch'], 'harvest-yield-references/{harvestYieldReference}', [HarvestYieldReferenceController::class, 'update']);
     Route::patch('harvest-yield-references/{harvestYieldReference}/validate', [HarvestYieldReferenceController::class, 'validateReference']);

@@ -24,7 +24,7 @@ export function BusinessFields({
         <p className="text-sm font-semibold text-stone-900">Company / farm group &amp; address</p>
         <p className="mt-1 text-xs text-stone-500">
           {required
-            ? "Required for sellers and business owners. One company per account; use branches for additional sites."
+            ? "Required for sellers and business owners. Each account belongs to one company, and multiple accounts can share it. Use branches for additional sites."
             : "Optional — you can add these details later from your profile."}
         </p>
       </div>

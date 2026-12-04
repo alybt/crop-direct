@@ -1,4 +1,4 @@
-import type { Cycle } from "@/shared/types";
+import type { CropAgronomyProfile, Cycle, YieldReferenceSummary } from "@/shared/types";
 import { CYCLE_STATUS_LABELS, CYCLE_STATUS_TONES } from "@/shared/constants";
 import { dateLabel, num, plainNumber, titleCase } from "@/shared/lib/format";
 
@@ -63,6 +63,8 @@ export interface CycleCropQuantity {
   quantity: number | null;
   varietyId: number | null;
   varietyName: string | null;
+  yieldReferenceSummary: YieldReferenceSummary | null;
+  agronomyProfile: CropAgronomyProfile | null;
 }
 
 /**
@@ -74,6 +76,7 @@ export function cycleCropQuantities(cycle: Cycle): CycleCropQuantity[] {
   const rows = cycle.crops ?? [];
   if (rows.length === 0) {
     if (!cycle.crop_id && !cycle.crop) return [];
+    const profile = cycle.crop?.agronomy_profile ?? cycle.crop?.agronomyProfile ?? null;
     return [
       {
         cropId: cycle.crop_id || cycle.crop?.id || 0,
@@ -81,17 +84,24 @@ export function cycleCropQuantities(cycle: Cycle): CycleCropQuantity[] {
         quantity: cycle.tree_count == null ? null : num(cycle.tree_count),
         varietyId: cycle.crop?.crop_variety_id ?? cycle.crop?.variety?.id ?? null,
         varietyName: cycle.crop?.variety?.name ?? null,
+        yieldReferenceSummary: profile?.yield_reference_summary ?? null,
+        agronomyProfile: profile,
       },
     ];
   }
 
-  return rows.map((row) => ({
-    cropId: row.pivot?.crop_id ?? row.id,
-    name: row.crop_name ?? cropName(cycle),
-    quantity: row.pivot?.quantity == null ? null : num(row.pivot.quantity),
-    varietyId: row.crop_variety_id ?? row.variety?.id ?? null,
-    varietyName: row.variety?.name ?? null,
-  }));
+  return rows.map((row) => {
+    const profile = row.agronomy_profile ?? row.agronomyProfile ?? null;
+    return {
+      cropId: row.pivot?.crop_id ?? row.id,
+      name: row.crop_name ?? cropName(cycle),
+      quantity: row.pivot?.quantity == null ? null : num(row.pivot.quantity),
+      varietyId: row.crop_variety_id ?? row.variety?.id ?? null,
+      varietyName: row.variety?.name ?? null,
+      yieldReferenceSummary: profile?.yield_reference_summary ?? null,
+      agronomyProfile: profile,
+    };
+  });
 }
 
 /** Every crop that should see this cycle in crop-scoped dropdowns. */

@@ -182,7 +182,7 @@ At inspection the buyer can accept a trip or the whole lot with **sira** (damage
    - Cycle-scoped economics, deal status mix, and profit-share display; platform-wide verification counts stay visible.
 7. **Manage yield forecasting** at `/admin/yield-references`.
    - Enable or disable the forecast and set how many completed harvest records are needed before the trend model is used.
-   - Add and validate general (no region/season) crop references in `kg/tree` or `kg/plant`; forecasts use these when a manager has no matching completed harvest history.
+   - Add and validate general (no region/season) crop references in `kg/tree`, `kg/plant`, `kg/plant/year`, `kg/plant/cycle`, or `kg/ha`. Validated references sync into the matching crop variety's agronomy profile (`yield_reference_summary`), which is the source of truth for both yield prediction and manager forecasts. Prediction prefers per-cycle, then per-plant, then per-plant/year references; per-hectare references are converted using the profile's plants-per-hectare. The profile's own min/max yield fields remain a fallback until references are validated.
 8. **Coordinate and maintain profile**.
    - `/messages` for conversations.
    - `/profile` for account details.

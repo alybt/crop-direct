@@ -1,6 +1,7 @@
 import { api } from "@/shared/api/client";
 import type {
   Adjustment,
+  AdminMarketplaceEdit,
   Branch,
   BusinessProfileFields,
   ChatMessage,
@@ -25,6 +26,7 @@ import type {
   Listing,
   LocalBuy,
   Offer,
+  PersonalAddressFields,
   PayrexCheckoutResponse,
   Payment,
   ProductionStage,
@@ -98,7 +100,7 @@ export function updateUser(id: number, payload: Partial<User> & { password?: str
   return patchOne<User>(`/api/users/${id}`, payload);
 }
 
-export function createUser(payload: BusinessProfileFields & {
+export function createUser(payload: BusinessProfileFields & PersonalAddressFields & {
   first_name: string;
   middle_name?: string | null;
   last_name: string;
@@ -107,6 +109,7 @@ export function createUser(payload: BusinessProfileFields & {
   password: string;
   role: Role;
   verification?: string | null;
+  company_id?: number | null;
 }): Promise<User> {
   return postOne<User>("/api/users", payload);
 }
@@ -274,6 +277,14 @@ export function deleteCropVariety(id: number): Promise<void> {
 
 export function listYieldCalculationModels(params?: Params): Promise<YieldCalculationModel[]> {
   return getList<YieldCalculationModel>("/api/yield-calculation-models", params);
+}
+
+export function importYieldCalculationModelArtifact(
+  file: File,
+): Promise<{ created: number; updated: number; total: number }> {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  return postForm("/api/yield-calculation-models/import", form);
 }
 
 export function createYieldCalculationModel(payload: {
@@ -616,6 +627,41 @@ export function updateOffer(id: number, payload: Partial<Offer>): Promise<Offer>
 
 export function deleteOffer(id: number): Promise<void> {
   return remove(`/api/offers/${id}`);
+}
+
+export function adminUpdateListing(
+  id: number,
+  payload: {
+    asking_price_per_kg?: number;
+    is_transportation_avail?: boolean;
+    status?: string;
+    reason: string;
+  },
+): Promise<Listing> {
+  return patchOne<Listing>(`/api/admin/marketplace/listings/${id}`, payload);
+}
+
+export function adminRejectOffer(id: number, reason: string): Promise<Offer> {
+  return postOne<Offer>(`/api/admin/marketplace/offers/${id}/reject`, { reason });
+}
+
+export function adminUpdateDealTerms(
+  id: number,
+  payload: {
+    delivery_date?: string | null;
+    due_date?: string | null;
+    payment_terms?: string | null;
+    reason: string;
+  },
+): Promise<Deal> {
+  return patchOne<Deal>(`/api/admin/marketplace/deals/${id}/terms`, payload);
+}
+
+export async function listAdminMarketplaceEdits(): Promise<AdminMarketplaceEdit[]> {
+  const { data } = await api.get<{ data: AdminMarketplaceEdit[] }>("/api/admin/marketplace/edits", {
+    params: { per_page: 50 },
+  });
+  return data.data;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1010,6 +1056,14 @@ export function deleteProductionTemplate(id: number): Promise<void> {
 
 export function listHarvestYieldReferences(params?: Params): Promise<HarvestYieldReference[]> {
   return getList<HarvestYieldReference>("/api/harvest-yield-references", params);
+}
+
+export function importHarvestYieldReferencesCsv(
+  file: File,
+): Promise<{ imported: number; updated: number; total: number }> {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  return postForm("/api/harvest-yield-references/import", form);
 }
 
 export function createHarvestYieldReference(payload: Partial<HarvestYieldReference>): Promise<HarvestYieldReference> {

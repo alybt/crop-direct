@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { useToast } from "@/shared/providers/toast-provider";
 import { useAsync } from "@/shared/hooks/use-async";
 import { getErrorMessage } from "@/shared/api/client";
-import { createHarvestYieldReference, deleteHarvestYieldReference, getYieldForecastSettings, listCrops, listHarvestYieldReferences, updateHarvestYieldReference, updateYieldForecastSettings, validateHarvestYieldReference } from "@/shared/api/resources";
+import { createHarvestYieldReference, deleteHarvestYieldReference, getYieldForecastSettings, importHarvestYieldReferencesCsv, listCrops, listHarvestYieldReferences, updateHarvestYieldReference, updateYieldForecastSettings, validateHarvestYieldReference } from "@/shared/api/resources";
 import type { HarvestYieldReference, YieldForecastSettings } from "@/shared/types";
 import { num, plainNumber } from "@/shared/lib/format";
 import { PageHeader } from "@/shared/ui/page-header";
@@ -20,8 +20,61 @@ import { Modal } from "@/shared/ui/modal";
 import { CheckCircle, Leaf, Pencil, Plus, RefreshCw, Trash } from "@/shared/ui/icons";
 
 const empty = { crop_id: "", crop_name: "", variety_name: "", region: "", season: "", min_yield: "", max_yield: "", avg_yield: "", yield_unit: "kg/ha", source: "", notes: "" };
+const YIELD_CSV_COLUMNS = [
+  "id",
+  "crop_id",
+  "crop_variety_id",
+  "crop_name",
+  "variety_name",
+  "region",
+  "season",
+  "min_yield",
+  "max_yield",
+  "avg_yield",
+  "yield_unit",
+  "source",
+  "is_validated",
+  "notes",
+] as const;
 
-function YieldForecastControls({ canManage }: { canManage: boolean }) {
+function csvCell(value: unknown): string {
+  return `"${String(value ?? "").replace(/"/g, '""')}"`;
+}
+
+function yieldReferencesCsv(references: HarvestYieldReference[]): string {
+  const rows = references.map((reference) => [
+    reference.id,
+    reference.crop_id,
+    reference.crop_variety_id,
+    reference.crop_name,
+    reference.variety_name,
+    reference.region,
+    reference.season,
+    reference.min_yield,
+    reference.max_yield,
+    reference.avg_yield,
+    reference.yield_unit,
+    reference.source,
+    reference.is_validated,
+    reference.notes,
+  ]);
+  return `\uFEFF${[
+    YIELD_CSV_COLUMNS.join(","),
+    ...rows.map((row) => row.map(csvCell).join(",")),
+  ].join("\r\n")}`;
+}
+
+function YieldForecastControls({
+  canManage,
+  onImportCsv,
+  onExportCsv,
+  importing,
+}: {
+  canManage: boolean;
+  onImportCsv: () => void;
+  onExportCsv: () => void;
+  importing: boolean;
+}) {
   const { toast } = useToast();
   const {
     data: settings,
@@ -150,6 +203,25 @@ function YieldForecastControls({ canManage }: { canManage: boolean }) {
             ) : null}
           </>
         ) : null}
+        {canManage ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-stone-200 pt-4">
+            <div>
+              <p className="text-sm font-medium text-stone-900">Yield learning data</p>
+              <p className="mt-1 text-xs text-stone-500">
+                Import or download the yield-reference dataset as CSV. Imported rows need validation;
+                blank IDs add rows, existing IDs update them. This is data, not a model file.
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" onClick={onExportCsv}>
+                Download CSV
+              </Button>
+              <Button size="sm" loading={importing} onClick={onImportCsv}>
+                Import CSV
+              </Button>
+            </div>
+          </div>
+        ) : null}
       </CardContent>
     </Card>
   );
@@ -163,6 +235,8 @@ export function HarvestYieldReferencesView({ embedded = false }: { embedded?: bo
   const [form, setForm] = useState(empty);
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [importing, setImporting] = useState(false);
+  const csvInputRef = useRef<HTMLInputElement>(null);
 
   const { data, loading, error, refetch, setData } = useAsync(() => listHarvestYieldReferences(), []);
   const { data: crops } = useAsync(() => listCrops(), []);
@@ -203,6 +277,36 @@ export function HarvestYieldReferencesView({ embedded = false }: { embedded?: bo
     finally { setBusyId(null); }
   }
 
+  async function importCsv(file: File) {
+    setImporting(true);
+    try {
+      const result = await importHarvestYieldReferencesCsv(file);
+      void refetch();
+      toast({
+        title: "Yield data imported",
+        description: `${result.imported} added, ${result.updated} updated. Imported or changed rows require validation.`,
+        variant: "success",
+      });
+    } catch (reason: unknown) {
+      toast({ title: "Could not import CSV", description: getErrorMessage(reason), variant: "error" });
+    } finally {
+      setImporting(false);
+      if (csvInputRef.current) csvInputRef.current.value = "";
+    }
+  }
+
+  function downloadCsv() {
+    const blob = new Blob([yieldReferencesCsv(data ?? [])], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "yield-reference-training-data.csv";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+
   const actions = <><Button variant="outline" size="sm" onClick={refetch}><RefreshCw size={14} /> Refresh</Button><Button size="sm" onClick={openCreate}><Plus size={14} /> Add reference</Button></>;
 
   return (
@@ -219,7 +323,22 @@ export function HarvestYieldReferencesView({ embedded = false }: { embedded?: bo
         <PageHeader eyebrow="Administration" title="Yield Prediction" description="Validated harvest yield references by crop, variety, region, and season." actions={actions} />
       )}
       {error ? <Alert tone="error" title="Could not load">{error}</Alert> : null}
-      <YieldForecastControls canManage={canManageForecast} />
+      <input
+        ref={csvInputRef}
+        type="file"
+        accept=".csv,text/csv"
+        className="hidden"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (file) void importCsv(file);
+        }}
+      />
+      <YieldForecastControls
+        canManage={canManageForecast}
+        importing={importing}
+        onImportCsv={() => csvInputRef.current?.click()}
+        onExportCsv={downloadCsv}
+      />
       <Alert tone="info" title="Feed yield prediction with validated data">
         Add a general (no region or season) yield reference using <strong>kg/tree</strong> or{" "}
         <strong>kg/plant</strong>, then validate it. Per-plant references are used when there is no

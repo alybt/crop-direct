@@ -3,7 +3,10 @@
 namespace App\Models;
 
 use App\Support\PersonalName;
+use App\Support\PersonalAddress;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -25,6 +28,23 @@ class User extends Authenticatable
         'middle_name',
         'last_name',
         'birthdate',
+        'email',
+        'phone',
+        'password',
+        'role',
+        'verification',
+        'email_verified_at',
+        'phone_verified_at',
+        'company_id',
+        'personal_street',
+        'personal_barangay',
+        'personal_city_municipality',
+        'personal_province',
+        'personal_region',
+        'personal_postal_code',
+    ];
+
+    protected $appends = [
         'company_name',
         'business_type',
         'tin_dti_number',
@@ -34,19 +54,19 @@ class User extends Authenticatable
         'province',
         'region',
         'postal_code',
-        'email',
-        'phone',
-        'password',
-        'role',
-        'verification',
-        'email_verified_at',
-        'phone_verified_at',
     ];
 
     protected $hidden = [
         'password',
         'remember_token',
         'active_role',
+        'company',
+        'personal_street',
+        'personal_barangay',
+        'personal_city_municipality',
+        'personal_province',
+        'personal_region',
+        'personal_postal_code',
     ];
 
     protected function casts(): array
@@ -58,6 +78,56 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'phone_verified_at' => 'datetime',
         ];
+    }
+
+    public function company(): BelongsTo
+    {
+        return $this->belongsTo(FarmBusiness::class, 'company_id');
+    }
+
+    protected function companyName(): Attribute
+    {
+        return Attribute::get(fn () => $this->company?->business_name);
+    }
+
+    protected function businessType(): Attribute
+    {
+        return Attribute::get(fn () => $this->company?->business_type);
+    }
+
+    protected function tinDtiNumber(): Attribute
+    {
+        return Attribute::get(fn () => $this->company?->tin_dti_number);
+    }
+
+    protected function street(): Attribute
+    {
+        return Attribute::get(fn () => $this->company?->street);
+    }
+
+    protected function barangay(): Attribute
+    {
+        return Attribute::get(fn () => $this->company?->barangay);
+    }
+
+    protected function cityMunicipality(): Attribute
+    {
+        return Attribute::get(fn () => $this->company?->municipality);
+    }
+
+    protected function province(): Attribute
+    {
+        return Attribute::get(fn () => $this->company?->province);
+    }
+
+    protected function region(): Attribute
+    {
+        return Attribute::get(fn () => $this->company?->region);
+    }
+
+    protected function postalCode(): Attribute
+    {
+        return Attribute::get(fn () => $this->company?->postal_code);
     }
 
     public function getFullNameAttribute(): string
@@ -113,12 +183,24 @@ class User extends Authenticatable
         return $this->activeRole() === 'manager' && $this->sellerApproved();
     }
 
-    public function accountDetails(): array
+    public function accountDetails(bool $includePersonalAddress = true): array
     {
-        $this->loadMissing('sellerApplication');
+        $this->loadMissing(['sellerApplication', 'company']);
 
-        return [
+        $details = [
             ...$this->attributesToArray(),
+            'company' => $this->company?->only([
+                'id',
+                'business_name',
+                'business_type',
+                'tin_dti_number',
+                'street',
+                'barangay',
+                'municipality',
+                'province',
+                'region',
+                'postal_code',
+            ]),
             'role' => $this->activeRole(),
             'active_role' => $this->activeRole(),
             'primary_role' => $this->role,
@@ -126,6 +208,12 @@ class User extends Authenticatable
             'seller_status' => $this->sellerApplication?->status ?? 'not_applied',
             'seller_rejection_reason' => $this->sellerApplication?->reason,
         ];
+
+        if ($includePersonalAddress) {
+            $details += $this->only(array_keys(PersonalAddress::FIELDS));
+        }
+
+        return $details;
     }
 
     public function cycles(): HasMany

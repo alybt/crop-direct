@@ -3,6 +3,7 @@ import { api, ensureCsrfCookie, TOKEN_KEY } from "@/shared/api/client";
 export const DEVICE_TOKEN_KEY = "cropdirect_device_token";
 import type {
   BusinessProfileFields,
+  PersonalAddressFields,
   Role,
   RoleAssignment,
   SellerApplication,
@@ -17,7 +18,7 @@ export interface LoginPayload {
   device_token?: string;
 }
 
-export interface RegisterPayload extends BusinessProfileFields {
+export interface RegisterPayload extends BusinessProfileFields, PersonalAddressFields {
   first_name: string;
   middle_name?: string;
   last_name: string;

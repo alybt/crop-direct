@@ -65,6 +65,8 @@ class PaymentController extends Controller
 
     public function update(Request $request, Payment $payment): JsonResponse
     {
+        $this->ensureManualPayment($payment);
+
         $validated = $request->validate([
             'deal_id_local_id' => 'sometimes|required|exists:deals,id',
             'payment_type' => 'nullable|string|max:50',
@@ -109,6 +111,8 @@ class PaymentController extends Controller
 
     public function destroy(Payment $payment): JsonResponse
     {
+        $this->ensureManualPayment($payment);
+
         $this->deleteProofFile($payment);
         $payment->delete();
 
@@ -143,6 +147,13 @@ class PaymentController extends Controller
         $disk = Storage::disk('public');
         if ($disk->exists($payment->proof_path)) {
             $disk->delete($payment->proof_path);
+        }
+    }
+
+    private function ensureManualPayment(Payment $payment): void
+    {
+        if ($payment->payrex_checkout_id || $payment->payrex_payment_intent_id || $payment->payrex_payment_id) {
+            abort(409, 'PayRex payment records cannot be edited or deleted. Record a separate correction instead.');
         }
     }
 }

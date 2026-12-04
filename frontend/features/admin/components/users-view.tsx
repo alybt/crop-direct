@@ -9,18 +9,30 @@ import {
   createUser,
   deleteUser,
   listDocuments,
+  listFarmBusinesses,
   listUsers,
   updateDocument,
   updateUser,
 } from "@/shared/api/resources";
 import { getErrorMessage } from "@/shared/api/client";
 import {
-  businessProfileFromUser,
+  businessProfileFromFarmBusiness,
   businessProfilePayload,
   hasBusinessProfile,
   isBusinessProfileComplete,
 } from "@/shared/lib/business-profile";
-import type { BusinessProfileFields, DocumentRecord, Role, User } from "@/shared/types";
+import {
+  personalAddressFromUser,
+  personalAddressPayload,
+} from "@/shared/lib/personal-address";
+import type {
+  BusinessProfileFields,
+  DocumentRecord,
+  FarmBusiness,
+  PersonalAddressFields,
+  Role,
+  User,
+} from "@/shared/types";
 import {
   DOCUMENT_TYPES,
   ROLE_LABELS,
@@ -35,6 +47,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { BusinessFields, type BusinessFieldKey } from "@/shared/ui/business-fields";
+import { PersonalAddressInputs, type PersonalAddressKey } from "@/shared/ui/personal-address-fields";
 import { Field, Input, Select } from "@/shared/ui/input";
 import { PersonalNameFields } from "@/shared/ui/personal-name-fields";
 import { Modal } from "@/shared/ui/modal";
@@ -78,6 +91,7 @@ function getReviewStatus(item: User, userDocuments: DocumentRecord[]): ReviewSta
 interface UsersData {
   users: User[];
   documents: DocumentRecord[];
+  businesses: FarmBusiness[];
 }
 
 export function UsersView() {
@@ -93,13 +107,18 @@ export function UsersView() {
   const [busyId, setBusyId] = useState<number | null>(null);
 
   const { data, loading, error, refetch } = useAsync<UsersData>(async () => {
-    if (!user || !isStaff) return { users: [], documents: [] };
-    const [users, documents] = await Promise.all([listUsers(), listDocuments()]);
-    return { users, documents };
+    if (!user || !isStaff) return { users: [], documents: [], businesses: [] };
+    const [users, documents, businesses] = await Promise.all([
+      listUsers(),
+      listDocuments(),
+      listFarmBusinesses(),
+    ]);
+    return { users, documents, businesses };
   }, [user?.id, user?.role, isStaff]);
 
   const users = useMemo(() => data?.users ?? [], [data]);
   const documents = useMemo(() => data?.documents ?? [], [data]);
+  const businesses = useMemo(() => data?.businesses ?? [], [data]);
 
   const visibleDocuments = useMemo(
     () =>
@@ -141,7 +160,7 @@ export function UsersView() {
   };
   const companies = useMemo(
     () =>
-      [...new Set(users.map((item) => item.company_name?.trim()).filter((name): name is string => Boolean(name)))]
+      [...new Set(users.map((item) => item.company?.business_name?.trim()).filter((name): name is string => Boolean(name)))]
         .sort((a, b) => a.localeCompare(b)),
     [users],
   );
@@ -151,12 +170,12 @@ export function UsersView() {
     return [...users]
       .filter((item) => tab === "all" || reviewStatuses.get(item.id) === tab)
       .filter((item) => roleFilter === "all" || (item.assigned_roles ?? [item.role]).includes(roleFilter))
-      .filter((item) => companyFilter === "all" || item.company_name?.trim() === companyFilter)
+      .filter((item) => companyFilter === "all" || item.company?.business_name?.trim() === companyFilter)
       .filter((item) => {
         if (!query) return true;
         return (
           displayName(item).toLowerCase().includes(query) ||
-          (item.company_name ?? "").toLowerCase().includes(query) ||
+          (item.company?.business_name ?? "").toLowerCase().includes(query) ||
           item.email.toLowerCase().includes(query)
         );
       })
@@ -390,7 +409,7 @@ export function UsersView() {
                       <TD>
                         <p className="font-semibold text-stone-900">{displayName(item)}</p>
                         <p className="text-[11px] text-stone-400">
-                          {item.company_name ? `${item.company_name} · ` : ""}
+                          {item.company?.business_name ? `${item.company.business_name} · ` : ""}
                           {item.email}
                         </p>
                       </TD>
@@ -495,8 +514,10 @@ export function UsersView() {
       <UserFormModal
         open={creating || Boolean(editing)}
         user={editing}
+        businesses={businesses}
         documents={editing ? documentsByUser.get(editing.id) ?? [] : []}
         canEditRole={isAdmin}
+        canManageCompany={isAdmin}
         onClose={() => {
           setCreating(false);
           setEditing(null);
@@ -604,15 +625,19 @@ function DocumentReviewModal({
 function UserFormModal({
   open,
   user,
+  businesses,
   documents,
   canEditRole,
+  canManageCompany,
   onClose,
   onSaved,
 }: {
   open: boolean;
   user: User | null;
+  businesses: FarmBusiness[];
   documents: DocumentRecord[];
   canEditRole: boolean;
+  canManageCompany: boolean;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -627,13 +652,41 @@ function UserFormModal({
   const [verification, setVerification] = useState("unverified");
   const [password, setPassword] = useState("");
   const [business, setBusiness] = useState<BusinessProfileFields>({});
+  const [companySelection, setCompanySelection] = useState("create");
+  const [personalAddress, setPersonalAddress] = useState<PersonalAddressFields>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const needsBusinessDetails = role === "manager" || role === "business_owner";
+  const businessesWithOwners = businesses.filter((business) => business.owner_user_id !== null);
+  const selectedBusiness = businessesWithOwners.find(
+    (business) => String(business.id) === companySelection,
+  );
 
   function updateBusiness(key: BusinessFieldKey, value: string) {
     setBusiness((current) => ({ ...current, [key]: value }));
+  }
+
+  function updatePersonalAddress(key: PersonalAddressKey, value: string) {
+    setPersonalAddress((current) => ({ ...current, [key]: value }));
+  }
+
+  function copyPersonalAddressToBusiness() {
+    setBusiness((current) => ({
+      ...current,
+      street: personalAddress.personal_street ?? "",
+      barangay: personalAddress.personal_barangay ?? "",
+      city_municipality: personalAddress.personal_city_municipality ?? "",
+      province: personalAddress.personal_province ?? "",
+      region: personalAddress.personal_region ?? "",
+      postal_code: personalAddress.personal_postal_code ?? "",
+    }));
+  }
+
+  function selectCompany(value: string) {
+    setCompanySelection(value);
+    const selected = businesses.find((item) => String(item.id) === value);
+    setBusiness(value === "create" ? {} : businessProfileFromFarmBusiness(selected));
   }
 
   // Reset the form whenever a different user is opened.
@@ -646,10 +699,20 @@ function UserFormModal({
     setEmail(user?.email ?? "");
     setRole(user?.primary_role ?? user?.role ?? "buyer");
     setVerification(user?.verification ?? "unverified");
-    setBusiness(businessProfileFromUser(user ?? {}));
+    setCompanySelection(
+      user?.company_id
+        ? String(user.company_id)
+        : user
+          ? canManageCompany
+            ? "none"
+            : "create"
+          : "create",
+    );
+    setBusiness(businessProfileFromFarmBusiness(user?.company));
+    setPersonalAddress(personalAddressFromUser(user ?? {}));
     setPassword("");
     setError(null);
-  }, [open, user]);
+  }, [open, user, canManageCompany]);
 
   async function handleSave() {
     if (!firstName.trim() || !lastName.trim() || !email.trim()) {
@@ -660,7 +723,18 @@ function UserFormModal({
       setError("Set a password with at least 6 characters.");
       return;
     }
-    if (needsBusinessDetails && !isBusinessProfileComplete(business)) {
+    const shouldSubmitBusinessProfile = user
+      ? companySelection !== "none"
+      : role === "business_owner" || (role === "buyer" && hasBusinessProfile(business));
+    if (!user && role === "manager" && !selectedBusiness) {
+      setError("Select an existing business with a business owner for this manager.");
+      return;
+    }
+    if (
+      (user && needsBusinessDetails && !shouldSubmitBusinessProfile) ||
+      ((!user && role === "business_owner") && !isBusinessProfileComplete(business)) ||
+      (user && needsBusinessDetails && !isBusinessProfileComplete(business))
+    ) {
       setError("Complete all company/farm group and address fields for this role.");
       return;
     }
@@ -675,9 +749,18 @@ function UserFormModal({
           last_name: lastName.trim(),
           birthdate: birthdate || null,
           email: email.trim(),
+          ...personalAddressPayload(personalAddress),
           ...(canEditRole ? { role } : {}),
           verification,
-          ...(hasBusinessProfile(business) || !needsBusinessDetails
+          ...(canManageCompany
+            ? {
+                company_id:
+                  companySelection === "none" || companySelection === "create"
+                    ? null
+                    : Number(companySelection),
+              }
+            : {}),
+          ...(shouldSubmitBusinessProfile && (hasBusinessProfile(business) || needsBusinessDetails)
             ? businessProfilePayload(business)
             : {}),
           ...(password ? { password } : {}),
@@ -693,7 +776,11 @@ function UserFormModal({
           password,
           role,
           verification,
-          ...businessProfilePayload(business),
+          ...(role === "manager" && selectedBusiness
+            ? { company_id: selectedBusiness.id }
+            : {}),
+          ...personalAddressPayload(personalAddress),
+          ...(shouldSubmitBusinessProfile ? businessProfilePayload(business) : {}),
         });
         toast({ title: "User created", variant: "success" });
       }
@@ -753,7 +840,19 @@ function UserFormModal({
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Role" required>
             {canEditRole ? (
-              <Select value={role} onChange={(event) => setRole(event.target.value as Role)}>
+              <Select
+                value={role}
+                onChange={(event) => {
+                  const nextRole = event.target.value as Role;
+                  setRole(nextRole);
+                  if (!user) {
+                    setCompanySelection(
+                      nextRole === "manager" ? "" : nextRole === "business_owner" ? "create" : "none",
+                    );
+                    setBusiness({});
+                  }
+                }}
+              >
                 {!user || (user.primary_role ?? user.role) === "manager" ? <option value="manager">{ROLE_LABELS.manager}</option> : null}
                 <option value="buyer">{ROLE_LABELS.buyer}</option>
                 <option value="business_owner">{ROLE_LABELS.business_owner}</option>
@@ -775,12 +874,119 @@ function UserFormModal({
           </Field>
         </div>
         <div className="border-t border-stone-200 pt-4">
-          <BusinessFields
-            values={business}
-            onChange={updateBusiness}
-            required={needsBusinessDetails}
-          />
+          <PersonalAddressInputs values={personalAddress} onChange={updatePersonalAddress} />
         </div>
+        {user ? (
+          <div className="border-t border-stone-200 pt-4">
+            {canManageCompany ? (
+              <Field label="Company">
+                <Select value={companySelection} onChange={(event) => selectCompany(event.target.value)}>
+                  <option value="none">No company assigned</option>
+                  <option value="create">Create a new company</option>
+                  {businesses.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.business_name}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            ) : null}
+            {companySelection !== "none" ? (
+              <div className={canManageCompany ? "mt-4" : ""}>
+                {role !== "manager" ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="mb-4"
+                    onClick={copyPersonalAddressToBusiness}
+                  >
+                    Copy personal address
+                  </Button>
+                ) : null}
+                <BusinessFields
+                  values={business}
+                  onChange={updateBusiness}
+                  required={needsBusinessDetails}
+                />
+              </div>
+            ) : needsBusinessDetails ? (
+              <p className="mt-3 text-xs text-stone-500">
+                This role requires an assigned company or a new company profile.
+              </p>
+            ) : null}
+          </div>
+        ) : role === "manager" ? (
+          <div className="space-y-4 border-t border-stone-200 pt-4">
+            <Field label="Business with an owner" required>
+              <Select
+                value={companySelection}
+                onChange={(event) => selectCompany(event.target.value)}
+                required
+              >
+                <option value="">Select a business</option>
+                {businessesWithOwners.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.business_name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            {selectedBusiness ? (
+              <div className="rounded-xl border border-stone-200 bg-stone-50 p-4 text-sm">
+                <p className="font-semibold text-stone-900">{selectedBusiness.business_name}</p>
+                <p className="mt-1 text-stone-600">
+                  {[selectedBusiness.business_type, selectedBusiness.street, selectedBusiness.barangay,
+                    selectedBusiness.municipality, selectedBusiness.province]
+                    .filter(Boolean)
+                    .join(" · ") || "Company details have not been added yet."}
+                </p>
+                <p className="mt-2 text-xs text-stone-500">
+                  The manager will be assigned to this business. Company details are managed by its owner.
+                </p>
+              </div>
+            ) : businessesWithOwners.length === 0 ? (
+              <p className="text-xs text-stone-500">
+                No businesses with an assigned owner are available for manager assignment.
+              </p>
+            ) : null}
+          </div>
+        ) : role === "business_owner" ? (
+          <div className="border-t border-stone-200 pt-4">
+            <div className="space-y-4">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={copyPersonalAddressToBusiness}
+              >
+                Copy personal address
+              </Button>
+              <BusinessFields
+                values={business}
+                onChange={updateBusiness}
+                required
+              />
+            </div>
+          </div>
+        ) : role === "buyer" ? (
+          <div className="border-t border-stone-200 pt-4">
+            <div className="space-y-4">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={copyPersonalAddressToBusiness}
+              >
+                Copy personal address
+              </Button>
+              <BusinessFields
+                values={business}
+                onChange={updateBusiness}
+              />
+            </div>
+          </div>
+        ) : null}
         {canEditRole || !user ? (
           <Field
             label={user ? "New password (optional)" : "Password"}

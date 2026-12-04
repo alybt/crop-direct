@@ -83,7 +83,7 @@ interface CropSummary {
 }
 
 export function AdminBusinessDetailView({ businessId }: { businessId: number }) {
-  const { user, isAdmin, isStaff } = useAuth();
+  const { user, isStaff } = useAuth();
 
   const { data, loading, error, refetch } = useAsync<BusinessDetailData | null>(async () => {
     if (!user) return null;
@@ -116,7 +116,8 @@ export function AdminBusinessDetailView({ businessId }: { businessId: number }) 
     const branches = [...branchMap.values()].sort((a, b) => a.id - b.id);
 
     const branchIds = new Set(branches.map((b) => b.id));
-    const userIds = new Set<number>([business.owner_user_id]);
+    const userIds = new Set<number>();
+    if (business.owner_user_id != null) userIds.add(business.owner_user_id);
     for (const m of business.managers ?? []) {
       if (m.status === "approved" && m.user_id) userIds.add(m.user_id);
     }
@@ -287,11 +288,16 @@ export function AdminBusinessDetailView({ businessId }: { businessId: number }) 
     [business.municipality, business.province].filter(Boolean).join(", ") ||
     "No location recorded";
 
-  const ownerAddress = owner
-    ? [owner.street, owner.barangay, owner.city_municipality, owner.province, owner.region]
-        .filter(Boolean)
-        .join(", ")
-    : "";
+  const businessAddress = [
+    business.street,
+    business.barangay,
+    business.municipality,
+    business.province,
+    business.region,
+    business.postal_code,
+  ]
+    .filter(Boolean)
+    .join(", ");
 
   return (
     <div className="space-y-6">
@@ -317,7 +323,7 @@ export function AdminBusinessDetailView({ businessId }: { businessId: number }) 
         }
       />
 
-      {/* Business Description & Owner Profile */}
+      {/* Business Profile & Owner Contact */}
       <div className="grid gap-4 lg:grid-cols-[1.35fr_1fr]">
         <Card>
           <CardHeader>
@@ -360,7 +366,7 @@ export function AdminBusinessDetailView({ businessId }: { businessId: number }) 
                   Business type
                 </p>
                 <p className="mt-1 font-medium text-stone-800">
-                  {owner?.business_type || "Farm business"}
+                  {business.business_type || "Farm business"}
                 </p>
               </div>
               <div className="rounded-xl bg-stone-50 p-3">
@@ -368,7 +374,15 @@ export function AdminBusinessDetailView({ businessId }: { businessId: number }) 
                   TIN / DTI
                 </p>
                 <p className="mt-1 font-medium text-stone-800">
-                  {owner?.tin_dti_number || "Not recorded"}
+                  {business.tin_dti_number || "Not recorded"}
+                </p>
+              </div>
+              <div className="rounded-xl bg-stone-50 p-3 sm:col-span-2">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
+                  Business address
+                </p>
+                <p className="mt-1 font-medium text-stone-800">
+                  {businessAddress || "Not recorded"}
                 </p>
               </div>
             </div>
@@ -388,11 +402,8 @@ export function AdminBusinessDetailView({ businessId }: { businessId: number }) 
               </p>
               <CardTitle className="mt-1 flex items-center gap-2">
                 <Users size={17} className="text-brand-700" />
-                {owner ? displayName(owner) : `Owner #${business.owner_user_id}`}
+                {owner ? displayName(owner) : business.owner_user_id ? `Owner #${business.owner_user_id}` : "No owner assigned"}
               </CardTitle>
-              {owner?.company_name ? (
-                <p className="mt-1 text-xs text-stone-500">{owner.company_name}</p>
-              ) : null}
             </div>
           </CardHeader>
           <CardContent className="space-y-2 text-sm text-stone-600">
@@ -408,13 +419,7 @@ export function AdminBusinessDetailView({ businessId }: { businessId: number }) 
                 {owner.phone}
               </p>
             ) : null}
-            {ownerAddress ? (
-              <p className="flex items-start gap-2 text-xs text-stone-500">
-                <MapPin size={14} className="mt-0.5 shrink-0 text-stone-400" />
-                {ownerAddress}
-              </p>
-            ) : null}
-            {!owner?.email && !owner?.phone && !ownerAddress ? (
+            {!owner?.email && !owner?.phone ? (
               <p className="text-xs text-stone-400">No owner contact details recorded.</p>
             ) : null}
           </CardContent>

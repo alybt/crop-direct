@@ -6,3 +6,4 @@ export { DiscountVerificationsView } from "@/features/admin/components/discount-
 export { NotificationsAdminView } from "@/features/admin/components/notifications-admin-view";
 export { ProductionTemplatesView } from "@/features/admin/components/production-templates-view";
 export { HarvestYieldReferencesView } from "@/features/admin/components/harvest-yield-references-view";
+export { AdminMarketplaceView } from "@/features/admin/components/admin-marketplace-view";

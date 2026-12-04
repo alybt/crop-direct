@@ -8,7 +8,9 @@ use App\Services\SmsService;
 use App\Services\SupabaseAuthService;
 use App\Services\TrustedDeviceService;
 use App\Services\VerificationService;
+use App\Services\BusinessProfileService;
 use App\Support\BusinessProfile;
+use App\Support\PersonalAddress;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -40,12 +42,18 @@ class AuthController extends Controller
             'password' => 'required|string|min:6',
             'role' => 'required|in:manager,buyer,business_owner',
             'verification' => 'nullable|string|max:50',
-        ], BusinessProfile::rules($presence)));
+        ], BusinessProfile::rules($presence), PersonalAddress::rules()));
 
         $validated['phone'] = app(SmsService::class)->normalize($validated['phone']);
         $validated['role'] = $validated['role'] === 'manager' ? 'buyer' : $validated['role'];
         $validated['verification'] = 'pending';
+        $profile = array_intersect_key($validated, BusinessProfile::rules());
+        foreach (array_keys(BusinessProfile::FIELDS) as $field) {
+            unset($validated[$field]);
+        }
         $user = User::create($validated);
+        app(BusinessProfileService::class)->syncUserCompany($user, $profile);
+        $user->load('company');
 
         // Codes are sent immediately; the token is issued only after both are verified.
         $result = $this->verification->createChallenge($user, ['email', 'phone'], 'register');

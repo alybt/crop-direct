@@ -16,7 +16,11 @@ import {
   hasBusinessProfile,
   isBusinessProfileComplete,
 } from "@/shared/lib/business-profile";
-import type { BusinessProfileFields, DocumentRecord } from "@/shared/types";
+import {
+  personalAddressFromUser,
+  personalAddressPayload,
+} from "@/shared/lib/personal-address";
+import type { BusinessProfileFields, DocumentRecord, PersonalAddressFields } from "@/shared/types";
 import {
   DOCUMENT_TYPES,
   ROLE_LABELS,
@@ -31,6 +35,7 @@ import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Avatar } from "@/shared/ui/avatar";
 import { BusinessFields, type BusinessFieldKey } from "@/shared/ui/business-fields";
+import { PersonalAddressInputs, type PersonalAddressKey } from "@/shared/ui/personal-address-fields";
 import { Field, Input, Select } from "@/shared/ui/input";
 import { PersonalNameFields } from "@/shared/ui/personal-name-fields";
 import { Modal } from "@/shared/ui/modal";
@@ -73,6 +78,9 @@ export function ProfileView() {
   const [business, setBusiness] = useState<BusinessProfileFields>(() =>
     businessProfileFromUser(user ?? {}),
   );
+  const [personalAddress, setPersonalAddress] = useState<PersonalAddressFields>(() =>
+    personalAddressFromUser(user ?? {}),
+  );
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
 
@@ -93,6 +101,7 @@ export function ProfileView() {
     setBirthdate(user?.birthdate?.slice(0, 10) ?? "");
     setEmail(user?.email ?? "");
     setBusiness(businessProfileFromUser(user ?? {}));
+    setPersonalAddress(personalAddressFromUser(user ?? {}));
   }, [user]);
 
   if (!user) return null;
@@ -105,6 +114,10 @@ export function ProfileView() {
     setBusiness((current) => ({ ...current, [key]: value }));
   }
 
+  function updatePersonalAddress(key: PersonalAddressKey, value: string) {
+    setPersonalAddress((current) => ({ ...current, [key]: value }));
+  }
+
   const fullAddress = [
     user.street,
     user.barangay,
@@ -112,6 +125,16 @@ export function ProfileView() {
     user.province,
     user.region,
     user.postal_code,
+  ]
+    .filter((part) => Boolean(part?.trim()))
+    .join(", ");
+  const fullPersonalAddress = [
+    personalAddress.personal_street,
+    personalAddress.personal_barangay,
+    personalAddress.personal_city_municipality,
+    personalAddress.personal_province,
+    personalAddress.personal_region,
+    personalAddress.personal_postal_code,
   ]
     .filter((part) => Boolean(part?.trim()))
     .join(", ");
@@ -135,6 +158,7 @@ export function ProfileView() {
         last_name: lastName.trim(),
         birthdate: birthdate || null,
         email: email.trim(),
+        ...personalAddressPayload(personalAddress),
         // Legacy sellers/owners can update other details before filling this in.
         ...(hasBusinessProfile(business) || !needsBusinessDetails
           ? businessProfilePayload(business)
@@ -328,6 +352,22 @@ export function ProfileView() {
 
           <Card>
             <CardHeader>
+              <CardTitle>Personal address</CardTitle>
+              <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
+                <Pencil size={13} /> Edit
+              </Button>
+            </CardHeader>
+            <CardContent className="space-y-3 text-sm">
+              <Detail
+                icon={<MapPin size={14} />}
+                label="Address"
+                value={fullPersonalAddress || "Not provided"}
+              />
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
               <CardTitle>Change password</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -462,7 +502,7 @@ export function ProfileView() {
         open={editing}
         onClose={() => setEditing(false)}
         title="Edit profile"
-        description="Update your contact details, company/farm group, and address."
+        description="Update your contact details, personal address, and company/farm group."
         footer={
           <>
             <Button variant="outline" onClick={() => setEditing(false)} disabled={savingProfile}>
@@ -495,6 +535,9 @@ export function ProfileView() {
           <Field label="Email" required>
             <Input type="email" value={email} onChange={(event) => setEmail(event.target.value)} />
           </Field>
+          <div className="border-t border-stone-200 pt-4">
+            <PersonalAddressInputs values={personalAddress} onChange={updatePersonalAddress} />
+          </div>
           <div className="border-t border-stone-200 pt-4">
             <BusinessFields
               values={business}

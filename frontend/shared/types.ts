@@ -7,7 +7,7 @@ export type SellerStatus = "not_applied" | "pending" | "approved" | "rejected" |
 
 export type Numeric = number | string | null | undefined;
 
-/** One company / farm group per account; sellers and owners must complete it. */
+/** Legacy-compatible company profile fields returned from a user's company relation. */
 export interface BusinessProfileFields {
   company_name?: string | null;
   business_type?: string | null;
@@ -20,8 +20,19 @@ export interface BusinessProfileFields {
   postal_code?: string | null;
 }
 
-export interface User extends BusinessProfileFields {
+export interface PersonalAddressFields {
+  personal_street?: string | null;
+  personal_barangay?: string | null;
+  personal_city_municipality?: string | null;
+  personal_province?: string | null;
+  personal_region?: string | null;
+  personal_postal_code?: string | null;
+}
+
+export interface User extends BusinessProfileFields, PersonalAddressFields {
   id: number;
+  company_id?: number | null;
+  company?: FarmBusiness | null;
   first_name: string;
   middle_name?: string | null;
   last_name: string;
@@ -65,11 +76,17 @@ export interface FarmPlanting {
 
 export interface FarmBusiness {
   id: number;
-  owner_user_id: number;
+  owner_user_id: number | null;
   business_name: string;
+  business_type?: string | null;
+  tin_dti_number?: string | null;
+  street?: string | null;
+  barangay?: string | null;
   referral_code?: string | null;
   municipality?: string | null;
   province?: string | null;
+  region?: string | null;
+  postal_code?: string | null;
   latitude?: Numeric;
   longitude?: Numeric;
   created_at?: string | null;
@@ -208,9 +225,26 @@ export interface YieldForecastSettings {
   minimum_trend_records: number;
 }
 
+export interface YieldReferenceSummaryRange {
+  unit: string;
+  min_yield: number;
+  max_yield: number;
+  avg_yield: number;
+  reference_count: number;
+}
+
+export interface YieldReferenceSummary {
+  per_plant?: YieldReferenceSummaryRange;
+  per_plant_year?: YieldReferenceSummaryRange;
+  per_plant_cycle?: YieldReferenceSummaryRange;
+  per_hectare?: YieldReferenceSummaryRange;
+}
+
 export interface CropAgronomyProfile {
   id?: number;
   crop_id?: number;
+  crop_variety_id?: number | null;
+  yield_reference_summary?: YieldReferenceSummary | null;
   days_to_maturity?: number | null;
   years_to_first_bearing?: number | string | null;
   productive_lifespan_years?: number | null;
@@ -489,6 +523,19 @@ export interface Offer {
   buyer?: User;
   listing?: Listing;
   deals?: Deal[];
+}
+
+export interface AdminMarketplaceEdit {
+  id: number;
+  target_type: "listing" | "offer" | "deal";
+  target_id: number;
+  action: string;
+  old_values: Record<string, string | number | boolean | null>;
+  new_values: Record<string, string | number | boolean | null>;
+  reason: string;
+  edited_by?: number | null;
+  editor_name: string;
+  created_at?: string | null;
 }
 
 export interface Adjustment {
@@ -773,7 +820,7 @@ export interface ProductionTemplate {
   created_by?: number | null;
   created_at?: string | null;
   updated_at?: string | null;
-  crop?: Pick<Crop, 'id' | 'crop_name'> | null;
+  crop?: Pick<Crop, 'id' | 'crop_name' | 'local_name' | 'scientific_name' | 'variety'> | null;
   category?: Pick<CropCategory, 'id' | 'name'> | null;
   creator?: Pick<User, 'id' | 'first_name' | 'middle_name' | 'last_name' | 'email'> | null;
 }

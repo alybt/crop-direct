@@ -16,7 +16,7 @@ class FarmBusinessController extends Controller
         abort_unless($isStaff, 403, 'Staff access required.');
 
         $businesses = FarmBusiness::with([
-            'owner:id,first_name,middle_name,last_name,email',
+            'owner:id,first_name,middle_name,last_name,email,company_id',
             'branches:id,farm_business_id,owner_id,manager_id,name,address',
             'branches.manager:id,first_name,middle_name,last_name,email',
         ])
@@ -57,10 +57,10 @@ class FarmBusinessController extends Controller
     {
         $this->authorizeViewer($request, $farmBusiness);
         $farmBusiness->load([
-            'owner:id,first_name,middle_name,last_name,email,phone,company_name,business_type,tin_dti_number,street,barangay,city_municipality,province,region,postal_code',
+            'owner:id,first_name,middle_name,last_name,email,phone,company_id',
             'branches' => fn ($q) => $q->with([
                 'manager:id,first_name,middle_name,last_name,email,phone',
-                'owner:id,first_name,middle_name,last_name,email,phone',
+                'owner:id,first_name,middle_name,last_name,email,phone,company_id',
             ])->orderBy('id'),
             'workers' => fn ($q) => $q->orderBy('id'),
             'plantings' => fn ($q) => $q->with([
@@ -95,6 +95,8 @@ class FarmBusinessController extends Controller
             ...$validated,
             'owner_user_id' => $request->user()->id,
         ]);
+        $request->user()->company()->associate($business);
+        $request->user()->save();
 
         return response()->json(['data' => $business], 201);
     }

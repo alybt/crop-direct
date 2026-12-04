@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { useToast } from "@/shared/providers/toast-provider";
 import { useAsync } from "@/shared/hooks/use-async";
@@ -8,7 +8,7 @@ import { getErrorMessage } from "@/shared/api/client";
 import {
   createCrop, createCropCategory, createCropVariety, createYieldCalculationModel,
   deleteCrop, deleteCropCategory, deleteCropVariety, deleteYieldCalculationModel,
-  listCropCategories, listCropVarieties, listCrops, listYieldCalculationModels,
+  importYieldCalculationModelArtifact, listCropCategories, listCropVarieties, listCrops, listYieldCalculationModels,
   updateCrop, updateCropCategory, updateCropVariety, updateYieldCalculationModel,
 } from "@/shared/api/resources";
 import type { Crop, CropCategory, CropVariety, YieldCalculationModel } from "@/shared/types";
@@ -28,6 +28,107 @@ type MainTab = "crop" | "yields";
 type CropTab = "crops" | "varieties" | "categories";
 type YieldTab = "prediction" | "models" | "templates";
 
+const yieldModelInputGroups = [
+  {
+    label: "Crop and planting data",
+    options: [
+      { value: "age_years", label: "Plant age (years)" },
+      { value: "variety_code", label: "Variety code" },
+      { value: "tree_count", label: "Tree count" },
+      { value: "bearing_count", label: "Bearing count" },
+      { value: "bearing_ratio", label: "Bearing ratio" },
+      { value: "survival_ratio", label: "Survival ratio" },
+      { value: "area_hectares", label: "Area (hectares)" },
+      { value: "plants_per_hectare", label: "Plants per hectare" },
+    ],
+  },
+  {
+    label: "Yield and crop measurements",
+    options: [
+      { value: "avg_yield_per_plant_kg", label: "Average yield per plant (kg)" },
+      { value: "avg_yield_per_tree_kg", label: "Average yield per tree (kg)" },
+      { value: "yield_reference_avg_per_plant_kg", label: "Validated reference average per plant (kg)" },
+      { value: "yield_reference_avg_per_plant_year_kg", label: "Validated reference average per plant/year (kg)" },
+      { value: "yield_reference_avg_per_plant_cycle_kg", label: "Validated reference average per plant/cycle (kg)" },
+      { value: "yield_reference_avg_per_hectare_kg", label: "Validated reference average per hectare (kg)" },
+      { value: "avg_harvest_weight_per_unit_kg", label: "Average harvest weight per unit (kg)" },
+      { value: "avg_canopy_diameter_m", label: "Average canopy diameter (m)" },
+      { value: "standard_canopy_diameter_m", label: "Standard canopy diameter (m)" },
+      { value: "base_yield_per_tree_kg", label: "Base yield per tree (kg)" },
+      { value: "nuts_per_tree", label: "Nuts per tree" },
+      { value: "copra_conversion_factor", label: "Copra conversion factor" },
+      { value: "standard_yield_kg_per_ha", label: "Standard yield (kg/ha)" },
+      { value: "expected_yield_kg_per_ha", label: "Expected yield (kg/ha)" },
+      { value: "expected_yield_kg", label: "Expected yield (kg)" },
+    ],
+  },
+  {
+    label: "Validated yield reference ranges",
+    options: [
+      { value: "yield_reference_min_per_plant_kg", label: "Reference minimum per plant (kg)" },
+      { value: "yield_reference_max_per_plant_kg", label: "Reference maximum per plant (kg)" },
+      { value: "yield_reference_min_per_plant_year_kg", label: "Reference minimum per plant/year (kg)" },
+      { value: "yield_reference_max_per_plant_year_kg", label: "Reference maximum per plant/year (kg)" },
+      { value: "yield_reference_min_per_plant_cycle_kg", label: "Reference minimum per plant/cycle (kg)" },
+      { value: "yield_reference_max_per_plant_cycle_kg", label: "Reference maximum per plant/cycle (kg)" },
+      { value: "yield_reference_min_per_hectare_kg", label: "Reference minimum per hectare (kg)" },
+      { value: "yield_reference_max_per_hectare_kg", label: "Reference maximum per hectare (kg)" },
+    ],
+  },
+  {
+    label: "Adjustment factors",
+    options: [
+      { value: "management_multiplier", label: "Management multiplier" },
+      { value: "weather_multiplier", label: "Weather multiplier" },
+      { value: "loss_multiplier", label: "Loss multiplier" },
+    ],
+  },
+] as const;
+const yieldFormulaVariableAliases: Record<string, string> = {
+  expected_yield_kg: "expected",
+  canopy_factor: "canopy",
+  weather_multiplier: "weather",
+  management_multiplier: "management",
+};
+const yieldFormulaInputKeys = new Map<string, string>([
+  ...yieldModelInputGroups.flatMap((group) =>
+    group.options
+      .filter(({ value }) => value !== "variety_code")
+      .map(({ value }) => [value, value] as const),
+  ),
+  ["canopy_factor", "canopy_factor"],
+  ...Object.entries(yieldFormulaVariableAliases).map(([input, alias]) => [alias, input] as const),
+]);
+const yieldFormulaVariables = [
+  ...yieldModelInputGroups.flatMap((group) => group.options.filter(({ value }) => value !== "variety_code")),
+  { value: "canopy_factor", label: "Canopy factor (derived)" },
+].map(({ value, label }) => ({ value: yieldFormulaVariableAliases[value] ?? value, label }));
+const yieldFormulaOperators = [
+  { value: " = ", label: "=" },
+  { value: " + ", label: "+" },
+  { value: " - ", label: "-" },
+  { value: " * ", label: "*" },
+  { value: " / ", label: "/" },
+  { value: " ^ ", label: "^" },
+  { value: "(", label: "(" },
+  { value: ")", label: ")" },
+] as const;
+const yieldFormulaTokens = new Set<string>([
+  ...yieldFormulaVariables.map(({ value }) => value),
+  ...yieldFormulaOperators.map(({ value }) => value),
+]);
+
+function getRequiredInputsFromFormula(formula: string): string[] {
+  const identifiers = formula.split(/[\r\n;]+/).flatMap((line) => {
+    const assignment = line.match(/^[A-Za-z_][A-Za-z0-9_]*\s*=\s*(.*)$/);
+    return (assignment?.[1] ?? line).match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? [];
+  });
+
+  return [...new Set(identifiers
+    .map((identifier) => yieldFormulaInputKeys.get(identifier))
+    .filter((input): input is string => input !== undefined))];
+}
+
 export function AdminCropsView({
   initialMainTab = "crop",
   initialCropTab = "crops",
@@ -42,6 +143,7 @@ export function AdminCropsView({
   yieldPredictionContent?: React.ReactNode;
 } = {}) {
   const { user, isStaff } = useAuth();
+  const canManageYieldArtifact = (user?.active_role ?? user?.role) === "admin";
   const [mainTab, setMainTab] = useState<MainTab>(initialMainTab);
   const [cropTab, setCropTab] = useState<CropTab>(initialCropTab);
   const [yieldTab, setYieldTab] = useState<YieldTab>(initialYieldTab);
@@ -104,7 +206,7 @@ export function AdminCropsView({
       ) : (
         <div>
           {yieldTab === "prediction" ? yieldPredictionContent : null}
-          {yieldTab === "models" ? <YieldModelsSection items={yieldModels ?? []} onChanged={() => { void ry(); void rcr(); }} /> : null}
+          {yieldTab === "models" ? <YieldModelsSection items={yieldModels ?? []} canManageArtifact={canManageYieldArtifact} onChanged={() => { void ry(); void rcr(); }} /> : null}
           {yieldTab === "templates" ? productionTemplatesContent : null}
         </div>
       )}
@@ -296,6 +398,20 @@ function CropsSection({ items, categories, varieties, yieldModels, onChanged }: 
     finally { setBusy(null); }
   }
   const setAgF = (k: string, v: string) => setAg((p:any)=>({...p,[k]:v}));
+  const editingProfile = editing?.agronomy_profile ?? editing?.agronomyProfile ?? null;
+  const referenceSummary = editingProfile?.yield_reference_summary ?? null;
+  const referenceRows = referenceSummary
+    ? ([
+        ["per_plant_cycle", "Per plant / cycle"],
+        ["per_plant", "Per plant"],
+        ["per_plant_year", "Per plant / year"],
+        ["per_hectare", "Per hectare"],
+      ] as const).flatMap(([key, label]) => {
+        const range = referenceSummary[key];
+        return range ? [{ key, label, range }] : [];
+      })
+    : [];
+  const fmtReference = (value: number | undefined) => Number(value ?? 0).toLocaleString(undefined, { maximumFractionDigits: 3 });
   return <Card>
     <CardHeader><div><CardTitle>Crops</CardTitle><p className="mt-1 text-sm text-stone-500">Crops are identified by variety. Select a variety (e.g. Carabao Mango, type Mango).</p></div><Button size="sm" onClick={openCreate}><Plus size={14}/> Add crop</Button></CardHeader>
     <CardContent className="space-y-3">
@@ -337,7 +453,7 @@ function CropsSection({ items, categories, varieties, yieldModels, onChanged }: 
 
         <div className="border-t border-stone-200 pt-4">
           <p className="text-sm font-semibold text-stone-900">Agronomy profile</p>
-          <p className="text-xs text-stone-500 mb-3">Optional defaults used for planning/yield prediction. Leave blank to keep unset.</p>
+          <p className="text-xs text-stone-500 mb-3">Optional defaults used for planning/yield prediction. Validated harvest references sync into this profile and take priority; the min/max yield fields below are fallback ranges.</p>
           <div className="grid gap-3 sm:grid-cols-3">
             <Field label="Days to maturity"><Input type="number" value={ag.days_to_maturity} onChange={(e)=>setAgF("days_to_maturity",e.target.value)} /></Field>
             <Field label="Years to first bearing"><Input type="number" step="0.01" value={ag.years_to_first_bearing} onChange={(e)=>setAgF("years_to_first_bearing",e.target.value)} /></Field>
@@ -355,6 +471,35 @@ function CropsSection({ items, categories, varieties, yieldModels, onChanged }: 
           <div className="grid gap-3 sm:grid-cols-2 mt-3">
             <Field label="Min yield / ha (kg)"><Input type="number" step="0.001" value={ag.min_yield_kg_per_ha} onChange={(e)=>setAgF("min_yield_kg_per_ha",e.target.value)} /></Field>
             <Field label="Max yield / ha (kg)"><Input type="number" step="0.001" value={ag.max_yield_kg_per_ha} onChange={(e)=>setAgF("max_yield_kg_per_ha",e.target.value)} /></Field>
+          </div>
+          <div className="mt-3 rounded-xl border border-stone-200 bg-stone-50 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-stone-700">Yield references used by prediction</p>
+              <Badge tone={referenceRows.length ? "emerald" : "stone"}>{referenceRows.length ? "Synced" : "Fallback"}</Badge>
+            </div>
+            {referenceRows.length ? (
+              <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                {referenceRows.map(({ key, label, range }) => (
+                  <div key={key} className="rounded-lg border border-stone-200 bg-white px-3 py-2">
+                    <p className="text-[11px] font-medium text-stone-500">{label}</p>
+                    <p className="text-sm font-semibold text-stone-900">
+                      {fmtReference(range.min_yield)} – {fmtReference(range.max_yield)}{" "}
+                      <span className="text-xs font-normal text-stone-500">{range.unit}</span>
+                    </p>
+                    <p className="text-[11px] text-stone-500">
+                      Average {fmtReference(range.avg_yield)} · {range.reference_count} validated reference{range.reference_count === 1 ? "" : "s"}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="mt-1 text-xs text-stone-500">
+                No validated harvest references are synced yet. Prediction falls back to the min/max values above.
+              </p>
+            )}
+            <p className="mt-2 text-[11px] text-stone-400">
+              Validate harvest yield references to update these values automatically.
+            </p>
           </div>
           <div className="grid gap-3 sm:grid-cols-2 mt-3">
             <Field label="Temp min/max (°C)"><div className="grid grid-cols-2 gap-2"><Input type="number" step="0.01" placeholder="Min" value={ag.min_temp_c} onChange={(e)=>setAgF("min_temp_c",e.target.value)} /><Input type="number" step="0.01" placeholder="Max" value={ag.max_temp_c} onChange={(e)=>setAgF("max_temp_c",e.target.value)} /></div></Field>
@@ -379,32 +524,113 @@ function CropsSection({ items, categories, varieties, yieldModels, onChanged }: 
   </Card>;
 }
 
-function YieldModelsSection({ items, onChanged }: { items: YieldCalculationModel[]; onChanged: () => void }) {
+function YieldModelsSection({
+  items,
+  canManageArtifact,
+  onChanged,
+}: {
+  items: YieldCalculationModel[];
+  canManageArtifact: boolean;
+  onChanged: () => void;
+}) {
   const { toast } = useToast();
+  const artifactInputRef = useRef<HTMLInputElement>(null);
+  const formulaInputRef = useRef<HTMLTextAreaElement>(null);
   const [open, setOpen] = useState(false); const [editing, setEditing] = useState<YieldCalculationModel | null>(null);
   const [code, setCode] = useState(""); const [name, setName] = useState(""); const [description, setDescription] = useState("");
-  const [requiredInputs, setRequiredInputs] = useState(""); const [formula, setFormula] = useState("");
+  const [requiredInputs, setRequiredInputs] = useState<string[]>([]); const [formula, setFormula] = useState("");
   const [saving, setSaving] = useState(false); const [err, setErr] = useState<string | null>(null); const [busy, setBusy] = useState<number | null>(null);
+  const [importingArtifact, setImportingArtifact] = useState(false);
   const [q, setQ] = useState("");
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase();
     return !s ? items : items.filter((m) => [m.code, m.name, m.description, (m.required_inputs ?? []).join(" "), String(m.formula_config?.formula ?? "")].filter(Boolean).some((v) => String(v).toLowerCase().includes(s)));
   }, [items, q]);
-  const openCreate = () => { setEditing(null); setCode(""); setName(""); setDescription(""); setRequiredInputs(""); setFormula(""); setErr(null); setOpen(true); };
+  const requiredInputLabels = new Map<string, string>(
+    yieldModelInputGroups.flatMap((group) => group.options.map(({ value, label }) => [value, label] as const)),
+  );
+  requiredInputLabels.set("canopy_factor", "Canopy factor (derived)");
+  const selectedRequiredInputs = requiredInputs.map((value) => ({
+    value,
+    label: requiredInputLabels.get(value) ?? value,
+  }));
+  const updateFormula = (nextFormula: string) => {
+    setFormula(nextFormula);
+    setRequiredInputs(nextFormula.trim()
+      ? getRequiredInputsFromFormula(nextFormula)
+      : editing?.required_inputs ?? []);
+  };
+  const insertFormulaToken = (token: string, start?: number, end?: number) => {
+    const textarea = formulaInputRef.current;
+    const insertionStart = start ?? textarea?.selectionStart ?? formula.length;
+    const insertionEnd = end ?? textarea?.selectionEnd ?? insertionStart;
+    const nextFormula = `${formula.slice(0, insertionStart)}${token}${formula.slice(insertionEnd)}`;
+    updateFormula(nextFormula);
+    if (textarea) {
+      const cursor = insertionStart + token.length;
+      window.requestAnimationFrame(() => {
+        textarea.focus();
+        textarea.setSelectionRange(cursor, cursor);
+      });
+    }
+  };
+  const startFormulaTokenDrag = (event: React.DragEvent<HTMLButtonElement>, token: string) => {
+    event.dataTransfer.setData("text/plain", token);
+    event.dataTransfer.effectAllowed = "copy";
+  };
+  const addFormulaLine = () => {
+    const lines = formula.split(/[\r\n;]+/).map((line) => line.trim()).filter(Boolean);
+    if (lines.length === 0) {
+      insertFormulaToken("prediction = ");
+      return;
+    }
+    if (lines.length >= 20) {
+      setErr("Formula can contain at most 20 lines.");
+      return;
+    }
+
+    if (!lines.every((line) => /^[A-Za-z_][A-Za-z0-9_]*\s*=/.test(line))) {
+      if (lines.length > 1) {
+        setErr("Each formula line must be an assignment, such as n = expected * canopy.");
+        return;
+      }
+      lines[0] = `result = ${lines[0]}`;
+    }
+
+    const names = new Set(lines.map((line) => line.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*=/)?.[1]).filter(Boolean));
+    let name = "prediction";
+    let suffix = 2;
+    while (names.has(name)) name = `step_${suffix++}`;
+
+    const nextFormula = `${lines.join("\n")}\n${name} = `;
+    if (nextFormula.length > 512) {
+      setErr("Formula cannot exceed 512 characters.");
+      return;
+    }
+    updateFormula(nextFormula);
+    const cursor = nextFormula.length;
+    window.requestAnimationFrame(() => {
+      const textarea = formulaInputRef.current;
+      textarea?.focus();
+      textarea?.setSelectionRange(cursor, cursor);
+    });
+  };
+  const openCreate = () => { setEditing(null); setCode(""); setName(""); setDescription(""); setRequiredInputs([]); setFormula(""); setErr(null); setOpen(true); };
   const openEdit = (m: YieldCalculationModel) => {
     setEditing(m); setCode(m.code ?? ""); setName(m.name ?? ""); setDescription(m.description ?? "");
-    setRequiredInputs((m.required_inputs ?? []).join(", ")); setFormula(String(m.formula_config?.formula ?? "")); setErr(null); setOpen(true);
+    const modelFormula = String(m.formula_config?.formula ?? "");
+    setRequiredInputs(modelFormula.trim() ? getRequiredInputsFromFormula(modelFormula) : [...new Set(m.required_inputs ?? [])]);
+    setFormula(modelFormula); setErr(null); setOpen(true);
   };
   async function save() {
     if (!code.trim() || !name.trim()) { setErr("Code and name are required."); return; }
     setSaving(true); setErr(null);
     try {
-      const inputs = requiredInputs.split(",").map((s) => s.trim()).filter(Boolean);
       const config: Record<string, unknown> = { ...(editing?.formula_config ?? {}) };
       if (formula.trim()) config.formula = formula.trim(); else delete config.formula;
       const payload = {
         code: code.trim(), name: name.trim(), description: description.trim() || null,
-        required_inputs: inputs.length ? inputs : null,
+        required_inputs: requiredInputs.length ? requiredInputs : null,
         formula_config: Object.keys(config).length ? config : null,
       };
       if (editing) { await updateYieldCalculationModel(editing.id, payload); toast({ title: "Yield model updated", variant: "success" }); }
@@ -419,9 +645,80 @@ function YieldModelsSection({ items, onChanged }: { items: YieldCalculationModel
     catch (e) { toast({ title: "Could not delete yield model", description: getErrorMessage(e), variant: "error" }); }
     finally { setBusy(null); }
   }
+  function downloadArtifact() {
+    const artifact = {
+      format: "crop-direct-yield-models",
+      version: 1,
+      exported_at: new Date().toISOString(),
+      models: items.map(({ code, name, description, required_inputs, formula_config }) => ({
+        code,
+        name,
+        description: description ?? null,
+        required_inputs: required_inputs ?? [],
+        formula_config: formula_config ?? {},
+      })),
+    };
+    const blob = new Blob([JSON.stringify(artifact, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "crop-direct-yield-model-artifact.json";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+  async function importArtifact(file: File) {
+    setImportingArtifact(true);
+    try {
+      const result = await importYieldCalculationModelArtifact(file);
+      toast({
+        title: "Yield model artifact imported",
+        description: `${result.created} created, ${result.updated} updated.`,
+        variant: "success",
+      });
+      onChanged();
+    } catch (reason: unknown) {
+      toast({ title: "Could not import model artifact", description: getErrorMessage(reason), variant: "error" });
+    } finally {
+      setImportingArtifact(false);
+      if (artifactInputRef.current) artifactInputRef.current.value = "";
+    }
+  }
   return <Card>
-    <CardHeader><div><CardTitle>Yield calculation models</CardTitle><p className="mt-1 text-sm text-stone-500">Define the formulas and required inputs used when predicting crop yields.</p></div><Button size="sm" onClick={openCreate}><Plus size={14}/> Add model</Button></CardHeader>
+    <CardHeader>
+      <div>
+        <CardTitle>Yield calculation models</CardTitle>
+        <p className="mt-1 text-sm text-stone-500">Manage stored model settings and required inputs used by yield prediction.</p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {canManageArtifact ? (
+          <>
+            <Button size="sm" variant="outline" onClick={downloadArtifact} disabled={items.length === 0}>Download JSON</Button>
+            <Button size="sm" variant="outline" loading={importingArtifact} onClick={() => artifactInputRef.current?.click()}>Import JSON</Button>
+          </>
+        ) : null}
+        <Button size="sm" onClick={openCreate}><Plus size={14}/> Add model</Button>
+      </div>
+    </CardHeader>
     <CardContent className="space-y-3">
+      {canManageArtifact ? (
+        <>
+          <input
+            ref={artifactInputRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) void importArtifact(file);
+            }}
+          />
+          <Alert tone="info">
+            Artifacts update model settings by code. Saved formulas are evaluated during predictions, including multi-line formulas with intermediate assignments.
+          </Alert>
+        </>
+      ) : null}
       <Field label="Search"><Input value={q} onChange={(e)=>setQ(e.target.value)} placeholder="Search code, name, inputs..." /></Field>
       {filtered.length === 0 ? <EmptyState icon={<Leaf size={22}/>} title="No yield models" description="Add a model or adjust filters." /> : filtered.map((m) => (
         <div key={m.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-200 p-3.5">
@@ -443,11 +740,86 @@ function YieldModelsSection({ items, onChanged }: { items: YieldCalculationModel
           <Field label="Name" required><Input value={name} onChange={(e)=>setName(e.target.value)} placeholder="Fruit & Cash Trees (Age + Canopy)" /></Field>
         </div>
         <Field label="Description"><Textarea value={description} onChange={(e)=>setDescription(e.target.value)} placeholder="How this model estimates yield." /></Field>
-        <Field label="Required inputs" hint="Comma-separated, e.g. bearing_count, avg_canopy_diameter_m, management_multiplier, weather_multiplier.">
-          <Input value={requiredInputs} onChange={(e)=>setRequiredInputs(e.target.value)} placeholder="bearing_count, avg_canopy_diameter_m, management_multiplier, weather_multiplier" />
+        <Field label="Required inputs" hint="These fields are detected automatically from the variables used in the formula.">
+          <div className={`min-h-16 rounded-xl border p-3 ${selectedRequiredInputs.length ? "border-emerald-300 bg-emerald-50" : "border-stone-200 bg-stone-50"}`}>
+            {selectedRequiredInputs.length ? (
+              <div className="flex flex-wrap gap-2">
+                {selectedRequiredInputs.map(({ value, label }) => (
+                  <span key={value} className="rounded-lg border border-emerald-300 bg-emerald-100 px-2.5 py-1.5 text-xs font-medium text-emerald-900">
+                    {label}
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <p className="py-2 text-center text-sm text-stone-500">Drag formula variables into the formula to list required inputs here.</p>
+            )}
+          </div>
         </Field>
-        <Field label="Formula" hint="Expression using the required inputs.">
-          <Textarea value={formula} onChange={(e)=>setFormula(e.target.value)} placeholder="base_yield_per_tree_kg * canopy_factor * bearing_count * management_multiplier * weather_multiplier" />
+        <Field label="Formula" hint="Build one formula or multiple assignment lines. Each line can use earlier variables; the last line returns the prediction.">
+          <div className="space-y-3">
+            <div className="space-y-2">
+              <p className="text-xs font-medium text-stone-600">Variables</p>
+              <div className="flex flex-wrap gap-2">
+                {yieldFormulaVariables.map(({ value, label }) => (
+                  <button
+                    key={value}
+                    type="button"
+                    draggable
+                    title="Drag or click to add to the formula"
+                    className="cursor-grab rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 shadow-sm hover:border-brand-400 active:cursor-grabbing"
+                    onClick={() => insertFormulaToken(value)}
+                    onDragStart={(event) => startFormulaTokenDrag(event, value)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="space-y-2">
+              <p className="text-xs font-medium text-stone-600">Operators and assignment</p>
+              <div className="flex flex-wrap gap-2">
+                {yieldFormulaOperators.map(({ value, label }) => (
+                  <button
+                    key={`${label}-${value}`}
+                    type="button"
+                    draggable
+                    title="Drag or click to add to the formula"
+                    className="cursor-grab rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-sm font-semibold text-stone-700 shadow-sm hover:border-brand-400 active:cursor-grabbing"
+                    onClick={() => insertFormulaToken(value)}
+                    onDragStart={(event) => startFormulaTokenDrag(event, value)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-xs text-stone-500">Example: n = expected * canopy, then prediction = weather * management + n.</p>
+              <button
+                type="button"
+                className="shrink-0 rounded-lg border border-stone-200 px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:border-brand-400"
+                onClick={addFormulaLine}
+              >
+                Add formula line
+              </button>
+            </div>
+            <Textarea
+              ref={formulaInputRef}
+              value={formula}
+              maxLength={512}
+              onChange={(event) => updateFormula(event.target.value)}
+              onDragOver={(event) => event.preventDefault()}
+              onDrop={(event) => {
+                event.preventDefault();
+                const token = event.dataTransfer.getData("text/plain");
+                if (yieldFormulaTokens.has(token)) {
+                  insertFormulaToken(token, event.currentTarget.selectionStart, event.currentTarget.selectionEnd);
+                }
+              }}
+              placeholder={"n = expected * canopy\nprediction = weather * management + n"}
+            />
+            <p className="text-xs text-stone-500">Supports +, -, *, /, ^, parentheses, and intermediate assignments. Leave blank to use the built-in formula.</p>
+          </div>
         </Field>
       </div>
     </Modal>

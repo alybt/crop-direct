@@ -46,15 +46,6 @@ class DatabaseSeeder extends Seeder
             'middle_name' => 'Mendoza',
             'last_name' => 'Santos',
             'birthdate' => '1985-04-12',
-            'company_name' => 'Santos Mango Farms',
-            'business_type' => 'Sole Proprietorship',
-            'tin_dti_number' => '123-456-789-000',
-            'street' => 'Purok 3, Magsaysay Street',
-            'barangay' => 'Barangay Santa Maria',
-            'city_municipality' => 'Alicia',
-            'province' => 'Zamboanga Sibugay',
-            'region' => 'Region IX — Zamboanga Peninsula',
-            'postal_code' => '7003',
             'email' => 'owner@cropdirect.ph',
             'phone' => '09171234567',
             'password' => Hash::make('password123'),
@@ -67,15 +58,6 @@ class DatabaseSeeder extends Seeder
             'middle_name' => 'Clara',
             'last_name' => 'Reyes',
             'birthdate' => '1990-08-21',
-            'company_name' => 'Santos Mango Farms',
-            'business_type' => 'Farm Group / Association',
-            'tin_dti_number' => '987-654-321-000',
-            'street' => '12 Rizal Avenue',
-            'barangay' => 'Barangay Sanito',
-            'city_municipality' => 'Ipil',
-            'province' => 'Zamboanga Sibugay',
-            'region' => 'Region IX — Zamboanga Peninsula',
-            'postal_code' => '7001',
             'email' => 'manager@cropdirect.ph',
             'phone' => '09179876543',
             'password' => Hash::make('password123'),
@@ -108,11 +90,21 @@ class DatabaseSeeder extends Seeder
             'owner_user_id' => $owner->id,
             'business_name' => 'Santos Mango Farms',
             'referral_code' => 'SANTOS2026',
+            'business_type' => 'Sole Proprietorship',
+            'tin_dti_number' => '123-456-789-000',
+            'street' => 'Purok 3, Magsaysay Street',
+            'barangay' => 'Barangay Santa Maria',
             'municipality' => 'Alicia',
             'province' => 'Zamboanga Sibugay',
+            'region' => 'Region IX — Zamboanga Peninsula',
+            'postal_code' => '7003',
             'latitude' => 7.5136000,
             'longitude' => 122.9303000,
         ]);
+        $owner->company()->associate($business);
+        $owner->save();
+        $manager->company()->associate($business);
+        $manager->save();
 
         RoleUser::create([
             'user_id' => $owner->id,
@@ -433,6 +425,8 @@ class DatabaseSeeder extends Seeder
         ] as $stage) {
             CropStageTemplate::create(array_merge($stage, ['crop_id' => $mango->id]));
         }
+
+        $this->call(ProductionTemplateSeeder::class);
 
         // ---------- Pests & Diseases ----------
         $anthracnose = PestDisease::create([

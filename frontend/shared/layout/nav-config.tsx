@@ -134,6 +134,13 @@ export const NAV_SECTIONS: NavSection[] = [
         hint: "Business list & branches",
       },
       {
+        href: "/admin/marketplace",
+        label: "Marketplace operations",
+        icon: Store,
+        roles: ["admin"],
+        hint: "Listings, offers & deals",
+      },
+      {
         href: "/admin/crops",
         label: "Crop, Varieties, and Yields",
         icon: Leaf,

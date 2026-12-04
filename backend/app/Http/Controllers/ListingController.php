@@ -202,7 +202,7 @@ class ListingController extends Controller
     {
         $listing->loadMissing('stock.cycle');
         $user = $request->user();
-        if (! $user || ($user->role !== 'admin' && (int) $listing->stock?->cycle?->farmer_id !== (int) $user->id)) {
+        if (! $user || (int) $listing->stock?->cycle?->farmer_id !== (int) $user->id) {
             abort(404);
         }
     }

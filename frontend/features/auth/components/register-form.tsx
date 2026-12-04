@@ -7,6 +7,7 @@ import { useAuth } from "@/shared/providers/auth-provider";
 import { useToast } from "@/shared/providers/toast-provider";
 import { getErrorMessage } from "@/shared/api/client";
 import { businessProfilePayload, isBusinessProfileComplete } from "@/shared/lib/business-profile";
+import { personalAddressPayload } from "@/shared/lib/personal-address";
 import { useToday } from "@/shared/hooks/use-today";
 import { isVerificationChallenge } from "@/shared/api/auth";
 import { saveVerificationChallenge } from "@/shared/lib/verification-challenge";
@@ -17,9 +18,10 @@ import { Button } from "@/shared/ui/button";
 import { BusinessFields, type BusinessFieldKey } from "@/shared/ui/business-fields";
 import { Field, Input, Select } from "@/shared/ui/input";
 import { PersonalNameFields } from "@/shared/ui/personal-name-fields";
+import { PersonalAddressInputs, type PersonalAddressKey } from "@/shared/ui/personal-address-fields";
 import { cn } from "@/shared/lib/cn";
 import { ArrowLeft, ArrowRight, Building, Check, CheckCircle, Leaf, ShieldCheck, Store } from "@/shared/ui/icons";
-import type { BusinessProfileFields, Role } from "@/shared/types";
+import type { BusinessProfileFields, PersonalAddressFields, Role } from "@/shared/types";
 import { SocialSignIn } from "@/features/auth/components/social-sign-in";
 
 type PublicRole = Extract<Role, "manager" | "buyer" | "business_owner">;
@@ -81,6 +83,7 @@ export function RegisterForm() {
   const [documentReference, setDocumentReference] = useState("");
   const [documentImage, setDocumentImage] = useState<File | null>(null);
   const [business, setBusiness] = useState<BusinessProfileFields>({});
+  const [personalAddress, setPersonalAddress] = useState<PersonalAddressFields>({});
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -98,6 +101,10 @@ export function RegisterForm() {
 
   function updateBusiness(key: BusinessFieldKey, value: string) {
     setBusiness((current) => ({ ...current, [key]: value }));
+  }
+
+  function updatePersonalAddress(key: PersonalAddressKey, value: string) {
+    setPersonalAddress((current) => ({ ...current, [key]: value }));
   }
 
   function validateStep(current: Step): string | null {
@@ -166,6 +173,7 @@ export function RegisterForm() {
         password,
         role,
         ...businessProfilePayload(business),
+        ...personalAddressPayload(personalAddress),
       });
 
       const created = response.user;
@@ -347,6 +355,9 @@ export function RegisterForm() {
                 autoComplete="new-password"
               />
             </Field>
+          </div>
+          <div className="border-t border-stone-200 pt-4">
+            <PersonalAddressInputs values={personalAddress} onChange={updatePersonalAddress} />
           </div>
         </div>
       ) : null}

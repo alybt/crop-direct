@@ -62,7 +62,7 @@ export function buildEntityLookup(
   const branchesById = new Map(branches.map((b) => [b.id, b]));
   const ownerToBusinessId = new Map<number, number>();
   for (const business of businesses) {
-    if (!ownerToBusinessId.has(business.owner_user_id)) {
+    if (business.owner_user_id != null && !ownerToBusinessId.has(business.owner_user_id)) {
       ownerToBusinessId.set(business.owner_user_id, business.id);
     }
   }
@@ -72,7 +72,8 @@ export function buildEntityLookup(
   const businessUserIds = new Map<number, Set<number>>();
 
   for (const business of businesses) {
-    const ids = new Set<number>([business.owner_user_id]);
+    const ids = new Set<number>();
+    if (business.owner_user_id != null) ids.add(business.owner_user_id);
     for (const assignment of business.managers ?? []) {
       if (assignment.status === "approved" && assignment.user_id) {
         ids.add(assignment.user_id);
