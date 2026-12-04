@@ -4,6 +4,7 @@ import type {
   BusinessProfileFields,
   DocumentRecord,
   OnboardingRole,
+  PersonalAddressFields,
   Role,
   RoleAssignment,
   SellerApplication,
@@ -22,7 +23,7 @@ export interface LoginPayload {
   device_token?: string;
 }
 
-export interface RegisterPayload extends BusinessProfileFields {
+export interface RegisterPayload extends BusinessProfileFields, PersonalAddressFields {
   first_name: string;
   middle_name?: string;
   last_name: string;

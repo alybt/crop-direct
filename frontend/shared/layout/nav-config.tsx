@@ -119,18 +119,11 @@ export const NAV_SECTIONS: NavSection[] = [
     title: "Administration",
     items: [
       {
-        href: "/admin/verifications",
-        label: "Account verification",
-        icon: ShieldCheck,
-        roles: ["admin", "assistant"],
-        hint: "Review documents",
-      },
-      {
         href: "/admin/users",
-        label: "User management",
+        label: "User Management",
         icon: Users,
         roles: ["admin", "assistant"],
-        hint: "Accounts & roles",
+        hint: "Accounts & verification",
       },
       {
         href: "/admin/businesses",
@@ -140,25 +133,18 @@ export const NAV_SECTIONS: NavSection[] = [
         hint: "Business list & branches",
       },
       {
+        href: "/admin/marketplace",
+        label: "Marketplace operations",
+        icon: Store,
+        roles: ["admin"],
+        hint: "Listings, offers & deals",
+      },
+      {
         href: "/admin/crops",
-        label: "Crops & varieties",
+        label: "Crop, Varieties, and Yields",
         icon: Leaf,
         roles: ["admin", "assistant"],
-        hint: "Crop catalog & varieties",
-      },
-      {
-        href: "/admin/production-templates",
-        label: "Production templates",
-        icon: Leaf,
-        roles: ["admin", "assistant"],
-        hint: "Crop production templates",
-      },
-      {
-        href: "/admin/yield-references",
-        label: "Yield references",
-        icon: BarChart,
-        roles: ["admin", "assistant"],
-        hint: "Validated harvest yields",
+        hint: "Crops, templates & yield prediction",
       },
       {
         href: "/admin/discount-verifications",

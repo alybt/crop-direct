@@ -210,7 +210,7 @@ class DealController extends Controller
             'installment_months' => 'nullable|integer|min:1|max:120',
             'interest_rate' => 'nullable|numeric|min:0|max:100',
             'collect_on_delivery' => 'nullable|boolean',
-            'status' => 'nullable|string|max:50',
+            'status' => 'nullable|in:pending_downpayment,buyer_confirmed,discount_pending,discount_approved,discount_rejected,locked,in_transit,at_center,checking,inspected,completed,cancelled,returned',
             'cancellation_reason' => 'nullable|string|max:2000',
             'return_reason' => 'nullable|string|max:2000',
         ]);

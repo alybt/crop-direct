@@ -10,6 +10,7 @@ use App\Http\Controllers\DiscountVerificationController;
 use App\Http\Controllers\AppNotificationController;
 use App\Http\Controllers\ProductionTemplateController;
 use App\Http\Controllers\HarvestYieldReferenceController;
+use App\Http\Controllers\YieldForecastSettingController;
 use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\VerificationController;
 use App\Http\Controllers\UserController;
@@ -32,6 +33,7 @@ use App\Http\Controllers\LocalBuyController;
 use App\Http\Controllers\ListingController;
 use App\Http\Controllers\OfferController;
 use App\Http\Controllers\DealController;
+use App\Http\Controllers\AdminMarketplaceController;
 use App\Http\Controllers\DealDeliveryController;
 use App\Http\Controllers\DealInstallmentController;
 use App\Http\Controllers\AdjustmentController;
@@ -130,6 +132,20 @@ Route::middleware('auth:sanctum')->group(function () {
 
 /*
 |--------------------------------------------------------------------------
+| Admin Marketplace Operations
+|--------------------------------------------------------------------------
+*/
+Route::middleware(['auth:sanctum', 'can:administer-accounts'])
+    ->prefix('admin/marketplace')
+    ->group(function () {
+        Route::get('edits', [AdminMarketplaceController::class, 'edits']);
+        Route::patch('listings/{listing}', [AdminMarketplaceController::class, 'updateListing']);
+        Route::post('offers/{offer}/reject', [AdminMarketplaceController::class, 'rejectOffer']);
+        Route::patch('deals/{deal}/terms', [AdminMarketplaceController::class, 'updateDealTerms']);
+    });
+
+/*
+|--------------------------------------------------------------------------
 | Soft Delete Management Routes
 |--------------------------------------------------------------------------
 */
@@ -205,6 +221,7 @@ Route::middleware('auth:sanctum')->group(function () {
 Route::apiResource('branches', BranchController::class)->middleware('auth:sanctum');
 Route::post('documents', [DocumentController::class, 'store']);
 Route::get('documents/{document}/file', [DocumentController::class, 'download'])->middleware('auth:sanctum');
+Route::get('documents/{document}/image', [DocumentController::class, 'image'])->middleware('auth:sanctum');
 Route::apiResource('documents', DocumentController::class)->except(['store'])->middleware('auth:sanctum');
 
 // Farming Setup & Cycles
@@ -217,6 +234,7 @@ Route::apiResource('crop-varieties', CropVarietyController::class)->parameters([
 Route::get('yield-calculation-models', [YieldCalculationModelController::class, 'index']);
 Route::get('yield-calculation-models/{yieldCalculationModel}', [YieldCalculationModelController::class, 'show']);
 Route::middleware('auth:sanctum')->group(function () {
+    Route::post('yield-calculation-models/import', [YieldCalculationModelController::class, 'importArtifact']);
     Route::post('yield-calculation-models', [YieldCalculationModelController::class, 'store']);
     Route::match(['put','patch'], 'yield-calculation-models/{yieldCalculationModel}', [YieldCalculationModelController::class, 'update']);
     Route::delete('yield-calculation-models/{yieldCalculationModel}', [YieldCalculationModelController::class, 'destroy']);
@@ -235,6 +253,8 @@ Route::middleware(['auth:sanctum', SellerWorkspace::class])->group(function () {
     Route::post('cycles/{cycle}/production-stages/{stage}', [ProductionStageController::class, 'update']);
     Route::apiResource('cycle-calculators', CycleCalculatorController::class);
     Route::apiResource('cycle-metrics', CycleMetricController::class);
+    Route::get('cycle-profit-share-edits', [CycleProfitShareController::class, 'editHistory'])
+        ->middleware('can:administer-accounts');
     Route::apiResource('cycle-profit-shares', CycleProfitShareController::class);
     Route::apiResource('expense-items', ExpenseItemController::class);
     Route::apiResource('expenses', ExpenseController::class);
@@ -260,7 +280,7 @@ Route::middleware(['auth:sanctum', SellerWorkspace::class])->group(function () {
 });
 Route::patch('offers/{offer}/matchmaker', [OfferController::class, 'updateMatchmakerExpenses'])->middleware('auth:sanctum');
 Route::apiResource('offers', OfferController::class)->middleware('auth:sanctum');
-Route::apiResource('deals', DealController::class)->middleware('auth:sanctum');
+Route::apiResource('deals', DealController::class)->middleware(['auth:sanctum', TransactionAccess::class]);
 Route::apiResource('deal-deliveries', DealDeliveryController::class)
     ->parameters(['deal-deliveries' => 'dealDelivery'])->middleware(['auth:sanctum', TransactionAccess::class]);
 Route::apiResource('deal-installments', DealInstallmentController::class)
@@ -303,7 +323,11 @@ Route::middleware('auth:sanctum')->group(function () {
 
 Route::get('harvest-yield-references', [HarvestYieldReferenceController::class, 'index']);
 Route::get('harvest-yield-references/{harvestYieldReference}', [HarvestYieldReferenceController::class, 'show']);
+Route::get('yield-forecast-settings', [YieldForecastSettingController::class, 'show']);
+Route::put('yield-forecast-settings', [YieldForecastSettingController::class, 'update'])
+    ->middleware(['auth:sanctum', 'can:administer-accounts']);
 Route::middleware('auth:sanctum')->group(function () {
+    Route::post('harvest-yield-references/import', [HarvestYieldReferenceController::class, 'importCsv']);
     Route::post('harvest-yield-references', [HarvestYieldReferenceController::class, 'store']);
     Route::match(['put','patch'], 'harvest-yield-references/{harvestYieldReference}', [HarvestYieldReferenceController::class, 'update']);
     Route::patch('harvest-yield-references/{harvestYieldReference}/validate', [HarvestYieldReferenceController::class, 'validateReference']);

@@ -283,6 +283,7 @@ class ListingController extends Controller
 
     private function assertOwner(Request $request, Listing $listing): void
     {
-        abort_unless($listing->visibleToSeller($request->user()), 404);
+        $user = $request->user();
+        abort_unless($user && $user->role !== 'admin' && $listing->visibleToSeller($user), 404);
     }
 }

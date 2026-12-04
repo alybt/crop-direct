@@ -1,10 +1,5 @@
-import type { Metadata } from "next";
-import { VerificationsView } from "@/features/admin";
-
-export const metadata: Metadata = {
-  title: "Buyer verification",
-};
+import { redirect } from "next/navigation";
 
 export default function VerificationsPage() {
-  return <VerificationsView />;
+  redirect("/admin/users");
 }

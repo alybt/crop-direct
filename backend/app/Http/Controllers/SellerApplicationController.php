@@ -7,6 +7,7 @@ use App\Models\FarmBusiness;
 use App\Models\SellerApplication;
 use App\Models\Document;
 use App\Models\User;
+use App\Services\BusinessProfileService;
 use App\Support\BusinessProfile;
 use App\Support\Roles;
 use Illuminate\Filesystem\FilesystemAdapter;
@@ -216,10 +217,12 @@ class SellerApplicationController extends Controller
                 ], 422);
             }
 
-            $user->fill([
+            app(BusinessProfileService::class)->syncUserCompany($user, [
                 'company_name' => $validated['company_name'],
-                'farm_name' => $validated['farm_name'] ?? $user->farm_name ?? $validated['company_name'],
                 'business_type' => 'Farm Group / Association',
+            ]);
+            $user->forceFill([
+                'farm_name' => $validated['farm_name'] ?? $user->farm_name ?? $validated['company_name'],
                 'verification_reason' => null,
             ])->save();
         } else {
@@ -242,13 +245,15 @@ class SellerApplicationController extends Controller
                 ], 422);
             }
 
-            $user->fill([
+            app(BusinessProfileService::class)->syncUserCompany($user, [
                 'company_name' => $validated['company_name'],
-                'farm_name' => $validated['farm_name'] ?? $user->farm_name,
                 'business_type' => $validated['business_type'],
+                'tin_dti_number' => $validated['registration_number'],
+            ]);
+            $user->forceFill([
+                'farm_name' => $validated['farm_name'] ?? $user->farm_name,
                 'registration_number' => $validated['registration_number'],
                 'tin' => $validated['tin'],
-                'tin_dti_number' => $validated['registration_number'],
                 'verification_reason' => null,
             ])->save();
         }
@@ -395,10 +400,23 @@ class SellerApplicationController extends Controller
 
             // One-way upgrade: turn the farmer's existing farm into Branch 1 automatically.
             if (! $user->ownedBranches()->exists()) {
-                $business = FarmBusiness::firstOrCreate(
-                    ['owner_user_id' => $user->id, 'business_name' => $user->company_name],
-                    ['municipality' => $user->city_municipality, 'province' => $user->province],
+                $business = $user->company;
+                if (! $business) {
+                    $business = FarmBusiness::create([
+                        'business_name' => $user->company_name,
+                        'municipality' => $user->city_municipality,
+                        'province' => $user->province,
+                    ]);
+                    $user->company()->associate($business);
+                }
+                abort_if(
+                    $business->owner_user_id !== null && (int) $business->owner_user_id !== (int) $user->id,
+                    409,
+                    'This business is already owned by another user.',
                 );
+                $business->owner_user_id = $user->id;
+                $business->save();
+                $user->save();
                 Branch::create([
                     'farm_business_id' => $business->id,
                     'owner_id' => $user->id,

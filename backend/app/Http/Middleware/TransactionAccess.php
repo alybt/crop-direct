@@ -13,6 +13,7 @@ class TransactionAccess
     public function handle(Request $request, Closure $next): Response
     {
         $user = $request->user();
+        abort_unless($user, 401);
         if ($user->activeRole() === 'admin') {
             return $next($request);
         }

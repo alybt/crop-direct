@@ -9,6 +9,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class DocumentController extends Controller
 {
@@ -56,12 +57,15 @@ class DocumentController extends Controller
             'document_category' => ['nullable', 'in:valid_id,backup_proof,business_paper,alternative_proof'],
             'notes' => ['nullable', 'string', 'max:255'],
             'file' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
+            'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
             'status' => ['nullable', 'string', 'max:50'],
             'verified_at' => ['nullable', 'date'],
             'challenge_token' => ['nullable', 'string'],
         ], [
             'file.mimes' => 'Upload a JPG, PNG, WebP, or PDF file.',
             'file.max' => 'Each document must be 5 MB or smaller.',
+            'image.image' => 'Upload a JPG, PNG, or WebP image.',
+            'image.max' => 'Each document must be 5 MB or smaller.',
         ]);
 
         if (! Roles::isAdmin($actor?->role)) {
@@ -75,7 +79,6 @@ class DocumentController extends Controller
             $validated['status'] = 'pending';
             $validated['verified_at'] = null;
         }
-
         if ($request->hasFile('file')) {
             $file = $request->file('file');
             $userId = (int) $validated['user_id'];
@@ -90,11 +93,42 @@ class DocumentController extends Controller
             $validated['uploaded_at'] = now();
         }
 
-        unset($validated['challenge_token'], $validated['file']);
-
+        unset($validated['challenge_token'], $validated['file'], $validated['image']);
+        if ($request->hasFile('image')) {
+            $path = $request->file('image')->store(
+                'verification-documents/'.$validated['user_id'],
+                'local',
+            );
+            abort_unless(is_string($path), 500, 'The verification image could not be stored.');
+            $validated['document_path'] = $path;
+        }
         $document = Document::create($validated);
 
         return response()->json($document->load('user'), 201);
+    }
+
+    public function image(Request $request, Document $document): BinaryFileResponse
+    {
+        $actor = $request->user();
+        $canView = $actor && (
+            Roles::isAdmin($actor->role)
+            || $document->user_id === $actor->id
+            || (Roles::isAssistant($actor->role) && ! Roles::isProtected($document->user?->role))
+        );
+        abort_unless($canView, 404);
+
+        $disk = Storage::disk('local');
+        $path = $document->document_path;
+        abort_unless($path && $disk->exists($path), 404);
+
+        $response = response()->file($disk->path($path), [
+            'Content-Type' => $disk->mimeType($path) ?: 'application/octet-stream',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+        $response->setPrivate();
+        $response->headers->set('Cache-Control', 'private, no-store');
+
+        return $response;
     }
 
     public function show(Request $request, Document $document): JsonResponse
@@ -174,6 +208,9 @@ class DocumentController extends Controller
             Storage::disk('local')->delete($document->file_path);
         }
 
+        if ($document->document_path && Storage::disk('local')->exists($document->document_path)) {
+            Storage::disk('local')->delete($document->document_path);
+        }
         $document->delete();
 
         return response()->json(null, 204);

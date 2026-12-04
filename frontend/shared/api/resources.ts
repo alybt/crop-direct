@@ -1,6 +1,7 @@
 import { api } from "@/shared/api/client";
 import type {
   Adjustment,
+  AdminMarketplaceEdit,
   Branch,
   BusinessProfileFields,
   ChatMessage,
@@ -11,6 +12,7 @@ import type {
   CycleCalculator,
   CycleMetric,
   CycleProfitShare,
+  CycleProfitShareEdit,
   Deal,
   DealDelivery,
   DealInstallment,
@@ -24,6 +26,7 @@ import type {
   Listing,
   LocalBuy,
   Offer,
+  PersonalAddressFields,
   PayrexCheckoutResponse,
   Payment,
   ProductionStage,
@@ -38,6 +41,7 @@ import type {
   AppNotification,
   ProductionTemplate,
   HarvestYieldReference,
+  YieldForecastSettings,
   YieldCalculationModel,
   DocumentCategory,
 } from "@/shared/types";
@@ -56,6 +60,11 @@ async function getOne<T>(path: string): Promise<T> {
 
 async function postOne<T>(path: string, payload: unknown): Promise<T> {
   const { data } = await api.post<T>(path, payload);
+  return data;
+}
+
+async function putOne<T>(path: string, payload: unknown): Promise<T> {
+  const { data } = await api.put<T>(path, payload);
   return data;
 }
 
@@ -92,7 +101,7 @@ export function updateUser(id: number, payload: Partial<User> & { password?: str
   return patchOne<User>(`/api/users/${id}`, payload);
 }
 
-export function createUser(payload: BusinessProfileFields & {
+export function createUser(payload: BusinessProfileFields & PersonalAddressFields & {
   first_name: string;
   middle_name?: string | null;
   last_name: string;
@@ -101,6 +110,7 @@ export function createUser(payload: BusinessProfileFields & {
   password: string;
   role: Role;
   verification?: string | null;
+  company_id?: number | null;
 }): Promise<User> {
   return postOne<User>("/api/users", payload);
 }
@@ -122,24 +132,26 @@ export async function createDocument(payload: {
   file?: File | null;
   status?: string;
   verified_at?: string | null;
+  image?: File;
 }): Promise<DocumentRecord> {
-  if (payload.file) {
-    const formData = new FormData();
-    formData.append("user_id", String(payload.user_id));
-    formData.append("document_type", payload.document_type);
-    if (payload.document_category) formData.append("document_category", payload.document_category);
-    if (payload.notes?.trim()) formData.append("notes", payload.notes.trim());
-    if (payload.challenge_token) formData.append("challenge_token", payload.challenge_token);
-    if (payload.status) formData.append("status", payload.status);
-    formData.append("file", payload.file);
+  const form = new FormData();
+  form.append("user_id", String(payload.user_id));
+  form.append("document_type", payload.document_type);
+  if (payload.document_category) form.append("document_category", payload.document_category);
+  if (payload.notes?.trim()) form.append("notes", payload.notes.trim());
+  if (payload.challenge_token) form.append("challenge_token", payload.challenge_token);
+  if (payload.status) form.append("status", payload.status);
+  if (payload.verified_at) form.append("verified_at", payload.verified_at);
+  if (payload.file) form.append("file", payload.file, payload.file.name);
+  if (payload.image) form.append("image", payload.image, payload.image.name);
+  return postForm<DocumentRecord>("/api/documents", form);
+}
 
-    const { data } = await api.post<DocumentRecord>("/api/documents", formData, {
-      headers: { "Content-Type": "multipart/form-data" },
-    });
-    return data;
-  }
-
-  return postOne<DocumentRecord>("/api/documents", payload);
+export async function getDocumentImage(id: number): Promise<Blob> {
+  const { data } = await api.get<Blob>(`/api/documents/${id}/image`, {
+    responseType: "blob",
+  });
+  return data;
 }
 
 export async function deleteDocument(documentId: number): Promise<void> {
@@ -291,6 +303,14 @@ export function deleteCropVariety(id: number): Promise<void> {
 
 export function listYieldCalculationModels(params?: Params): Promise<YieldCalculationModel[]> {
   return getList<YieldCalculationModel>("/api/yield-calculation-models", params);
+}
+
+export function importYieldCalculationModelArtifact(
+  file: File,
+): Promise<{ created: number; updated: number; total: number }> {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  return postForm("/api/yield-calculation-models/import", form);
 }
 
 export function createYieldCalculationModel(payload: {
@@ -503,6 +523,14 @@ export function listProfitShares(params?: Params): Promise<CycleProfitShare[]> {
   return getList<CycleProfitShare>("/api/cycle-profit-shares", params);
 }
 
+export async function listProfitShareEdits(cycleIds: number[]): Promise<CycleProfitShareEdit[]> {
+  if (cycleIds.length === 0) return [];
+  const { data } = await api.get<CycleProfitShareEdit[]>("/api/cycle-profit-share-edits", {
+    params: { cycle_ids: cycleIds },
+  });
+  return data;
+}
+
 export function initializeProfitShares(cycleId: number): Promise<CycleProfitShare[]> {
   return postOne<CycleProfitShare[]>(`/api/cycle-profit-shares/initialize/${cycleId}`, {});
 }
@@ -639,6 +667,41 @@ export function updateOfferMatchmakerExpenses(
 
 export function deleteOffer(id: number): Promise<void> {
   return remove(`/api/offers/${id}`);
+}
+
+export function adminUpdateListing(
+  id: number,
+  payload: {
+    asking_price_per_kg?: number;
+    is_transportation_avail?: boolean;
+    status?: string;
+    reason: string;
+  },
+): Promise<Listing> {
+  return patchOne<Listing>(`/api/admin/marketplace/listings/${id}`, payload);
+}
+
+export function adminRejectOffer(id: number, reason: string): Promise<Offer> {
+  return postOne<Offer>(`/api/admin/marketplace/offers/${id}/reject`, { reason });
+}
+
+export function adminUpdateDealTerms(
+  id: number,
+  payload: {
+    delivery_date?: string | null;
+    due_date?: string | null;
+    payment_terms?: string | null;
+    reason: string;
+  },
+): Promise<Deal> {
+  return patchOne<Deal>(`/api/admin/marketplace/deals/${id}/terms`, payload);
+}
+
+export async function listAdminMarketplaceEdits(): Promise<AdminMarketplaceEdit[]> {
+  const { data } = await api.get<{ data: AdminMarketplaceEdit[] }>("/api/admin/marketplace/edits", {
+    params: { per_page: 50 },
+  });
+  return data.data;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1036,6 +1099,14 @@ export function listHarvestYieldReferences(params?: Params): Promise<HarvestYiel
   return getList<HarvestYieldReference>("/api/harvest-yield-references", params);
 }
 
+export function importHarvestYieldReferencesCsv(
+  file: File,
+): Promise<{ imported: number; updated: number; total: number }> {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  return postForm("/api/harvest-yield-references/import", form);
+}
+
 export function createHarvestYieldReference(payload: Partial<HarvestYieldReference>): Promise<HarvestYieldReference> {
   return postOne<HarvestYieldReference>("/api/harvest-yield-references", payload);
 }
@@ -1050,4 +1121,14 @@ export function validateHarvestYieldReference(id: number, payload: { is_validate
 
 export function deleteHarvestYieldReference(id: number): Promise<void> {
   return remove(`/api/harvest-yield-references/${id}`);
+}
+
+export function getYieldForecastSettings(): Promise<YieldForecastSettings> {
+  return getOne<YieldForecastSettings>("/api/yield-forecast-settings");
+}
+
+export function updateYieldForecastSettings(
+  payload: YieldForecastSettings,
+): Promise<YieldForecastSettings> {
+  return putOne<YieldForecastSettings>("/api/yield-forecast-settings", payload);
 }
