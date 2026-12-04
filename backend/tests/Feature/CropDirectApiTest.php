@@ -87,6 +87,7 @@ class CropDirectApiTest extends TestCase
 
     public function test_crops_crud_api(): void
     {
+        Sanctum::actingAs(User::where('role', 'admin')->firstOrFail());
         $category = CropCategory::where('slug', 'fruits')->firstOrFail();
 
         // Index
@@ -132,6 +133,7 @@ class CropDirectApiTest extends TestCase
 
     public function test_crops_validate_and_filter_harvest_models(): void
     {
+        Sanctum::actingAs(User::where('role', 'admin')->firstOrFail());
         $this->postJson('/api/crops', [
             'crop_name' => 'Unknown harvest',
             'harvest_model' => 'yearly',
@@ -153,6 +155,7 @@ class CropDirectApiTest extends TestCase
 
     public function test_crop_categories_crud_api(): void
     {
+        Sanctum::actingAs(User::where('role', 'admin')->firstOrFail());
         $createResponse = $this->postJson('/api/crop-categories', [
             'name' => 'Herbs & Spices',
         ]);
@@ -178,6 +181,8 @@ class CropDirectApiTest extends TestCase
         $users = User::take(2)->get();
         $this->assertCount(2, $users);
 
+        $this->getJson("/api/chats/conversation/{$users[0]->id}/{$users[1]->id}")->assertUnauthorized();
+        Sanctum::actingAs($users[0]);
         $response = $this->getJson("/api/chats/conversation/{$users[0]->id}/{$users[1]->id}");
         $response->assertStatus(200);
     }

@@ -27,6 +27,7 @@ class Cycle extends Model
 
     protected $fillable = [
         'farm_planting_id',
+        'branch_id',
         'crop_id',
         'farmer_id',
         'tree_count',

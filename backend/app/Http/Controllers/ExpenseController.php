@@ -7,6 +7,7 @@ use App\Models\ExpenseItem;
 use App\Support\ExpenseTotals;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use App\Support\BranchAccess;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -42,9 +43,7 @@ class ExpenseController extends Controller
     public function index(Request $request): JsonResponse
     {
         $query = Expense::with(self::RELATIONS);
-        if ($sellerId = $request->attributes->get('seller_id')) {
-            $query->whereHas('cycle', fn ($cycle) => $cycle->where('farmer_id', $sellerId));
-        }
+        BranchAccess::scopeCycleRelation($query, $request, 'cycle');
 
         if ($request->filled('cycle_id')) {
             $query->where('cycle_id', $request->cycle_id);

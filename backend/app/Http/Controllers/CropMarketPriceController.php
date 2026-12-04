@@ -79,7 +79,6 @@ class CropMarketPriceController extends Controller
     private function authorizeStaff(Request $request): void
     {
         $user = $request->user();
-        $isStaff = $user && ($user->role === 'admin' || $user->role === 'assistant' || $user->hasApprovedRole('admin') || $user->hasApprovedRole('assistant'));
-        abort_unless($isStaff, 403, 'Staff access required.');
+        abort_unless($user?->role === 'admin', 403, 'Admin access required.');
     }
 }

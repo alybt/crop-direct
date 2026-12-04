@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { useToast } from "@/shared/providers/toast-provider";
+import { useBranchWorkspace } from "@/shared/hooks/use-branch-workspace";
 import { useAsync } from "@/shared/hooks/use-async";
 import { loadFullCycles } from "@/shared/api/aggregate";
 import {
@@ -51,11 +52,12 @@ import {
 
 export function BreakEvenView() {
   const { user } = useAuth();
+  const branchId = useBranchWorkspace();
   const { toast } = useToast();
 
   const { data: cycles, loading, error, refetch } = useAsync<Cycle[]>(
-    () => (user ? loadFullCycles(user.id) : Promise.resolve([])),
-    [user?.id],
+    () => (user ? loadFullCycles(user.id, branchId) : Promise.resolve([])),
+    [user?.id, branchId],
   );
 
   const [selectedId, setSelectedId] = useState<number | null>(null);

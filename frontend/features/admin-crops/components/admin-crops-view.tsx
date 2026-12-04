@@ -11,7 +11,7 @@ import {
   listCropCategories, listCropVarieties, listCrops, listHarvestYieldReferences, listYieldCalculationModels,
   updateCrop, updateCropCategory, updateCropVariety, updateYieldCalculationModel,
 } from "@/shared/api/resources";
-import type { Crop, CropCategory, CropVariety, YieldCalculationModel } from "@/shared/types";
+import type { Crop, CropAgronomyProfile, CropCategory, CropVariety, HarvestModel, YieldCalculationModel } from "@/shared/types";
 import { PageHeader } from "@/shared/ui/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
 import { Badge } from "@/shared/ui/badge";
@@ -23,11 +23,10 @@ import { PageLoading } from "@/shared/ui/spinner";
 import { EmptyState } from "@/shared/ui/empty-state";
 import { Tabs } from "@/shared/ui/tabs";
 import { Leaf, Pencil, Plus, RefreshCw, Trash } from "@/shared/ui/icons";
-import { HarvestYieldReferencesView } from "@/features/admin/components/harvest-yield-references-view";
 
 type Tab = "crops" | "categories" | "varieties" | "yield" | "yieldModels";
 
-export function AdminCropsView() {
+export function AdminCropsView({ yieldReferences }: { yieldReferences: React.ReactNode }) {
   const { user, isStaff } = useAuth();
   const [tab, setTab] = useState<Tab>("crops");
   const { data: categories, loading: lc, error: ec, refetch: rc } = useAsync(() => listCropCategories(), []);
@@ -56,7 +55,7 @@ export function AdminCropsView() {
       ]} />
       {tab === "categories" ? <CategoriesSection items={categories ?? []} onChanged={() => { void rc(); void rcr(); }} /> : null}
       {tab === "varieties" ? <VarietiesSection items={varieties ?? []} onChanged={() => { void rv(); void rcr(); }} /> : null}
-      {tab === "yield" ? <HarvestYieldReferencesView embedded /> : null}
+      {tab === "yield" ? yieldReferences : null}
       {tab === "yieldModels" ? <YieldModelsSection items={yieldModels ?? []} onChanged={() => { void ry(); void rcr(); }} /> : null}
       {tab === "crops" ? <CropsSection items={crops ?? []} categories={categories ?? []} varieties={varieties ?? []} yieldModels={yieldModels ?? []} onChanged={() => { void rcr(); }} /> : null}
     </div>
@@ -141,7 +140,7 @@ function VarietiesSection({ items, onChanged }: { items: CropVariety[]; onChange
     finally { setBusy(null); }
   }
   return <Card>
-    <CardHeader><div><CardTitle>Crop varieties</CardTitle><p className="mt-1 text-sm text-stone-500">Variety name and type. Example: name "Carabao Mango", type "Mango".</p></div><Button size="sm" onClick={openCreate}><Plus size={14}/> Add variety</Button></CardHeader>
+    <CardHeader><div><CardTitle>Crop varieties</CardTitle><p className="mt-1 text-sm text-stone-500">Variety name and type. Example: name &quot;Carabao Mango&quot;, type &quot;Mango&quot;.</p></div><Button size="sm" onClick={openCreate}><Plus size={14}/> Add variety</Button></CardHeader>
     <CardContent className="space-y-3">
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Search"><Input value={q} onChange={(e)=>setQ(e.target.value)} placeholder="Search name/code/type..." /></Field>
@@ -189,13 +188,13 @@ function CropsSection({ items, categories, varieties, yieldModels, onChanged }: 
       return [cropDisplayName(c), c.scientific_name, c.local_name, c.category_name, c.variety?.name, c.variety?.type].filter(Boolean).some((v)=>String(v).toLowerCase().includes(s));
     });
   }, [items,q,catFilter,varFilter,activeFilter]);
-  const toAgForm = (p: any) => ({
-    days_to_maturity: p?.days_to_maturity ?? "", years_to_first_bearing: p?.years_to_first_bearing ?? "", productive_lifespan_years: p?.productive_lifespan_years ?? "",
-    row_spacing_m: p?.row_spacing_m ?? "", plant_spacing_m: p?.plant_spacing_m ?? "", plants_per_hectare: p?.plants_per_hectare ?? "",
-    min_yield_kg_per_plant_year: p?.min_yield_kg_per_plant_year ?? "", max_yield_kg_per_plant_year: p?.max_yield_kg_per_plant_year ?? "",
-    min_yield_kg_per_ha: p?.min_yield_kg_per_ha ?? "", max_yield_kg_per_ha: p?.max_yield_kg_per_ha ?? "",
-    min_temp_c: p?.min_temp_c ?? "", max_temp_c: p?.max_temp_c ?? "", min_rainfall_mm: p?.min_rainfall_mm ?? "", max_rainfall_mm: p?.max_rainfall_mm ?? "",
-    soil_ph_min: p?.soil_ph_min ?? "", soil_ph_max: p?.soil_ph_max ?? "", sunlight: p?.sunlight ?? "", water_requirement: p?.water_requirement ?? "",
+  const toAgForm = (p?: CropAgronomyProfile | null) => ({
+    days_to_maturity: String(p?.days_to_maturity ?? ""), years_to_first_bearing: String(p?.years_to_first_bearing ?? ""), productive_lifespan_years: String(p?.productive_lifespan_years ?? ""),
+    row_spacing_m: String(p?.row_spacing_m ?? ""), plant_spacing_m: String(p?.plant_spacing_m ?? ""), plants_per_hectare: String(p?.plants_per_hectare ?? ""),
+    min_yield_kg_per_plant_year: String(p?.min_yield_kg_per_plant_year ?? ""), max_yield_kg_per_plant_year: String(p?.max_yield_kg_per_plant_year ?? ""),
+    min_yield_kg_per_ha: String(p?.min_yield_kg_per_ha ?? ""), max_yield_kg_per_ha: String(p?.max_yield_kg_per_ha ?? ""),
+    min_temp_c: String(p?.min_temp_c ?? ""), max_temp_c: String(p?.max_temp_c ?? ""), min_rainfall_mm: String(p?.min_rainfall_mm ?? ""), max_rainfall_mm: String(p?.max_rainfall_mm ?? ""),
+    soil_ph_min: String(p?.soil_ph_min ?? ""), soil_ph_max: String(p?.soil_ph_max ?? ""), sunlight: p?.sunlight ?? "", water_requirement: p?.water_requirement ?? "",
     soil_types: Array.isArray(p?.soil_types) ? p.soil_types.join(", ") : (p?.soil_types ?? ""),
     planting_months: Array.isArray(p?.planting_months) ? p.planting_months.join(", ") : (p?.planting_months ?? ""),
     harvest_months: Array.isArray(p?.harvest_months) ? p.harvest_months.join(", ") : (p?.harvest_months ?? ""),
@@ -203,7 +202,7 @@ function CropsSection({ items, categories, varieties, yieldModels, onChanged }: 
     notes: p?.notes ?? "",
   });
   const openCreate = () => { setEditing(null); setForm(emptyForm); setAg(emptyAg); setErr(null); setOpen(true); };
-  const openEdit = (c: Crop) => { setEditing(c); setForm({ crop_variety_id: c.crop_variety_id ? String(c.crop_variety_id) : "", crop_category_id: c.crop_category_id ? String(c.crop_category_id) : "", calculation_model_id: c.calculation_model_id ? String(c.calculation_model_id) : "", scientific_name: c.scientific_name ?? "", local_name: c.local_name ?? "", harvest_model: c.harvest_model ?? "periodic", description: c.description ?? "", is_active: c.is_active === false ? "0" : "1" }); setAg(toAgForm((c as any).agronomy_profile ?? (c as any).agronomyProfile)); setErr(null); setOpen(true); };
+  const openEdit = (c: Crop) => { setEditing(c); setForm({ crop_variety_id: c.crop_variety_id ? String(c.crop_variety_id) : "", crop_category_id: c.crop_category_id ? String(c.crop_category_id) : "", calculation_model_id: c.calculation_model_id ? String(c.calculation_model_id) : "", scientific_name: c.scientific_name ?? "", local_name: c.local_name ?? "", harvest_model: c.harvest_model ?? "periodic", description: c.description ?? "", is_active: c.is_active === false ? "0" : "1" }); setAg(toAgForm(c.agronomy_profile ?? c.agronomyProfile)); setErr(null); setOpen(true); };
   const num = (v: string) => { const t = String(v ?? "").trim(); return t === "" ? null : Number(t); };
   const strArr = (v: string) => { const arr = String(v ?? "").split(",").map((s)=>s.trim()).filter(Boolean); return arr.length ? arr : null; };
   const numArr = (v: string) => { const arr = String(v ?? "").split(",").map((s)=>Number(s.trim())).filter((n)=>Number.isFinite(n)); return arr.length ? arr : null; };
@@ -229,13 +228,13 @@ function CropsSection({ items, categories, varieties, yieldModels, onChanged }: 
         calculation_model_id: form.calculation_model_id ? Number(form.calculation_model_id) : null,
         scientific_name: form.scientific_name.trim() || null,
         local_name: form.local_name.trim() || null,
-        harvest_model: form.harvest_model as any,
+        harvest_model: form.harvest_model as HarvestModel,
         description: form.description.trim() || null,
         is_active: form.is_active === "1",
         agronomy_profile,
       };
-      if (editing) { await updateCrop(editing.id, payload as any); toast({ title: "Crop updated", variant: "success" }); }
-      else { await createCrop(payload as any); toast({ title: "Crop created", variant: "success" }); }
+      if (editing) { await updateCrop(editing.id, payload); toast({ title: "Crop updated", variant: "success" }); }
+      else { await createCrop(payload); toast({ title: "Crop created", variant: "success" }); }
       setOpen(false); onChanged();
     } catch (e) { setErr(getErrorMessage(e)); } finally { setSaving(false); }
   }
@@ -246,7 +245,7 @@ function CropsSection({ items, categories, varieties, yieldModels, onChanged }: 
     catch (e) { toast({ title: "Could not delete crop", description: getErrorMessage(e), variant: "error" }); }
     finally { setBusy(null); }
   }
-  const setAgF = (k: string, v: string) => setAg((p:any)=>({...p,[k]:v}));
+  const setAgF = (k: string, v: string) => setAg((p)=>({...p,[k]:v}));
   return <Card>
     <CardHeader><div><CardTitle>Crops</CardTitle><p className="mt-1 text-sm text-stone-500">Crops are identified by variety. Select a variety (e.g. Carabao Mango, type Mango).</p></div><Button size="sm" onClick={openCreate}><Plus size={14}/> Add crop</Button></CardHeader>
     <CardContent className="space-y-3">
@@ -261,7 +260,7 @@ function CropsSection({ items, categories, varieties, yieldModels, onChanged }: 
           <div className="min-w-0">
             <p className="font-semibold text-stone-900">{cropDisplayName(c)} {c.is_active === false ? <Badge tone="stone">Inactive</Badge> : null}</p>
             <p className="text-xs text-stone-500">{c.variety?.type ? `Type: ${c.variety.type}` : "No type"}{c.category_name ? ` · ${c.category_name}` : ""}{c.scientific_name ? ` · ${c.scientific_name}` : ""}</p>
-            <p className="text-[11px] text-stone-400">Harvest: {c.harvest_model || "periodic"}{(c as any).agronomy_profile || (c as any).agronomyProfile ? " · Agronomy set" : ""}</p>
+            <p className="text-[11px] text-stone-400">Harvest: {c.harvest_model || "periodic"}{c.agronomy_profile || c.agronomyProfile ? " · Agronomy set" : ""}</p>
           </div>
           <div className="flex gap-2"><Button size="sm" variant="outline" onClick={() => openEdit(c)}><Pencil size={14}/> Edit</Button><Button size="sm" variant="ghost" className="text-red-600 hover:bg-red-50" loading={busy===c.id} onClick={() => remove(c)}><Trash size={14}/></Button></div>
         </div>

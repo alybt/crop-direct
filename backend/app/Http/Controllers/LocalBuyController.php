@@ -3,17 +3,18 @@
 namespace App\Http\Controllers;
 
 use App\Models\LocalBuy;
+use App\Models\Stock;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use App\Support\BranchAccess;
 
 class LocalBuyController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
         $query = LocalBuy::with(['stock.cycle.crop']);
-        if ($sellerId = $request->attributes->get('seller_id')) {
-            $query->whereHas('stock.cycle', fn ($cycle) => $cycle->where('farmer_id', $sellerId));
-        }
+        BranchAccess::scopeCycleRelation($query, $request, 'stock.cycle');
 
         if ($request->filled('stock_id')) {
             $query->where('stock_id', $request->stock_id);
@@ -30,11 +31,21 @@ class LocalBuyController extends Controller
     {
         $validated = $request->validate([
             'stock_id' => 'required|exists:stocks,id',
-            'quantity' => 'required|numeric|min:0.01',
+            'quantity' => 'required|numeric|decimal:0,2|min:0.01|max:99999999.99',
             'price_per_kg' => 'required|numeric|min:0',
         ]);
 
-        $localBuy = LocalBuy::create($validated);
+        $localBuy = DB::transaction(function () use ($request, $validated) {
+            $stock = Stock::query()->lockForUpdate()->findOrFail($validated['stock_id']);
+            if ($branchId = $stock->cycle?->branch_id) {
+                BranchAccess::requireOperator($request->user(), (int) $branchId, lock: true);
+            }
+            $remaining = round((float) $stock->quantity_remaining_kg - (float) $validated['quantity'], 2);
+            abort_if($remaining < 0, 422, 'The local sale exceeds available stock.');
+            $stock->update(['quantity_remaining_kg' => $remaining]);
+
+            return LocalBuy::create($validated);
+        }, 3);
 
         return response()->json($localBuy->load('stock'), 201);
     }
@@ -47,8 +58,8 @@ class LocalBuyController extends Controller
     public function update(Request $request, LocalBuy $localBuy): JsonResponse
     {
         $validated = $request->validate([
-            'stock_id' => 'sometimes|required|exists:stocks,id',
-            'quantity' => 'sometimes|required|numeric|min:0.01',
+            'stock_id' => 'prohibited',
+            'quantity' => 'prohibited',
             'price_per_kg' => 'sometimes|required|numeric|min:0',
         ]);
 
@@ -59,8 +70,6 @@ class LocalBuyController extends Controller
 
     public function destroy(LocalBuy $localBuy): JsonResponse
     {
-        $localBuy->delete();
-
-        return response()->json(null, 204);
+        return response()->json(['message' => 'Recorded sales are retained for inventory history.'], 409);
     }
 }

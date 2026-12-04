@@ -5,6 +5,8 @@ namespace App\Services;
 use App\Models\Listing;
 use App\Models\ListingStockComponent;
 use App\Models\Stock;
+use App\Models\User;
+use App\Support\BranchAccess;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -16,7 +18,7 @@ class ListingCompositionService
      * @param  array<int, array{stock_id: int, quantity_kg: float|int|string, puhunan_per_kg: float|int|string}>  $components
      * @param  array{asking_price_per_kg: float|int|string, is_transportation_avail?: bool, status?: string}  $listingData
      */
-    public function create(int $managerId, array $components, array $listingData): Listing
+    public function create(int $managerId, array $components, array $listingData, ?int $branchId = null): Listing
     {
         if ($components === []) {
             throw ValidationException::withMessages([
@@ -60,8 +62,11 @@ class ListingCompositionService
             ]);
         }
 
-        return DB::transaction(function () use ($managerId, $components, $listingData, $stockIds) {
-            $stocks = Stock::with(['cycle.crop'])
+        return DB::transaction(function () use ($managerId, $components, $listingData, $stockIds, $branchId) {
+            if ($branchId) {
+                BranchAccess::requireSeller(User::query()->findOrFail($managerId), $branchId, lock: true);
+            }
+            $stocks = Stock::with(['cycle.crop', 'cycle.farmPlanting'])
                 ->whereIn('id', $stockIds)
                 ->orderBy('id')
                 ->lockForUpdate()
@@ -98,7 +103,9 @@ class ListingCompositionService
                     ]);
                 }
 
-                if ((int) $stock->cycle?->farmer_id !== $managerId) {
+                $stockBranch = $stock->cycle?->branch_id ?? $stock->cycle?->farmPlanting?->branch_id;
+                if (($branchId && (int) $stockBranch !== $branchId)
+                    || (! $branchId && (int) $stock->cycle?->farmer_id !== $managerId)) {
                     throw ValidationException::withMessages([
                         'components' => ['You can only list stock from your own farming cycles.'],
                     ]);
@@ -134,10 +141,13 @@ class ListingCompositionService
             }
 
             $primaryStock = $normalized[0]['stock'];
+            Listing::query()->where('forecast_cycle_id', $primaryStock->cycle_id)->where('status', 'available')
+                ->update(['status' => 'completed']);
             $listing = Listing::create([
                 'stock_id' => $primaryStock->id,
                 'quantity_kg' => round($totalQuantity, 2),
                 'asking_price_per_kg' => $listingData['asking_price_per_kg'],
+                'minimum_bid_per_kg' => $listingData['minimum_bid_per_kg'] ?? null,
                 'is_transportation_avail' => $listingData['is_transportation_avail'] ?? false,
                 'status' => $listingData['status'] ?? 'available',
             ]);

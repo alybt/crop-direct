@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { useToast } from "@/shared/providers/toast-provider";
+import { useBranchWorkspace } from "@/shared/hooks/use-branch-workspace";
 import { useAsync } from "@/shared/hooks/use-async";
 import { loadFullCycles } from "@/shared/api/aggregate";
 import {
@@ -29,7 +30,7 @@ import {
   totalExpenses,
 } from "@/shared/lib/finance";
 import { dateLabel, kg, num, peso, todayInput } from "@/shared/lib/format";
-import { ProductionTimeline } from "./production-timeline";
+import { defaultActiveStage, ProductionTimeline } from "./production-timeline";
 import {
   cropName,
   cycleCropNamesLabel,
@@ -48,7 +49,11 @@ import { PageLoading } from "@/shared/ui/spinner";
 import { EmptyState } from "@/shared/ui/empty-state";
 import { LinkButton } from "@/shared/ui/link-button";
 import { CycleFormModal } from "@/shared/ui/cycle-form-modal";
-import { ALL_CROPS, CropScopeSelect, cyclesForCrop, type CropSelection } from "@/shared/ui/crop-scope-select";
+import {
+  ALL_CROPS,
+  cyclesForCrop,
+  type CropSelection,
+} from "@/shared/ui/crop-scope-select";
 import { HorizontalBars } from "@/shared/ui/charts";
 import { TBody, TD, TH, THead, TR, TableWrap } from "@/shared/ui/table";
 import {
@@ -64,7 +69,9 @@ import {
 } from "@/shared/ui/icons";
 
 export function PuhunanView() {
-  const { user, isManager } = useAuth();
+  const { user, isManager: sellerMode, isStaff } = useAuth();
+  const branchId = useBranchWorkspace();
+  const isManager = sellerMode || Boolean(branchId);
   const { toast } = useToast();
 
   const {
@@ -73,8 +80,8 @@ export function PuhunanView() {
     error,
     refetch,
   } = useAsync<Cycle[]>(
-    () => (user ? loadFullCycles(user.id) : Promise.resolve([])),
-    [user?.id],
+    () => (user ? loadFullCycles(user.id, branchId) : Promise.resolve([])),
+    [user?.id, branchId],
   );
   const {
     data: workers,
@@ -83,13 +90,15 @@ export function PuhunanView() {
     error: workersError,
     refetch: refetchWorkers,
   } = useAsync<Worker[]>(
-    () => (isManager ? listWorkers() : Promise.resolve([])),
-    [user?.id, isManager],
+    () => (isManager ? listWorkers({ branch_id: branchId }) : Promise.resolve([])),
+    [user?.id, isManager, branchId],
   );
   const { data: crops } = useAsync<Crop[]>(() => listCrops(), []);
 
   const [cropId, setCropId] = useState<CropSelection>(ALL_CROPS);
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [activeStage, setActiveStage] = useState<string>("planning");
+  const [showAllStageRecords, setShowAllStageRecords] = useState(false);
   const [expenseOpen, setExpenseOpen] = useState(false);
   const [workerForm, setWorkerForm] = useState<Worker | "add" | null>(null);
   const [workerToDelete, setWorkerToDelete] = useState<Worker | null>(null);
@@ -119,6 +128,12 @@ export function PuhunanView() {
     [availableCycles, selectedId],
   );
 
+  useEffect(() => {
+    if (!selectedCycle) return;
+    setActiveStage(defaultActiveStage(selectedCycle));
+    setShowAllStageRecords(false);
+  }, [selectedCycle?.id]);
+
   function handleCycleSaved(cycle: Cycle) {
     const editing = (cycles ?? []).some((item) => item.id === cycle.id);
     if (cyclesForCrop([cycle], cropId).length === 0) setCropId(cycle.crop_id);
@@ -144,6 +159,11 @@ export function PuhunanView() {
       ),
     [selectedCycle],
   );
+
+  const timelineExpenses = useMemo(() => {
+    if (showAllStageRecords) return expenses;
+    return expenses.filter((expense) => expense.stage === activeStage);
+  }, [expenses, activeStage, showAllStageRecords]);
 
   const puhunan = selectedCycle ? cyclePuhunan(selectedCycle) : 0;
   const yieldKg = selectedCycle ? cycleYield(selectedCycle) : 0;
@@ -267,11 +287,36 @@ export function PuhunanView() {
         title="Puhunan tracker"
         actions={
           <>
+            {cycles?.length && crops?.length ? (
+              <div className="relative w-full sm:w-44">
+                <Select
+                  id="puhunan-crop-filter"
+                  className="h-8 rounded-lg py-0 text-[11px] font-medium text-stone-600"
+                  value={cropId === ALL_CROPS ? ALL_CROPS : String(cropId)}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setCropId(value === ALL_CROPS ? ALL_CROPS : Number(value));
+                  }}
+                  aria-label="Filter by crop workspace"
+                >
+                  <option value={ALL_CROPS}>All crops ({crops.length})</option>
+                  {crops.map((crop) => (
+                    <option key={crop.id} value={crop.id}>
+                      {crop.crop_name ?? `Crop #${crop.id}`}
+                    </option>
+                  ))}
+                </Select>
+                <ChevronDown
+                  className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-stone-500"
+                  size={14}
+                />
+              </div>
+            ) : null}
             {cycles?.length ? (
               <div className="relative w-full sm:w-52">
                 <Select
                   id="puhunan-cycle-filter"
-                  className="h-8 rounded-lg py-0 text-[10px] font-medium text-stone-600"
+                  className="h-8 rounded-lg py-0 text-[11px] font-medium text-stone-600"
                   value={selectedId == null ? "" : String(selectedId)}
                   onChange={(event) =>
                     setSelectedId(Number(event.target.value))
@@ -289,6 +334,15 @@ export function PuhunanView() {
                   size={14}
                 />
               </div>
+            ) : null}
+            {selectedCycle && isManager ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setCycleEditOpen(true)}
+              >
+                <Pencil size={14} /> Edit cycle
+              </Button>
             ) : null}
             <Button
               variant="outline"
@@ -309,12 +363,6 @@ export function PuhunanView() {
         }
       />
 
-      {cycles?.length && crops?.length ? (
-        <div className="max-w-sm">
-          <CropScopeSelect crops={crops} cycles={cycles} value={cropId} onChange={setCropId} />
-        </div>
-      ) : null}
-
       {error ? (
         <Alert tone="error" title="Could not load cycles">
           {error}
@@ -325,17 +373,21 @@ export function PuhunanView() {
         <EmptyState
           icon={<Wallet size={22} />}
           title="Start your first crop cycle"
-          description="Add crop details from a branch page, then create a cycle to keep its expenses, harvest, and listings separate from your other crops."
+          description={
+            crops?.length
+              ? "Select a crop from the crop library and create a cycle to track expenses, stages, harvest, and profit."
+              : "No crops are available in the crop library yet. Ask an administrator to add crops before starting a cycle."
+          }
           action={
             crops?.length ? (
               <Button onClick={() => setCycleOpen(true)}>
                 <Plus size={15} /> Create crop cycle
               </Button>
-            ) : (
-              <LinkButton href="/branches">
-                <Sprout size={15} /> Add crop in a branch
+            ) : isStaff ? (
+              <LinkButton href="/admin/crops">
+                <Sprout size={15} /> Open crop library
               </LinkButton>
-            )
+            ) : undefined
           }
         />
       ) : null}
@@ -344,6 +396,124 @@ export function PuhunanView() {
 
       {selectedCycle ? (
         <>
+          {/* Production Timeline & Stage Expense Records (Top) */}
+          <Card>
+            <CardHeader>
+              <div>
+                <CardTitle>Production timeline &amp; expense records</CardTitle>
+                <p className="mt-1 text-sm text-stone-500">
+                  Track each stage from planning through harvest and inspect its expense records
+                  below.
+                </p>
+              </div>
+              <Badge tone="emerald" dot>
+                {stageLabel(selectedCycle.stage)}
+              </Badge>
+            </CardHeader>
+            <CardContent className="space-y-5">
+              <ProductionTimeline
+                key={selectedCycle.id}
+                cycle={selectedCycle}
+                totals={stageTotals}
+                canEdit={isManager}
+                branchId={branchId}
+                activeStage={activeStage}
+                onSelectStage={(nextStage) => {
+                  setActiveStage(nextStage);
+                  setShowAllStageRecords(false);
+                }}
+                onSaved={refetch}
+              />
+
+              <div className="border-t border-stone-100 pt-4">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-stone-400">
+                    {showAllStageRecords
+                      ? `All expense records (${expenses.length})`
+                      : `${stageLabel(activeStage)} expense records (${timelineExpenses.length})`}
+                  </p>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      type="button"
+                      variant={showAllStageRecords ? "outline" : "secondary"}
+                      size="sm"
+                      onClick={() => setShowAllStageRecords(false)}
+                    >
+                      {stageLabel(activeStage)}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant={showAllStageRecords ? "secondary" : "outline"}
+                      size="sm"
+                      onClick={() => setShowAllStageRecords(true)}
+                    >
+                      All stages ({expenses.length})
+                    </Button>
+                  </div>
+                </div>
+
+                {timelineExpenses.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-stone-200 bg-stone-50/60 px-4 py-3 text-sm text-stone-500">
+                    {showAllStageRecords
+                      ? "No expense records yet. Add an expense to see stage-by-stage details."
+                      : `No expenses recorded under ${stageLabel(activeStage)} yet.`}
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {timelineExpenses.map((expense) => (
+                      <div
+                        key={expense.id}
+                        className="rounded-xl border border-stone-200 p-4"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Badge tone="stone">
+                              {stageLabel(expense.stage)}
+                            </Badge>
+                            <span className="text-xs font-medium text-stone-600">
+                              {dateLabel(expense.date ?? expense.expense_date)}
+                            </span>
+                            <span className="text-xs text-stone-500">
+                              {expense.supplier_name ?? "No supplier recorded"}
+                            </span>
+                          </div>
+                          <span className="text-sm font-semibold text-stone-900">
+                            {peso(expense.amount)}
+                          </span>
+                        </div>
+                        {expense.notes ? (
+                          <p className="mt-2 text-xs text-stone-500">
+                            {expense.notes}
+                          </p>
+                        ) : null}
+                        <div className="mt-3 space-y-1.5">
+                          {(expense.items ?? []).map((item) => (
+                            <div
+                              key={item.id}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-stone-50 px-3 py-2 text-xs"
+                            >
+                              <span className="font-medium text-stone-700">
+                                {item.description ??
+                                  item.category ??
+                                  "Expense line"}
+                              </span>
+                              <span className="text-stone-500">
+                                {num(item.qty)} × {peso(item.unit_price)}
+                              </span>
+                              <span className="font-semibold text-stone-900">
+                                {peso(item.total_amount)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard
               label="Total puhunan"
@@ -491,91 +661,6 @@ export function PuhunanView() {
 
           <Card>
             <CardHeader>
-              <div>
-                <CardTitle>Production timeline &amp; expense records</CardTitle>
-                <p className="mt-1 text-sm text-stone-500">
-                  Planning through harvest, with each expense broken into
-                  quantity × rate lines.
-                </p>
-              </div>
-              <Badge tone="emerald">{stageLabel(selectedCycle.stage)}</Badge>
-            </CardHeader>
-            <CardContent className="space-y-5">
-              <ProductionTimeline
-                key={selectedCycle.id}
-                cycle={selectedCycle}
-                totals={stageTotals}
-                canEdit={isManager}
-                onSaved={refetch}
-              />
-
-              <div>
-                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-stone-400">
-                  Expense line items
-                </p>
-                {expenses.length === 0 ? (
-                  <p className="text-sm text-stone-500">
-                    No expense records yet. Add one to see stage-by-stage
-                    details.
-                  </p>
-                ) : (
-                  <div className="space-y-3">
-                    {expenses.map((expense) => (
-                      <div
-                        key={expense.id}
-                        className="rounded-xl border border-stone-200 p-4"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <Badge tone="stone">
-                              {stageLabel(expense.stage)}
-                            </Badge>
-                            <span className="text-xs font-medium text-stone-600">
-                              {dateLabel(expense.date ?? expense.expense_date)}
-                            </span>
-                            <span className="text-xs text-stone-500">
-                              {expense.supplier_name ?? "No supplier recorded"}
-                            </span>
-                          </div>
-                          <span className="text-sm font-semibold text-stone-900">
-                            {peso(expense.amount)}
-                          </span>
-                        </div>
-                        {expense.notes ? (
-                          <p className="mt-2 text-xs text-stone-500">
-                            {expense.notes}
-                          </p>
-                        ) : null}
-                        <div className="mt-3 space-y-1.5">
-                          {(expense.items ?? []).map((item) => (
-                            <div
-                              key={item.id}
-                              className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-stone-50 px-3 py-2 text-xs"
-                            >
-                              <span className="font-medium text-stone-700">
-                                {item.description ??
-                                  item.category ??
-                                  "Expense line"}
-                              </span>
-                              <span className="text-stone-500">
-                                {num(item.qty)} × {peso(item.unit_price)}
-                              </span>
-                              <span className="font-semibold text-stone-900">
-                                {peso(item.total_amount)}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
               <CardTitle>Cycle totals</CardTitle>
             </CardHeader>
             <CardContent className="grid gap-4 sm:grid-cols-3">
@@ -615,6 +700,7 @@ export function PuhunanView() {
         open={expenseOpen}
         onClose={() => setExpenseOpen(false)}
         cycle={selectedCycle}
+        defaultStage={activeStage}
         workers={isManager ? (workers ?? []) : []}
         onSaved={() => {
           setExpenseOpen(false);
@@ -626,6 +712,7 @@ export function PuhunanView() {
 
       {isManager && workerForm ? (
         <WorkerModal
+          branchId={branchId}
           worker={workerForm === "add" ? undefined : workerForm}
           onClose={() => setWorkerForm(null)}
           onSaved={(savedWorker) => {
@@ -654,6 +741,7 @@ export function PuhunanView() {
 
       {isManager && workerToDelete ? (
         <DeleteWorkerModal
+          branchId={branchId}
           worker={workerToDelete}
           onClose={() => setWorkerToDelete(null)}
           onDeleted={() => {
@@ -677,6 +765,7 @@ export function PuhunanView() {
         crops={crops ?? []}
         initialCropId={cropId === ALL_CROPS ? selectedCycle?.crop_id ?? null : cropId}
         managerId={user?.id ?? 0}
+        branchId={branchId}
         onSaved={handleCycleSaved}
       />
       {selectedCycle ? (
@@ -686,6 +775,7 @@ export function PuhunanView() {
           crops={crops ?? []}
           initialCropId={selectedCycle.crop_id}
           managerId={selectedCycle.farmer_id}
+          branchId={selectedCycle.branch_id ?? branchId}
           cycle={selectedCycle}
           onSaved={handleCycleSaved}
         />
@@ -755,12 +845,14 @@ function ExpenseModal({
   open,
   onClose,
   cycle,
+  defaultStage,
   workers,
   onSaved,
 }: {
   open: boolean;
   onClose: () => void;
   cycle: Cycle | null;
+  defaultStage?: string;
   workers: Worker[];
   onSaved: () => void;
 }) {
@@ -774,14 +866,17 @@ function ExpenseModal({
 
   useEffect(() => {
     if (open) {
-      setStage(EXPENSE_STAGES[0].value);
+      const validDefault = EXPENSE_STAGES.some((item) => item.value === defaultStage)
+        ? (defaultStage as string)
+        : EXPENSE_STAGES[0].value;
+      setStage(validDefault);
       setSupplier("");
       setDate(todayInput());
       setNotes("");
       setLines([newExpenseLine()]);
       setError(null);
     }
-  }, [open]);
+  }, [open, defaultStage]);
 
   const total = lines.reduce(
     (sum, line) =>
@@ -1037,11 +1132,13 @@ function workerNameParts(worker?: Worker): [string, string, string] {
 }
 
 function WorkerModal({
+  branchId,
   worker,
   onClose,
   onSaved,
   onError,
 }: {
+  branchId?: number;
   worker?: Worker;
   onClose: () => void;
   onSaved: (worker: Worker) => void;
@@ -1087,8 +1184,17 @@ function WorkerModal({
     setSaving(true);
     setError(null);
     try {
-      const payload = { first_name: first, middle_name: middle || null, last_name: last, salary: amount };
-      onSaved(worker ? await updateWorker(worker.id, payload) : await createWorker(payload));
+      const payload = {
+        first_name: first,
+        middle_name: middle || null,
+        last_name: last,
+        salary: amount,
+      };
+      onSaved(
+        worker
+          ? await updateWorker(worker.id, { ...payload, branch_id: branchId })
+          : await createWorker({ ...payload, branch_id: branchId }),
+      );
     } catch (reason: unknown) {
       const message = getErrorMessage(reason);
       setError(message);
@@ -1148,11 +1254,13 @@ function WorkerModal({
 }
 
 function DeleteWorkerModal({
+  branchId,
   worker,
   onClose,
   onDeleted,
   onError,
 }: {
+  branchId?: number;
   worker: Worker;
   onClose: () => void;
   onDeleted: () => void;
@@ -1166,7 +1274,7 @@ function DeleteWorkerModal({
     setDeleting(true);
     setError(null);
     try {
-      await deleteWorker(worker.id);
+      await deleteWorker(worker.id, branchId);
       onDeleted();
     } catch (reason: unknown) {
       const message = getErrorMessage(reason);

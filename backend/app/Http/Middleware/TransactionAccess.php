@@ -28,7 +28,7 @@ class TransactionAccess
         foreach (array_unique($ids) as $id) {
             $deal = Deal::find($id);
             $authorized = $deal
-                && ($readOnly ? $deal->offer()->forParticipant($user) : $deal->offer()->visibleTo($user))->exists();
+                && ($readOnly ? $deal->offer()->forParticipant($user) : $deal->offer()->forFulfillment($user))->exists();
             abort_unless($authorized, 404);
         }
 

@@ -1,7 +1,8 @@
 import type { AuthChallenge, AuthResponse } from "@/shared/api/auth";
-import type { VerificationChannel, VerificationFlow } from "@/shared/types";
+import type { User, VerificationChannel, VerificationFlow } from "@/shared/types";
 
 const STORAGE_KEY = "cropdirect_verification_challenge";
+const ONBOARDING_KEY = "cropdirect_onboarding_draft";
 
 export interface StoredVerificationChallenge {
   token: string;
@@ -10,6 +11,19 @@ export interface StoredVerificationChallenge {
   phoneRequired: boolean;
   destination: { email?: string | null; phone?: string | null };
   codes?: Partial<Record<VerificationChannel, string>>;
+  resendWaitSeconds?: number;
+  nextPath?: string;
+}
+
+export interface OnboardingDraft {
+  user: User;
+  nextStep: "personal" | "documents" | "verify";
+  skipVerification: boolean;
+  challengeToken?: string;
+  channels?: VerificationChannel[];
+  destination?: { email?: string | null; phone?: string | null };
+  codes?: Partial<Record<VerificationChannel, string>>;
+  invitationCode?: string;
   nextPath?: string;
 }
 
@@ -24,6 +38,7 @@ export function saveVerificationChallenge(
     phoneRequired: Boolean(challenge.phone_required),
     destination: challenge.destination ?? {},
     codes: challenge.codes,
+    resendWaitSeconds: challenge.resend_wait_seconds ?? 60,
     nextPath,
   };
 
@@ -46,6 +61,7 @@ export function updateVerificationChallenge(
     phoneRequired: Boolean(response.phone_required),
     destination: response.destination ?? challenge.destination,
     codes: response.codes ?? challenge.codes,
+    resendWaitSeconds: response.resend_wait_seconds ?? challenge.resendWaitSeconds ?? 60,
   };
 
   if (typeof window !== "undefined") {
@@ -71,5 +87,31 @@ export function loadVerificationChallenge(): StoredVerificationChallenge | null 
 export function clearVerificationChallenge(): void {
   if (typeof window !== "undefined") {
     window.sessionStorage.removeItem(STORAGE_KEY);
+  }
+}
+
+export function saveOnboardingDraft(draft: OnboardingDraft): OnboardingDraft {
+  if (typeof window !== "undefined") {
+    window.sessionStorage.setItem(ONBOARDING_KEY, JSON.stringify(draft));
+  }
+  return draft;
+}
+
+export function loadOnboardingDraft(): OnboardingDraft | null {
+  if (typeof window === "undefined") return null;
+
+  try {
+    const raw = window.sessionStorage.getItem(ONBOARDING_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as OnboardingDraft;
+    return parsed?.user?.id ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearOnboardingDraft(): void {
+  if (typeof window !== "undefined") {
+    window.sessionStorage.removeItem(ONBOARDING_KEY);
   }
 }

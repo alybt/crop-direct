@@ -9,13 +9,17 @@ use App\Models\User;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class BranchController extends Controller
 {
+    private const INVITATION_VALID_DAYS = 30;
+
     /**
-     * Admins see every branch, business owners see the branches they own, and
-     * managers see only the branches they lead.
+     * Admins see every branch, approved business owners see the branches they own
+     * (including pending manager requests), and approved managers see only the
+     * branches they lead.
      */
     public function index(Request $request): JsonResponse
     {
@@ -27,17 +31,24 @@ class BranchController extends Controller
             'farmBusiness:id,owner_user_id,business_name,municipality,province',
         ]);
 
+        if ($this->isBusinessOwner($user) && ! $this->needsApproval($user)) {
+            $query->with('pendingManagers.documents');
+        }
+
         if (! $this->isAdmin($user)) {
             if ($this->isBusinessOwner($user)) {
+                if ($this->needsApproval($user)) {
+                    return $this->forbidden('Your business must be approved by an administrator before you can manage branches.');
+                }
                 $query->where('owner_id', $user->id);
             } elseif ($this->isManager($user)) {
                 $query->where('manager_id', $user->id);
             } else {
-                return $this->forbidden('Only business owners, branch managers, and administrators can view branches.');
+                return $this->forbidden('Only approved business owners, branch managers, and administrators can view branches.');
             }
         }
 
-        if ($request->filled('owner_id')) {
+        if ($request->filled('owner_id') && $this->isAdmin($user)) {
             $query->where('owner_id', $request->owner_id);
         }
 
@@ -64,7 +75,7 @@ class BranchController extends Controller
         $branch->load([
             'owner',
             'manager',
-            'farmBusiness' => fn ($q) => $q->with('workers'),
+            'farmBusiness',
             'plantings' => fn ($q) => $q->with([
                 'crop.category',
                 'crop.variety',
@@ -74,7 +85,7 @@ class BranchController extends Controller
         ]);
 
         if (! $branch->farmBusiness && $branch->owner_id) {
-            $fallbackBusiness = FarmBusiness::with('workers')
+            $fallbackBusiness = FarmBusiness::query()
                 ->where('owner_user_id', $branch->owner_id)
                 ->first();
             if ($fallbackBusiness) {
@@ -113,9 +124,37 @@ class BranchController extends Controller
             ->orderBy('id')
             ->value('id');
 
-        $branch = Branch::create($validated);
+        $branch = DB::transaction(function () use ($request, $validated) {
+            $owner = User::query()->lockForUpdate()->findOrFail($validated['owner_id']);
+            abort_unless($owner->role === 'business_owner' && $owner->isApproved(), 403);
+            $businesses = FarmBusiness::query()->where('owner_user_id', $owner->id);
+            if ($request->filled('farm_business_id')) {
+                $businessId = $request->validate(['farm_business_id' => 'required|integer'])['farm_business_id'];
+                $business = $businesses->findOrFail($businessId);
+            } else {
+                $matches = $businesses->limit(2)->get();
+                abort_if($matches->count() > 1, 422, 'Select the business that owns this branch.');
+                $business = $matches->first();
+                if (! $business) {
+                    abort_unless(filled($owner->company_name), 422, 'Set your business name before creating a branch.');
+                    $business = FarmBusiness::create([
+                        'owner_user_id' => $owner->id,
+                        'business_name' => $owner->company_name,
+                        'municipality' => $owner->city_municipality,
+                        'province' => $owner->province,
+                    ]);
+                }
+            }
 
-        return response()->json($branch->load(['owner', 'manager']), 201);
+            return Branch::create([
+                ...$validated,
+                'farm_business_id' => $business->id,
+                'invitation_code' => Branch::generateUniqueInvitationCode(),
+                'invitation_expires_at' => now()->addDays(self::INVITATION_VALID_DAYS),
+            ]);
+        }, 3);
+
+        return response()->json($branch->load(['owner', 'manager', 'pendingManagers.documents']), 201);
     }
 
     public function update(Request $request, Branch $branch): JsonResponse
@@ -147,7 +186,7 @@ class BranchController extends Controller
         $branch->load([
             'owner',
             'manager',
-            'farmBusiness' => fn ($q) => $q->with('workers'),
+            'farmBusiness',
             'plantings' => fn ($q) => $q->with([
                 'crop.category',
                 'crop.variety',
@@ -157,7 +196,7 @@ class BranchController extends Controller
         ]);
 
         if (! $branch->farmBusiness && $branch->owner_id) {
-            $fallbackBusiness = FarmBusiness::with('workers')
+            $fallbackBusiness = FarmBusiness::query()
                 ->where('owner_user_id', $branch->owner_id)
                 ->first();
             if ($fallbackBusiness) {
@@ -166,6 +205,120 @@ class BranchController extends Controller
         }
 
         return response()->json($branch);
+    }
+
+    public function regenerateInvite(Request $request, Branch $branch): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        if ($this->needsApproval($user)) {
+            return $this->forbidden('Your business must be approved by an administrator before you can invite managers.');
+        }
+
+        return DB::transaction(function () use ($user, $branch) {
+            $locked = Branch::lockForUpdate()->findOrFail($branch->id);
+            abort_unless((int) $locked->owner_id === (int) $user->id && \App\Support\BranchAccess::canOperate($user, $locked), 403);
+            abort_if($locked->manager_id !== null || ($locked->status ?? 'active') !== 'active', 409);
+            $locked->update([
+                'invitation_code' => Branch::generateUniqueInvitationCode(),
+                'invitation_expires_at' => now()->addDays(self::INVITATION_VALID_DAYS),
+            ]);
+
+            return response()->json($locked->load(['owner', 'manager', 'pendingManagers.documents']));
+        }, 3);
+    }
+
+    /**
+     * Approve or reject a pending manager who signed up using this branch's invitation code.
+     */
+    public function reviewManager(Request $request, Branch $branch, User $user): JsonResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+
+        if ($this->needsApproval($actor)) {
+            return $this->forbidden('Your business must be approved before you can approve managers.');
+        }
+
+        $validated = $request->validate([
+            'status' => ['required', 'in:approved,rejected'],
+            'reason' => ['required_if:status,rejected', 'nullable', 'string', 'max:1000'],
+        ]);
+
+        $result = DB::transaction(function () use ($actor, $branch, $user, $validated) {
+            $lockedBranch = Branch::lockForUpdate()->findOrFail($branch->id);
+            abort_unless((int) $lockedBranch->owner_id === (int) $actor->id
+                && \App\Support\BranchAccess::canOperate($actor, $lockedBranch), 403);
+            abort_unless(($lockedBranch->status ?? 'active') === 'active', 409);
+            $manager = User::lockForUpdate()->findOrFail($user->id);
+
+            abort_unless(
+                $manager->role === 'manager' && (int) $manager->invited_branch_id === (int) $lockedBranch->id,
+                404,
+                'No pending manager request was found for this branch.',
+            );
+
+            abort_unless(
+                $manager->isPending() && $manager->hasVerifiedContact(),
+                409,
+                'This manager request has already been reviewed.',
+            );
+
+            if ($validated['status'] === 'approved') {
+                abort_if(
+                    $lockedBranch->manager_id !== null || $manager->managedBranches()->exists(),
+                    409,
+                    'This branch already has an assigned manager.',
+                );
+
+                $manager->forceFill([
+                    'verification' => 'approved',
+                    'verification_reason' => null,
+                    'trust_badge' => 'id_verified',
+                ])->save();
+
+                $manager->documents()
+                    ->where('status', 'pending')
+                    ->update(['status' => 'approved', 'verified_at' => now()]);
+
+                $lockedBranch->forceFill([
+                    'manager_id' => $manager->id,
+                    'manager_can_sell' => false,
+                    'invitation_code' => null,
+                    'invitation_expires_at' => null,
+                ])->save();
+
+                DB::table('branch_manager_events')->insert([
+                    'branch_id' => $lockedBranch->id,
+                    'manager_id' => $manager->id,
+                    'actor_id' => $actor->id,
+                    'event' => 'assigned',
+                    'created_at' => now(),
+                ]);
+            } else {
+                $manager->forceFill([
+                    'verification' => 'rejected',
+                    'verification_reason' => $validated['reason'],
+                ])->save();
+
+                $manager->documents()
+                    ->where('status', 'pending')
+                    ->update(['status' => 'rejected', 'verified_at' => null]);
+            }
+
+            return [
+                'branch' => $lockedBranch->fresh()->load(['owner', 'manager', 'pendingManagers.documents']),
+                'manager' => $manager->fresh()->accountDetails(),
+            ];
+        });
+
+        return response()->json([
+            'message' => $validated['status'] === 'approved'
+                ? 'Manager approved and assigned to the branch.'
+                : 'Manager request rejected.',
+            ...$result,
+        ]);
     }
 
     public function destroy(Request $request, Branch $branch): JsonResponse
@@ -245,7 +398,7 @@ class BranchController extends Controller
     private function canView(User $user, Branch $branch): bool
     {
         return $this->isAdmin($user)
-            || ($this->isBusinessOwner($user) && (int) $branch->owner_id === (int) $user->id)
+            || ($this->isBusinessOwner($user) && $user->isApproved() && (int) $branch->owner_id === (int) $user->id)
             || ($this->isManager($user) && (int) $branch->manager_id === (int) $user->id);
     }
 
@@ -255,10 +408,10 @@ class BranchController extends Controller
             || ($this->isBusinessOwner($user) && (int) $branch->owner_id === (int) $user->id);
     }
 
-    /** A business owner must be approved before managing branches. */
+    /** A business owner must be approved (approved or legacy verified) before managing branches. */
     private function needsApproval(User $user): bool
     {
-        return $this->isBusinessOwner($user) && $user->verification !== 'verified';
+        return $this->isBusinessOwner($user) && ! $user->isApproved();
     }
 
     private function isAdmin(User $user): bool
@@ -273,7 +426,9 @@ class BranchController extends Controller
 
     private function isManager(User $user): bool
     {
-        return $user->actingAsSeller();
+        return $user->actingAsSeller()
+            || in_array($user->role, ['buyer', 'manager'], true)
+            || in_array($user->activeRole(), ['buyer', 'manager'], true);
     }
 
     private function managerRule(User $actor): \Illuminate\Validation\Rules\Exists

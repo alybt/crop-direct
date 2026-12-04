@@ -7,16 +7,21 @@ use App\Models\Deal;
 use App\Models\DealInspection;
 use App\Models\Listing;
 use App\Models\Offer;
+use App\Models\Stock;
+use App\Services\OfferMatchmakerService;
+use App\Support\BranchAccess;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
 use App\Services\InstallmentInterestService;
 
 class DealController extends Controller
 {
+    public function __construct(private OfferMatchmakerService $matchmaker) {}
     public function index(Request $request): JsonResponse
     {
         $user = $request->user();
@@ -64,10 +69,11 @@ class DealController extends Controller
     {
         $seller = $request->user();
         abort_unless($seller, 401);
-        abort_unless($seller->actingAsSeller(), 403);
+        abort_unless($seller->actingAsSeller() || ($seller->role === 'business_owner' && $seller->sellerApproved()), 403);
 
         $validated = $request->validate([
             'offer_id' => 'required|exists:offers,id',
+            'awarded_quantity_kg' => 'sometimes|nullable|numeric|decimal:0,2|min:0.01|max:99999999.99',
             'delivery_date' => 'nullable|date',
             'due_date' => 'nullable|date',
             'payment_terms' => 'nullable|string|max:2000',
@@ -80,9 +86,16 @@ class DealController extends Controller
         $candidate = Offer::visibleTo($seller)->findOrFail($validated['offer_id']);
         $deal = DB::transaction(function () use ($seller, $candidate, $validated) {
             // Serialize each award and bid change on the listing row.
-            $listing = Listing::lockForUpdate()->findOrFail($candidate->listing_id);
+            $listing = Listing::with(['stock', 'components'])->lockForUpdate()->findOrFail($candidate->listing_id);
+            if ($branch = $listing->branch()) {
+                BranchAccess::requireSeller($seller, $branch->id, lock: true);
+            }
             $offer = $listing->offers()->visibleTo($seller)->findOrFail($candidate->id);
             abort_if($offer->buyer_id === $seller->id, 403, 'You cannot award your own offer.');
+            abort_unless($listing->stock && (float) $listing->stock->quantity_harvested_kg > 0, 409, 'Actual harvested stock is required before awarding.');
+            abort_if($listing->minimum_bid_per_kg !== null
+                && (float) $offer->offered_price_per_kg < (float) $listing->minimum_bid_per_kg,
+                422, 'The offer is below the confirmed minimum price.');
             $now = now();
             abort_if(
                 ($listing->status ?? 'available') !== 'available' || $listing->hasAwardedOffer(),
@@ -95,7 +108,33 @@ class DealController extends Controller
                 'This offer is no longer eligible to be awarded.',
             );
 
+            $listedKg = round((float) ($listing->quantity_kg ?? 0), 2);
+            $requestedKg = $offer->requested_quantity_kg !== null
+                ? round((float) $offer->requested_quantity_kg, 2)
+                : $listedKg;
+            $maxAwardableKg = min($listedKg, $requestedKg);
+            $awardedKg = array_key_exists('awarded_quantity_kg', $validated) && $validated['awarded_quantity_kg'] !== null
+                ? round((float) $validated['awarded_quantity_kg'], 2)
+                : $maxAwardableKg;
+            if ($awardedKg <= 0 || $awardedKg > $maxAwardableKg) {
+                throw ValidationException::withMessages([
+                    'awarded_quantity_kg' => ["Enter an awarded quantity between 0.01 kg and {$maxAwardableKg} kg."],
+                ]);
+            }
+
+            $unAwardedKg = round(max(0, $listedKg - $awardedKg), 2);
+            $evaluation = $this->matchmaker->evaluate(
+                $awardedKg === $requestedKg
+                    ? $offer
+                    : $offer->replicate()->forceFill(['requested_quantity_kg' => $awardedKg]),
+                $listing,
+                includeApprovedDiscounts: false,
+            );
+
             $deal = $offer->deals()->create([
+                'awarded_quantity_kg' => $awardedKg,
+                'released_quantity_kg' => $unAwardedKg,
+                'estimated_net_profit' => $evaluation['estimated_true_net_profit'],
                 'agreed_price_per_kg' => $offer->offered_price_per_kg,
                 'agree_price_per_kg' => $offer->offered_price_per_kg,
                 'delivery_date' => $validated['delivery_date'] ?? null,
@@ -104,6 +143,14 @@ class DealController extends Controller
                 'collect_on_delivery' => $validated['collect_on_delivery'] ?? false,
                 'status' => 'pending_downpayment',
             ]);
+
+            if ($unAwardedKg > 0) {
+                $this->releaseUnawardedStock($listing, $unAwardedKg);
+            }
+
+            if ($branch || $unAwardedKg > 0) {
+                $listing->update(['status' => 'completed']);
+            }
             $offer->update(['status' => Offer::AWARDED]);
             $listing->offers()->pendingAt($now)->update(['status' => Offer::LOST]);
 
@@ -128,6 +175,8 @@ class DealController extends Controller
         if ($user) {
             abort_unless($deal->offer()->forParticipant($user)->exists(), 404);
         }
+        $deal->setAttribute('can_manage_fulfillment', $user && in_array($user->activeRole(), ['manager', 'business_owner'], true)
+            && $deal->offer()->forFulfillment($user)->exists());
         $deal->load([
                 'offer.buyer',
                 'offer.listing.stock.cycle.crop',
@@ -166,12 +215,24 @@ class DealController extends Controller
             'return_reason' => 'nullable|string|max:2000',
         ]);
 
-        $previousStatus = $deal->status;
-        $deal->update($validated);
+        $deal = DB::transaction(function () use ($request, $deal, $validated) {
+            $deal = Deal::query()->lockForUpdate()->findOrFail($deal->id);
+            $this->requireDealAccess($request, $deal);
 
-        if ($previousStatus !== 'inspected' && $deal->status === 'inspected') {
-            $deal->activateDeliveryBalance();
-        }
+            if (($validated['status'] ?? null) === 'completed') {
+                abort_unless(count($validated) === 1, 422, 'Complete the deal in a separate request.');
+                abort_unless($deal->status === 'completed' || $deal->readyForCompletion(),
+                    409, 'Confirm fulfillment and settle the adjusted balance before completing this deal.');
+            }
+
+            $previousStatus = $deal->status;
+            $deal->update($validated);
+            if ($previousStatus !== 'inspected' && $deal->status === 'inspected') {
+                $deal->activateDeliveryBalance();
+            }
+
+            return $deal;
+        }, 3);
 
         $deal->load([
             'offer.buyer',
@@ -338,12 +399,63 @@ class DealController extends Controller
             return;
         }
 
-        abort_unless($deal->offer()->visibleTo($user)->exists(), 404);
+        abort_unless($deal->offer()->forFulfillment($user)->exists(), 404);
     }
 
     private function exposeListingPuhunan($deals, Request $request): void
     {
         $items = $deals instanceof LengthAwarePaginator ? $deals->getCollection() : $deals;
         $items->each(fn (Deal $deal) => $deal->offer?->listing?->exposePuhunanTo($request->user('sanctum')));
+    }
+
+    /**
+     * Return unawarded listing stock back to source inventory without ever
+     * exceeding harvested stock or double-releasing legacy listings.
+     */
+    private function releaseUnawardedStock(Listing $listing, float $unAwardedKg): void
+    {
+        $components = $listing->components()->orderByDesc('id')->get();
+        if ($components->isNotEmpty()) {
+            $stockIds = $components->pluck('stock_id')->unique()->sort()->values();
+            $stocks = Stock::query()->whereIn('id', $stockIds)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            $remainingToRelease = round($unAwardedKg, 2);
+
+            foreach ($components as $component) {
+                if ($remainingToRelease <= 0) {
+                    break;
+                }
+                $componentKg = round((float) $component->quantity_kg, 2);
+                $release = min($componentKg, $remainingToRelease);
+                if ($release <= 0) {
+                    continue;
+                }
+
+                $stock = $stocks->get($component->stock_id);
+                if ($stock) {
+                    $current = (float) ($stock->quantity_remaining_kg ?? 0);
+                    $harvested = (float) ($stock->quantity_harvested_kg ?? ($current + $release));
+                    $stock->quantity_remaining_kg = min($harvested, round($current + $release, 2));
+                    $stock->save();
+                }
+
+                $component->quantity_kg = round($componentKg - $release, 2);
+                $component->save();
+                $remainingToRelease = round($remainingToRelease - $release, 2);
+            }
+
+            return;
+        }
+
+        if ($listing->stock_id) {
+            $stock = Stock::query()->lockForUpdate()->find($listing->stock_id);
+            if ($stock && $stock->quantity_remaining_kg !== null && $stock->quantity_harvested_kg !== null) {
+                $maxReleasable = max(0, round((float) $stock->quantity_harvested_kg - (float) $stock->quantity_remaining_kg, 2));
+                $release = min(round($unAwardedKg, 2), $maxReleasable);
+                if ($release > 0) {
+                    $stock->quantity_remaining_kg = round((float) $stock->quantity_remaining_kg + $release, 2);
+                    $stock->save();
+                }
+            }
+        }
     }
 }

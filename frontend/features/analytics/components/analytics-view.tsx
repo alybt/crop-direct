@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { useToast } from "@/shared/providers/toast-provider";
+import { useBranchWorkspace } from "@/shared/hooks/use-branch-workspace";
 import { useAsync } from "@/shared/hooks/use-async";
 import {
   getCycle,
@@ -17,7 +18,12 @@ import {
 } from "@/shared/api/resources";
 import { getErrorMessage } from "@/shared/api/client";
 import { loadFullCycles } from "@/shared/api/aggregate";
-import { ALL_CYCLES, buildCycleScope, type CycleScope, type CycleSelection } from "@/shared/lib/cycle-scope";
+import {
+  ALL_CYCLES,
+  buildCycleScope,
+  type CycleScope,
+  type CycleSelection,
+} from "@/shared/lib/cycle-scope";
 import type {
   Cycle,
   CycleProfitShare,
@@ -91,23 +97,36 @@ const emptyData: AnalyticsData = {
 export function AnalyticsView() {
   const { user } = useAuth();
   return user ? (
-    <AnalyticsWorkspace key={`${user.id}:${user.role}:${user.seller_status}`} user={user} />
+    <AnalyticsWorkspace
+      key={`${user.id}:${user.role}:${user.seller_status}:${user.managed_branch_id ?? ""}`}
+      user={user}
+    />
   ) : null;
 }
 
 function AnalyticsWorkspace({ user }: { user: User }) {
+  const branchId = useBranchWorkspace();
+  const isFarmOperator =
+    user.role === "manager" || user.role === "farmer" || Boolean(branchId);
+
   const { data, loading, error, refetch } = useAsync<AnalyticsData>(async () => {
-    if (user.role === "manager") {
+    if (isFarmOperator) {
       const [cycles, deals, listings, offers] = await Promise.all([
-        loadFullCycles(user.id),
-        listDeals(),
+        loadFullCycles(user.id, branchId),
+        listDeals().catch(() => [] as Deal[]),
         listListings(),
-        listOffers(),
+        listOffers().catch(() => [] as Offer[]),
       ]);
-      const ownCycles = cycles.filter((cycle) => cycle.farmer_id === user.id);
+      const ownCycles = cycles.filter((cycle) =>
+        branchId ? cycle.branch_id === branchId : cycle.farmer_id === user.id,
+      );
       const cycleIds = new Set(ownCycles.map((cycle) => cycle.id));
       const ownListings = listings.filter(
-        (listing) => listing.stock?.cycle?.farmer_id === user.id && cycleIds.has(listing.stock.cycle.id),
+        (listing) =>
+          (listing.stock?.cycle && cycleIds.has(listing.stock.cycle.id)) ||
+          listing.components?.some(
+            (component) => component.stock?.cycle && cycleIds.has(component.stock.cycle.id),
+          ),
       );
       const listingIds = new Set(ownListings.map((listing) => listing.id));
       return {
@@ -133,7 +152,7 @@ function AnalyticsWorkspace({ user }: { user: User }) {
     }
 
     return emptyData;
-  }, [user.id, user.role]);
+  }, [user.id, user.role, branchId, isFarmOperator]);
 
   const source = useMemo(() => data ?? emptyData, [data]);
   const [selection, setSelection] = useState<CycleSelection>(null);
@@ -164,7 +183,10 @@ function AnalyticsWorkspace({ user }: { user: User }) {
   const statusData = useMemo(() => dealStatusMix(scope), [scope]);
   const monthlyData = useMemo(() => monthlyDealValue(scope), [scope]);
 
-  if (user.role === "buyer") {
+  const breakEvenHref = branchId ? `/break-even?branch_id=${branchId}` : "/break-even";
+  const puhunanHref = branchId ? `/puhunan?branch_id=${branchId}` : "/puhunan";
+
+  if (user.role === "buyer" && !branchId) {
     return (
       <div className="space-y-4">
         <PageHeader eyebrow="Financial analytics" title="Seller analytics" />
@@ -186,7 +208,11 @@ function AnalyticsWorkspace({ user }: { user: User }) {
     <div className="space-y-6">
       <PageHeader
         eyebrow={user.role === "admin" ? "Platform analytics" : "Farm analytics"}
-        title={user.role === "admin" ? "Marketplace and financial health" : "Profit, puhunan, and break-even trends"}
+        title={
+          user.role === "admin"
+            ? "Marketplace and financial health"
+            : "Profit, puhunan, and break-even trends"
+        }
         description={
           user.role === "admin"
             ? "Aggregate seller economics, buyer verification, and deal activity across CropDirect."
@@ -222,14 +248,15 @@ function AnalyticsWorkspace({ user }: { user: User }) {
                 <Users size={14} /> Manage users
               </LinkButton>
             ) : (
-              <LinkButton href="/break-even" size="sm">
+              <LinkButton href={breakEvenHref} size="sm">
                 <TrendingUp size={14} /> Break-even planner
               </LinkButton>
             )}
-            {user.role === "manager" ? (
+            {isFarmOperator ? (
               <FinancialReport
                 user={user}
                 source={source}
+                branchId={branchId}
                 dashboardSelection={selection}
                 disabled={loading || Boolean(error) || !data}
               />
@@ -294,7 +321,7 @@ function AnalyticsWorkspace({ user }: { user: User }) {
           title="No cycle data yet"
           description="Create a production cycle, record puhunan expenses, and complete a harvest to see analytics."
           action={
-            <LinkButton href="/puhunan" size="sm">
+            <LinkButton href={puhunanHref} size="sm">
               Open Puhunan tracker
             </LinkButton>
           }
@@ -395,7 +422,7 @@ function AnalyticsWorkspace({ user }: { user: User }) {
                     <TR key={entry.cycle.id}>
                       <TD>
                         <p className="font-semibold text-stone-900">
-                          {entry.cycle.crop?.crop_name ?? "Mango"} · #{entry.cycle.id}
+                          {cycleCropNamesLabel(entry.cycle)} · #{entry.cycle.id}
                         </p>
                         <p className="text-[11px] text-stone-400">
                           {dateLabel(entry.cycle.date_from)} → {dateLabel(entry.cycle.date_to)}
@@ -449,7 +476,9 @@ function AnalyticsWorkspace({ user }: { user: User }) {
 
 function AdminOverview({ data, scope }: { data: AnalyticsData; scope: CycleScope }) {
   const buyers = data.users.filter((user) => user.role === "buyer");
-  const verifiedBuyers = buyers.filter((user) => user.verification === "verified");
+  const verifiedBuyers = buyers.filter(
+    (user) => user.verification === "verified" || user.verification === "approved",
+  );
   const pendingDocuments = data.documents.filter((document) => document.status !== "approved");
   const completed = scope.deals.filter((deal) => deal.status === "completed");
 
@@ -501,11 +530,18 @@ function ProfitSharingCard({
   const [shares, setShares] = useState<CycleProfitShare[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const cycleId = cycle?.id ?? null;
 
   useEffect(() => {
     let active = true;
+    setError(null);
 
-    listProfitShares()
+    if (!cycleId) {
+      setShares([]);
+      return;
+    }
+
+    listProfitShares({ cycle_id: cycleId })
       .then((items) => {
         if (active) setShares(items);
       })
@@ -516,10 +552,10 @@ function ProfitSharingCard({
     return () => {
       active = false;
     };
-  }, []);
+  }, [cycleId]);
 
-  const cycleShares = shares.filter((share) => share.cycle_id === cycle?.id);
-  const net = cycle ? (netByCycle[cycle.id] ?? 0) : 0;
+  const cycleShares = shares.filter((share) => share.cycle_id === cycleId);
+  const net = cycleId ? (netByCycle[cycleId] ?? 0) : 0;
   const totalPercentage = cycleShares.reduce((sum, share) => sum + num(share.percentage), 0);
 
   async function handleInitialize() {
@@ -528,10 +564,7 @@ function ProfitSharingCard({
     setError(null);
     try {
       const created = await initializeProfitShares(cycle.id);
-      setShares((current) => [
-        ...current.filter((share) => share.cycle_id !== cycle.id),
-        ...created,
-      ]);
+      setShares(created);
       toast({ title: "Default profit split loaded", variant: "success" });
     } catch (reason: unknown) {
       setError(getErrorMessage(reason));
@@ -556,7 +589,12 @@ function ProfitSharingCard({
       <CardContent className="space-y-4">
         {error ? <Alert tone="error">{error}</Alert> : null}
 
-        {cycleShares.length === 0 ? (
+        {!cycle ? (
+          <div className="rounded-xl bg-stone-50 p-4 text-sm text-stone-500">
+            Select a specific production cycle from the filter above to view or initialize its
+            profit-sharing split.
+          </div>
+        ) : cycleShares.length === 0 ? (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-stone-50 p-4">
             <p className="text-sm text-stone-500">
               No share breakdown saved for this cycle. Load the default 1 : 4 split to begin.

@@ -7,6 +7,7 @@ use App\Support\PersonalName;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class WorkerController extends Controller
@@ -15,7 +16,16 @@ class WorkerController extends Controller
 
     public function index(Request $request): JsonResponse
     {
-        $query = Worker::withCount('expenses');
+        $query = Worker::query();
+        if ($branchId = $request->attributes->get('authorized_branch_id')) {
+            $query->where('business_id', $request->attributes->get('authorized_business_id'))
+                ->whereIn('id', DB::table('branch_workers')->where('branch_id', $branchId)->select('worker_id'));
+        } elseif ($request->attributes->has('seller_id')) {
+            $query->whereNull('business_id');
+        }
+
+        $query->withCount(['expenses' => fn ($expenses) => $expenses
+            ->whereHas('cycle', fn ($cycle) => $cycle->where('branch_id', $branchId))]);
 
         if ($request->filled('search')) {
             $query->where('name', 'like', "%{$request->search}%");
@@ -32,14 +42,21 @@ class WorkerController extends Controller
     {
         $validated = $this->validateWorker($request);
 
-        $worker = Worker::create($validated);
+        $worker = DB::transaction(function () use ($request, $validated) {
+            $worker = Worker::create([...$validated, 'business_id' => $request->attributes->get('authorized_business_id')]);
+            if ($branchId = $request->attributes->get('authorized_branch_id')) {
+                DB::table('branch_workers')->insert(['branch_id' => $branchId, 'worker_id' => $worker->id]);
+            }
+
+            return $worker;
+        });
 
         return response()->json($worker, 201);
     }
 
-    public function show(Worker $worker): JsonResponse
+    public function show(Request $request, Worker $worker): JsonResponse
     {
-        return response()->json($worker->load('expenses'));
+        return response()->json($worker->load(['expenses' => fn ($expenses) => $expenses->whereHas('cycle', fn ($cycle) => $cycle->where('branch_id', $request->attributes->get('authorized_branch_id')))]));
     }
 
     public function update(Request $request, Worker $worker): JsonResponse
@@ -83,10 +100,14 @@ class WorkerController extends Controller
         return $validated;
     }
 
-    public function destroy(Worker $worker): JsonResponse
+    public function destroy(Request $request, Worker $worker): JsonResponse
     {
         try {
-            $worker->delete();
+            if ($branchId = $request->attributes->get('authorized_branch_id')) {
+                DB::table('branch_workers')->where('branch_id', $branchId)->where('worker_id', $worker->id)->delete();
+            } else {
+                $worker->delete();
+            }
             return response()->json(null, 204);
         } catch (QueryException) {
             return response()->json([

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Cycle;
+use App\Support\BranchAccess;
 use App\Models\StatusChangeLog;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\QueryException;
@@ -135,10 +136,12 @@ class CycleController extends Controller
     {
         $query = Cycle::with(self::RELATIONS);
         if ($sellerId = $request->attributes->get('seller_id')) {
-            $query->where('farmer_id', $sellerId);
+            $query->whereNull('branch_id')->where('farmer_id', $sellerId);
         }
-        if ($request->attributes->has('branch_manager_ids')) {
-            $query->whereIn('farmer_id', $request->attributes->get('branch_manager_ids'));
+        if ($branchId = $request->attributes->get('authorized_branch_id')) {
+            $query->where('branch_id', $branchId);
+        } elseif ($request->attributes->has('branch_ids')) {
+            $query->whereIn('branch_id', $request->attributes->get('branch_ids'));
         }
 
         if ($request->filled('farmer_id')) {
@@ -171,8 +174,19 @@ class CycleController extends Controller
     public function store(Request $request): JsonResponse
     {
         $validated = $this->normalizeSchedule($request->validate($this->rules(true)));
+        $branchId = $request->attributes->get('authorized_branch_id');
+        if ($branchId) {
+            abort_if(count($validated['crops'] ?? []) > 1
+                || (isset($validated['crops'][0]) && (int) $validated['crops'][0]['crop_id'] !== (int) $validated['crop_id']),
+                422, 'Choose one crop for the branch production cycle.');
+            $validated['branch_id'] = $branchId;
+            $validated['farmer_id'] = $request->user()->id;
+        }
         $validated['stage'] ??= 'planning';
-        $cycle = DB::transaction(function () use ($validated) {
+        $cycle = DB::transaction(function () use ($validated, $branchId, $request) {
+            if ($branchId) {
+                BranchAccess::requireOperator($request->user(), $branchId, lock: true);
+            }
             $cycle = Cycle::create($validated);
             $this->syncCrops($cycle, $validated, true);
 
@@ -205,6 +219,12 @@ class CycleController extends Controller
             $cycle = Cycle::query()->lockForUpdate()->findOrFail($cycle->id);
             $sellerId = $request->attributes->get('seller_id');
             abort_if($sellerId !== null && $cycle->farmer_id !== $sellerId, 404);
+            if ($cycle->branch_id) {
+                BranchAccess::requireOperator($request->user(), (int) $cycle->branch_id, lock: true);
+                abort_if(count($validated['crops'] ?? []) > 1
+                    || (isset($validated['crops'][0]) && (int) $validated['crops'][0]['crop_id'] !== (int) ($validated['crop_id'] ?? $cycle->crop_id)),
+                    422, 'Choose one crop for the branch production cycle.');
+            }
             $validated = $this->normalizeSchedule($validated, $cycle);
 
             if ($cycle->productionStages()->exists()) {

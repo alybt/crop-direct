@@ -1,16 +1,24 @@
-export type Role = "admin" | "assistant" | "manager" | "buyer" | "business_owner";
+export type Role = "admin" | "assistant" | "farmer" | "manager" | "buyer" | "business_owner";
+
+export type PublicSignupRole = Extract<Role, "buyer" | "farmer" | "business_owner">;
+export type OnboardingRole = Extract<Role, "buyer" | "farmer" | "business_owner" | "manager">;
 
 export type VerificationChannel = "email" | "phone";
 
 export type VerificationFlow = "login_2fa" | "register" | "otp_login" | "social_login";
 export type SellerStatus = "not_applied" | "pending" | "approved" | "rejected" | "revoked";
+export type TrustBadge = "id_verified" | "business_verified";
+export type DocumentCategory = "valid_id" | "backup_proof" | "business_paper" | "alternative_proof";
 
 export type Numeric = number | string | null | undefined;
 
-/** One company / farm group per account; sellers and owners must complete it. */
+/** Address, farm name, and company registration fields shared across sign-up and profile forms. */
 export interface BusinessProfileFields {
   company_name?: string | null;
+  farm_name?: string | null;
   business_type?: string | null;
+  registration_number?: string | null;
+  tin?: string | null;
   tin_dti_number?: string | null;
   street?: string | null;
   barangay?: string | null;
@@ -21,6 +29,9 @@ export interface BusinessProfileFields {
 }
 
 export interface User extends BusinessProfileFields {
+  managed_branch_id?: number | null;
+  managed_branch_name?: string | null;
+  managed_branch_can_sell?: boolean;
   id: number;
   first_name: string;
   middle_name?: string | null;
@@ -37,6 +48,13 @@ export interface User extends BusinessProfileFields {
   seller_status?: SellerStatus;
   seller_rejection_reason?: string | null;
   verification?: string | null;
+  verification_status?: string | null;
+  verification_reason?: string | null;
+  trust_badge?: TrustBadge | null;
+  invited_branch_id?: number | null;
+  upgraded_to_business_at?: string | null;
+  contact_verified?: boolean;
+  onboarding_complete?: boolean;
   email_verified_at?: string | null;
   phone_verified_at?: string | null;
   full_name?: string;
@@ -88,6 +106,7 @@ export interface FarmBusiness {
 
 /** One branch belongs to a business owner and has at most one manager. */
 export interface Branch {
+  manager_can_sell?: boolean;
   id: number;
   farm_business_id?: number | null;
   owner_id: number;
@@ -95,6 +114,8 @@ export interface Branch {
   name: string;
   address?: string | null;
   status?: string | null;
+  invitation_code?: string | null;
+  invitation_expires_at?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
   owner?: User;
@@ -152,8 +173,15 @@ export interface DocumentRecord {
   id: number;
   user_id: number;
   document_type: string;
+  document_category?: DocumentCategory | null;
+  notes?: string | null;
+  original_name?: string | null;
+  mime_type?: string | null;
+  file_size?: number | null;
+  has_file?: boolean;
   status?: string | null;
   verified_at?: string | null;
+  uploaded_at?: string | null;
   user?: User;
 }
 
@@ -295,6 +323,7 @@ export interface ProductionStage {
 }
 
 export interface Cycle {
+  branch_id?: number | null;
   id: number;
   farm_planting_id?: number | null;
   crop_id: number;
@@ -438,11 +467,17 @@ export interface ListingStockComponent {
 }
 
 export interface Listing {
+  forecast_cycle_id?: number | null;
+  forecast_cycle?: Cycle | null;
+  expected_harvest_on?: string | null;
+  has_crop_photo?: boolean;
+  can_manage_listing?: boolean;
   id: number;
   stock_id: number | null;
   yield_log_id?: number | null;
   quantity_kg?: Numeric;
   asking_price_per_kg?: Numeric;
+  minimum_bid_per_kg?: Numeric;
   is_transportation_avail?: boolean | null;
   status?: string | null;
   bidding_closed?: boolean;
@@ -462,11 +497,41 @@ export interface Listing {
   offers?: Offer[];
 }
 
+export interface OfferMatchmaker {
+  profit_basis: "estimated_pre_award";
+  requested_quantity_kg: number;
+  quantity_specified: boolean;
+  listing_quantity_kg: number;
+  remaining_to_release_kg: number;
+  offered_price_per_kg: number;
+  gross_offer_value: number;
+  allocated_production_cost: number;
+  applicable_discount_amount: number;
+  seller_paid_transport: number;
+  other_selling_expenses: number;
+  estimated_true_net_profit: number;
+  estimated_profit_margin_pct: number;
+  break_even_price_per_kg: number;
+  effective_net_price_per_kg: number;
+  price_gap_over_break_even: number;
+  below_break_even: boolean;
+  below_confirmed_minimum: boolean;
+  is_eligible_for_award: boolean;
+  buyer_approved_discounts: string[];
+  is_recommended: boolean;
+  rank: number | null;
+}
+
 export interface Offer {
   id: number;
   buyer_id: number;
   listing_id: number;
   offered_price_per_kg?: Numeric;
+  requested_quantity_kg?: Numeric | null;
+  estimated_transport_cost?: Numeric | null;
+  applicable_discount_amount?: Numeric | null;
+  other_selling_expenses?: Numeric | null;
+  matchmaker?: OfferMatchmaker | null;
   valid_until?: string | null;
   status?: string | null;
   verification?: string | null;
@@ -590,8 +655,12 @@ export interface PayrexCheckoutResponse {
 }
 
 export interface Deal {
+  can_manage_fulfillment?: boolean;
   id: number;
   offer_id: number;
+  awarded_quantity_kg?: Numeric | null;
+  released_quantity_kg?: Numeric | null;
+  estimated_net_profit?: Numeric | null;
   agreed_price_per_kg?: Numeric;
   agree_price_per_kg?: Numeric;
   delivery_date?: string | null;
@@ -602,7 +671,7 @@ export interface Deal {
   /** Derived from delivered kg minus sira/kulang deductions. */
   billable_kg?: Numeric;
   deducted_kg?: Numeric;
-  /** Agreed price × billable kg; the bill always follows inspection deductions. */
+  /** Agreed price x billable kg; the bill always follows inspection deductions. */
   bill_total?: Numeric;
   /** One or more agreed payment scenarios, stored one per line. */
   payment_terms?: string | null;
@@ -704,21 +773,28 @@ export interface RankedOffer {
   quantity: number;
   grossPayout: number;
   allocatedPuhunan: number;
+  discountAmount: number;
   transportCost: number;
+  otherSellingExpenses: number;
   trueNetProfit: number;
   margin: number;
   breakEvenPrice: number;
   priceGap: number;
   belowBreakEven: boolean;
+  belowConfirmedMinimum: boolean;
+  isEligible: boolean;
+  isRecommended: boolean;
+  remainingToReleaseKg: number;
+  profitBasis: "estimated_pre_award";
+  buyerApprovedDiscounts: string[];
   rank: number;
 }
-
 
 export interface DiscountVerification {
   id: number;
   user_id: number;
   discount_type: string;
-  status: 'pending' | 'approved' | 'rejected' | string;
+  status: "pending" | "approved" | "rejected" | string;
   reference_number?: string | null;
   document_path?: string | null;
   notes?: string | null;
@@ -727,8 +803,8 @@ export interface DiscountVerification {
   rejection_reason?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
-  user?: Pick<User, 'id' | 'first_name' | 'middle_name' | 'last_name' | 'email'>;
-  reviewer?: Pick<User, 'id' | 'first_name' | 'middle_name' | 'last_name' | 'email'> | null;
+  user?: Pick<User, "id" | "first_name" | "middle_name" | "last_name" | "email">;
+  reviewer?: Pick<User, "id" | "first_name" | "middle_name" | "last_name" | "email"> | null;
 }
 
 export interface AppNotification {
@@ -742,7 +818,7 @@ export interface AppNotification {
   created_by?: number | null;
   created_at?: string | null;
   updated_at?: string | null;
-  creator?: Pick<User, 'id' | 'first_name' | 'middle_name' | 'last_name' | 'email'> | null;
+  creator?: Pick<User, "id" | "first_name" | "middle_name" | "last_name" | "email"> | null;
 }
 
 export interface ProductionTemplate {
@@ -757,9 +833,9 @@ export interface ProductionTemplate {
   created_by?: number | null;
   created_at?: string | null;
   updated_at?: string | null;
-  crop?: Pick<Crop, 'id' | 'crop_name'> | null;
-  category?: Pick<CropCategory, 'id' | 'name'> | null;
-  creator?: Pick<User, 'id' | 'first_name' | 'middle_name' | 'last_name' | 'email'> | null;
+  crop?: Pick<Crop, "id" | "crop_name"> | null;
+  category?: Pick<CropCategory, "id" | "name"> | null;
+  creator?: Pick<User, "id" | "first_name" | "middle_name" | "last_name" | "email"> | null;
 }
 
 export interface HarvestYieldReference {
@@ -781,7 +857,7 @@ export interface HarvestYieldReference {
   notes?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
-  crop?: Pick<Crop, 'id' | 'crop_name'> | null;
-  variety?: Pick<CropVariety, 'id' | 'name'> | null;
-  validator?: Pick<User, 'id' | 'first_name' | 'middle_name' | 'last_name' | 'email'> | null;
+  crop?: Pick<Crop, "id" | "crop_name"> | null;
+  variety?: Pick<CropVariety, "id" | "name"> | null;
+  validator?: Pick<User, "id" | "first_name" | "middle_name" | "last_name" | "email"> | null;
 }

@@ -68,8 +68,12 @@ export function trueNetProfit(
   gross: Numeric,
   puhunan: Numeric,
   transportCost: Numeric = 0,
+  discountAmount: Numeric = 0,
+  otherSellingExpenses: Numeric = 0,
 ): number {
-  return round(num(gross) - num(puhunan) - num(transportCost));
+  return round(
+    num(gross) - num(discountAmount) - num(puhunan) - num(transportCost) - num(otherSellingExpenses),
+  );
 }
 
 export function roi(netProfit: Numeric, puhunan: Numeric): number {
@@ -118,7 +122,9 @@ export function listingBreakEvenPrice(listing: Listing, fallbackCycle?: Cycle): 
 }
 
 export function offerQuantity(offer: Offer): number {
-  return num(offer.listing?.quantity_kg);
+  const listingQty = num(offer.listing?.quantity_kg);
+  const requested = offer.requested_quantity_kg != null ? num(offer.requested_quantity_kg) : listingQty;
+  return listingQty > 0 ? Math.min(requested, listingQty) : requested;
 }
 
 export function offerCycle(offer: Offer): Cycle | undefined {
@@ -132,37 +138,91 @@ export function offerBreakEven(offer: Offer): number {
 
 export function rankOffers(offers: Offer[], transportByListing?: Record<number, number>): RankedOffer[] {
   const ranked = offers.map((offer) => {
+    const m = offer.matchmaker;
+    if (m) {
+      return {
+        offer,
+        quantity: m.requested_quantity_kg,
+        grossPayout: m.gross_offer_value,
+        allocatedPuhunan: m.allocated_production_cost,
+        discountAmount: m.applicable_discount_amount,
+        transportCost: m.seller_paid_transport,
+        otherSellingExpenses: m.other_selling_expenses,
+        trueNetProfit: m.estimated_true_net_profit,
+        margin: m.estimated_profit_margin_pct,
+        breakEvenPrice: m.break_even_price_per_kg,
+        priceGap: m.price_gap_over_break_even,
+        belowBreakEven: m.below_break_even,
+        belowConfirmedMinimum: m.below_confirmed_minimum,
+        isEligible: m.is_eligible_for_award,
+        isRecommended: m.is_recommended,
+        remainingToReleaseKg: m.remaining_to_release_kg,
+        profitBasis: m.profit_basis,
+        buyerApprovedDiscounts: m.buyer_approved_discounts ?? [],
+        rank: m.rank ?? 0,
+      } satisfies RankedOffer;
+    }
+
     const listing = offer.listing;
     const cycle = offerCycle(offer);
+    const listingQty = num(listing?.quantity_kg);
     const quantity = offerQuantity(offer);
     const gross = grossPayout(offer.offered_price_per_kg, quantity);
-    const allocated = listing ? listingPuhunan(listing) : allocatedPuhunan(cycle, quantity);
-    const transport = num(transportByListing?.[offer.listing_id] ?? 0);
-    const net = trueNetProfit(gross, allocated, transport);
+    const perKgPuhunan = listing ? listingBreakEvenPrice(listing) : puhunanPerKg(cycle);
+    const allocated = round(perKgPuhunan * quantity);
+    const discount = round(Math.max(0, num(offer.applicable_discount_amount)));
+    const transport = round(Math.max(0, num(offer.estimated_transport_cost ?? transportByListing?.[offer.listing_id] ?? 0)));
+    const otherExpenses = round(Math.max(0, num(offer.other_selling_expenses)));
+    const net = trueNetProfit(gross, allocated, transport, discount, otherExpenses);
     const breakEven = offerBreakEven(offer);
     const price = num(offer.offered_price_per_kg);
+    const belowMin = listing?.minimum_bid_per_kg != null && price < num(listing.minimum_bid_per_kg);
+    const isEligible = offer.status === "pending" && !belowMin && (listing?.status ?? "available") === "available" && quantity > 0;
 
     return {
       offer,
       quantity,
       grossPayout: gross,
       allocatedPuhunan: allocated,
+      discountAmount: discount,
       transportCost: transport,
+      otherSellingExpenses: otherExpenses,
       trueNetProfit: net,
       margin: profitMargin(net, gross),
       breakEvenPrice: breakEven,
       priceGap: round(price - breakEven),
       belowBreakEven: breakEven > 0 && price < breakEven,
+      belowConfirmedMinimum: belowMin,
+      isEligible,
+      isRecommended: false,
+      remainingToReleaseKg: round(Math.max(0, listingQty - quantity)),
+      profitBasis: "estimated_pre_award",
+      buyerApprovedDiscounts: [],
       rank: 0,
     } satisfies RankedOffer;
   });
 
-  ranked.sort((a, b) => b.trueNetProfit - a.trueNetProfit);
-  return ranked.map((entry, index) => ({ ...entry, rank: index + 1 }));
+  ranked.sort(
+    (a, b) =>
+      Number(b.isEligible) - Number(a.isEligible)
+      || Number(a.belowConfirmedMinimum) - Number(b.belowConfirmedMinimum)
+      || b.trueNetProfit - a.trueNetProfit
+      || a.offer.id - b.offer.id,
+  );
+  let recommendedAssigned = false;
+  return ranked.map((entry, index) => {
+    const isRecommended = entry.isEligible && !recommendedAssigned;
+    if (isRecommended) recommendedAssigned = true;
+    return {
+      ...entry,
+      rank: entry.rank > 0 && entry.offer.matchmaker ? entry.rank : index + 1,
+      isRecommended: entry.offer.matchmaker ? entry.isRecommended : isRecommended,
+    };
+  });
 }
 
 export function dealQuantity(deal: Deal): number {
-  return num(deal.offer?.listing?.quantity_kg);
+  return num(deal.awarded_quantity_kg ?? deal.offer?.requested_quantity_kg ?? deal.offer?.listing?.quantity_kg);
 }
 
 export function dealDeliveries(deal: Deal): DealDelivery[] {
@@ -275,7 +335,17 @@ export function dealCycle(deal: Deal): Cycle | undefined {
 
 export function dealPuhunan(deal: Deal): number {
   const listing = deal.offer?.listing;
-  return listing ? listingPuhunan(listing) : allocatedPuhunan(dealCycle(deal), dealQuantity(deal));
+  const qty = dealQuantity(deal);
+  if (!listing) {
+    return allocatedPuhunan(dealCycle(deal), qty);
+  }
+  const components = listing.components ?? [];
+  const compQty = components.reduce((sum, c) => sum + num(c.quantity_kg), 0);
+  const base = listingPuhunan(listing);
+  if (compQty > 0 && qty > 0 && Math.abs(compQty - qty) > 0.01) {
+    return round(base * (qty / compQty));
+  }
+  return base;
 }
 
 export function dealTransport(deal: Deal): number {
@@ -292,11 +362,8 @@ export function dealNetProfit(deal: Deal): number {
 
 /** Pending, expired and failed PayRex checkouts must not count as money received. */
 function countedPayments(deal: Deal) {
-  const uncounted = ["pending", "expired", "failed"];
-
   return (deal.payments ?? []).filter(
-    (payment) =>
-      !payment.payment_status || !uncounted.includes(payment.payment_status.toLowerCase()),
+    (payment) => !payment.payment_status || ["recorded", "succeeded"].includes(payment.payment_status.toLowerCase()),
   );
 }
 

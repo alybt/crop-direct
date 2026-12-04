@@ -15,6 +15,7 @@ class DeliveryDeductionTest extends TestCase
     {
         parent::setUp();
         $this->seed();
+        \Laravel\Sanctum\Sanctum::actingAs(\App\Models\User::where('role', 'admin')->firstOrFail());
     }
 
     public function test_sira_and_kulang_are_deducted_and_the_bill_is_recomputed(): void

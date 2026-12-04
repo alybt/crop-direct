@@ -7,15 +7,14 @@ use App\Models\CycleMetric;
 use App\Models\Deal;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use App\Support\BranchAccess;
 
 class CycleMetricController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
         $query = CycleMetric::with('cycle');
-        if ($sellerId = $request->attributes->get('seller_id')) {
-            $query->whereHas('cycle', fn ($cycle) => $cycle->where('farmer_id', $sellerId));
-        }
+        BranchAccess::scopeCycleRelation($query, $request, 'cycle');
 
         if ($request->filled('cycle_id')) {
             $query->where('cycle_id', $request->cycle_id);
@@ -89,7 +88,7 @@ class CycleMetricController extends Controller
                 ?: 0
             );
 
-            return $price * (float) ($deal->offer?->listing?->quantity_kg ?? 0);
+            return $price * $deal->orderQuantity();
         });
 
         $result = $cycle->results->first();

@@ -39,6 +39,7 @@ import type {
   ProductionTemplate,
   HarvestYieldReference,
   YieldCalculationModel,
+  DocumentCategory,
 } from "@/shared/types";
 
 type Params = Record<string, string | number | boolean | undefined>;
@@ -112,14 +113,37 @@ export function listDocuments(params?: Params): Promise<DocumentRecord[]> {
   return getList<DocumentRecord>("/api/documents", params);
 }
 
-export function createDocument(payload: {
+export async function createDocument(payload: {
   user_id: number;
   challenge_token?: string;
   document_type: string;
+  document_category?: DocumentCategory;
+  notes?: string;
+  file?: File | null;
   status?: string;
   verified_at?: string | null;
 }): Promise<DocumentRecord> {
+  if (payload.file) {
+    const formData = new FormData();
+    formData.append("user_id", String(payload.user_id));
+    formData.append("document_type", payload.document_type);
+    if (payload.document_category) formData.append("document_category", payload.document_category);
+    if (payload.notes?.trim()) formData.append("notes", payload.notes.trim());
+    if (payload.challenge_token) formData.append("challenge_token", payload.challenge_token);
+    if (payload.status) formData.append("status", payload.status);
+    formData.append("file", payload.file);
+
+    const { data } = await api.post<DocumentRecord>("/api/documents", formData, {
+      headers: { "Content-Type": "multipart/form-data" },
+    });
+    return data;
+  }
+
   return postOne<DocumentRecord>("/api/documents", payload);
+}
+
+export async function deleteDocument(documentId: number): Promise<void> {
+  await api.delete(`/api/documents/${documentId}`);
 }
 
 export function updateDocument(
@@ -127,10 +151,6 @@ export function updateDocument(
   payload: Partial<DocumentRecord>,
 ): Promise<DocumentRecord> {
   return patchOne<DocumentRecord>(`/api/documents/${id}`, payload);
-}
-
-export function deleteDocument(id: number): Promise<void> {
-  return remove(`/api/documents/${id}`);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -164,6 +184,7 @@ export function createBranchManager(payload: {
 }
 
 export function createBranch(payload: {
+  farm_business_id?: number;
   name: string;
   address?: string | null;
   manager_id?: number | null;
@@ -305,6 +326,7 @@ export function getCycle(id: number): Promise<Cycle> {
 }
 
 export function createCycle(payload: {
+  branch_id?: number;
   crop_id: number;
   farmer_id: number;
   /** Legacy single-crop count; use `crops` for per-crop quantities. */
@@ -387,16 +409,16 @@ export function listWorkers(params?: Params): Promise<Worker[]> {
 
 type WorkerNameInput = { first_name: string; middle_name?: string | null; last_name: string } | { name: string };
 
-export function createWorker(payload: WorkerNameInput & { salary?: number | null }): Promise<Worker> {
+export function createWorker(payload: WorkerNameInput & { salary?: number | null; branch_id?: number }): Promise<Worker> {
   return postOne<Worker>("/api/workers", payload);
 }
 
-export function updateWorker(id: number, payload: Partial<Worker>): Promise<Worker> {
+export function updateWorker(id: number, payload: Partial<Worker> & { branch_id?: number }): Promise<Worker> {
   return patchOne<Worker>(`/api/workers/${id}`, payload);
 }
 
-export function deleteWorker(id: number): Promise<void> {
-  return remove(`/api/workers/${id}`);
+export function deleteWorker(id: number, branchId?: number): Promise<void> {
+  return remove("/api/workers/" + id + (branchId ? "?branch_id=" + branchId : ""));
 }
 
 export function listExpenses(params?: Params): Promise<Expense[]> {
@@ -568,6 +590,7 @@ export function createListing(payload: {
     puhunan_per_kg: number;
   }>;
   asking_price_per_kg: number;
+  minimum_bid_per_kg?: number;
   is_transportation_avail?: boolean;
   status?: string;
 }): Promise<Listing> {
@@ -593,6 +616,7 @@ export function getOffer(id: number): Promise<Offer> {
 export function createOffer(payload: {
   listing_id: number;
   offered_price_per_kg: number;
+  requested_quantity_kg?: number;
   valid_until?: string | null;
 }): Promise<Offer> {
   return postOne<Offer>("/api/offers", payload);
@@ -600,6 +624,17 @@ export function createOffer(payload: {
 
 export function updateOffer(id: number, payload: Partial<Offer>): Promise<Offer> {
   return patchOne<Offer>(`/api/offers/${id}`, payload);
+}
+
+export function updateOfferMatchmakerExpenses(
+  id: number,
+  payload: {
+    estimated_transport_cost?: number | null;
+    applicable_discount_amount?: number | null;
+    other_selling_expenses?: number | null;
+  },
+): Promise<Offer> {
+  return patchOne<Offer>(`/api/offers/${id}/matchmaker`, payload);
 }
 
 export function deleteOffer(id: number): Promise<void> {
@@ -620,6 +655,7 @@ export function getDeal(id: number): Promise<Deal> {
 
 export function createDeal(payload: {
   offer_id: number;
+  awarded_quantity_kg?: number | null;
   delivery_date?: string | null;
 }): Promise<Deal> {
   return postOne<Deal>("/api/deals", payload);

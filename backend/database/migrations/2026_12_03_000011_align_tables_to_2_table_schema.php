@@ -65,7 +65,9 @@ return new class extends Migration
             }
         });
         if (Schema::hasColumn('listings', 'stock_id')) {
-            \Illuminate\Support\Facades\DB::statement('ALTER TABLE listings ALTER COLUMN stock_id DROP NOT NULL');
+            Schema::table('listings', function (Blueprint $table) {
+                $table->unsignedBigInteger('stock_id')->nullable()->change();
+            });
         }
 
         Schema::table('local_buys', function (Blueprint $table) {
@@ -74,7 +76,9 @@ return new class extends Migration
             }
         });
         if (Schema::hasColumn('local_buys', 'stock_id')) {
-            \Illuminate\Support\Facades\DB::statement('ALTER TABLE local_buys ALTER COLUMN stock_id DROP NOT NULL');
+            Schema::table('local_buys', function (Blueprint $table) {
+                $table->unsignedBigInteger('stock_id')->nullable()->change();
+            });
         }
 
         // deal_installments: timestamps per 2_table.sql

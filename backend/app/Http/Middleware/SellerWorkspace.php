@@ -8,61 +8,153 @@ use App\Models\ExpenseItem;
 use App\Models\Listing;
 use App\Models\LocalBuy;
 use App\Models\Stock;
+use App\Models\Worker;
+use Illuminate\Support\Facades\DB;
+use App\Support\BranchAccess;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 class SellerWorkspace
 {
+    /** Routes blocked for Pending Farmers (farm & cost setup stays open; selling stays locked). */
+    private const SELLING_ROUTE_PREFIXES = [
+        'listings.',
+        'local-buys.',
+    ];
+
     public function handle(Request $request, Closure $next): Response
     {
         $user = $request->user();
-        if ($user->activeRole() === 'admin') {
-            return $next($request);
+        $role = $user->activeRole();
+        $route = $request->route();
+        $cycles = [];
+        foreach ($route->parameters() as $record) {
+            if ($cycle = $this->cycleFor($record)) {
+                $cycles[] = $cycle;
+            }
         }
-        if ($user->activeRole() === 'business_owner' && $request->isMethodSafe()
-            && in_array($request->route()->getName(), ['cycles.index', 'cycles.show'], true)) {
-            $managerIds = $user->ownedBranches()->whereNotNull('manager_id')->pluck('manager_id')->all();
-            $cycle = $request->route('cycle');
-            abort_if($cycle instanceof Cycle && !in_array($cycle->farmer_id, $managerIds, true), 404);
-            $request->attributes->set('branch_manager_ids', $managerIds);
-
-            return $next($request);
-        }
-
-        abort_unless($user->actingAsSeller(), 403, 'Switch to an approved Seller account.');
-        $request->attributes->set('seller_id', $user->id);
-
-        foreach ($request->route()->parameters() as $record) {
-            $cycle = match (true) {
-                $record instanceof Cycle => $record,
-                $record instanceof Stock => $record->cycle,
-                $record instanceof Listing, $record instanceof LocalBuy => $record->stock?->cycle,
-                $record instanceof ExpenseItem => $record->expense?->cycle,
-                default => is_object($record) ? $record->cycle : null,
-            };
-            if (is_object($record)) {
-                abort_unless($cycle?->farmer_id === $user->id, 404);
+        foreach (['cycle_id' => Cycle::class, 'stock_id' => Stock::class, 'expense_id' => Expense::class] as $key => $model) {
+            if ($request->filled($key)) {
+                $id = $request->validate([$key => 'required|integer|min:1'])[$key];
+                $record = $model::query()->findOrFail($id);
+                if ($cycle = $this->cycleFor($record)) {
+                    $cycles[] = $cycle;
+                }
             }
         }
 
-        if ($request->has('farmer_id') && !$request->isMethod('GET')) {
+        // Also check components array for stock_ids (listing creation)
+        $components = $request->input('components', []);
+        if (is_array($components)) {
+            foreach ($components as $component) {
+                if (isset($component['stock_id'])) {
+                    $record = Stock::query()->findOrFail((int) $component['stock_id']);
+                    if ($cycle = $this->cycleFor($record)) {
+                        $cycles[] = $cycle;
+                    }
+                }
+            }
+        }
+
+        $workerIds = collect($request->input('items', []))
+            ->pluck('worker_id')->push($request->input('worker_id'))->filter()->unique();
+        $branchId = $request->filled('branch_id')
+            ? $request->validate(['branch_id' => 'required|integer|min:1'])['branch_id']
+            : collect($cycles)->pluck('branch_id')->filter()->first();
+        if ($branchId) {
+            $branch = BranchAccess::requireOperator($user, (int) $branchId);
+            foreach ($cycles as $cycle) {
+                abort_unless((int) $cycle->branch_id === (int) $branchId, 404);
+            }
+
+            if ($worker = $route->parameter('worker')) {
+                $workerIds->push($worker->id);
+            }
+            foreach ($workerIds as $workerId) {
+                abort_unless(is_numeric($workerId) && DB::table('branch_workers')
+                    ->join('workers', 'workers.id', '=', 'branch_workers.worker_id')
+                    ->where('branch_workers.branch_id', $branchId)->where('branch_workers.worker_id', $workerId)
+                    ->where('workers.business_id', $branch->farm_business_id)->exists(), 404);
+            }
+            $request->attributes->set('authorized_branch_id', (int) $branchId);
+            $request->attributes->set('authorized_business_id', (int) $branch->farm_business_id);
+
+            return $next($request);
+        }
+
+        if ($user->activeRole() === 'admin') {
+            abort_if(str_starts_with((string) $route->getName(), 'workers.'), 403);
+            return $next($request);
+        }
+        if ($user->activeRole() === 'business_owner' && $route->getName() === 'cycles.index') {
+            $branchIds = $user->verification === 'verified'
+                ? $user->ownedBranches()->whereHas('farmBusiness', fn ($business) => $business->where('owner_user_id', $user->id))->pluck('id')->all()
+                : [];
+            $request->attributes->set('branch_ids', $branchIds);
+
+            return $next($request);
+        }
+
+        // Solo Farmer / Seller: can set up farm & costs while Pending, cannot list or sell until Approved.
+        if ($role === 'farmer' && $user->canManageFarmSetup()) {
+            $routeName = (string) ($request->route()?->getName() ?? '');
+            foreach (self::SELLING_ROUTE_PREFIXES as $prefix) {
+                if (str_starts_with($routeName, $prefix)) {
+                    abort(
+                        403,
+                        'Your account is pending approval. You can set up your farm and costs now, but listing and selling unlock after approval.',
+                    );
+                }
+            }
+        } else {
+            abort_unless($user->actingAsSeller(), 403, 'An approved seller account is required.');
+        }
+
+        $request->attributes->set('seller_id', $user->id);
+
+        if ($route->parameter('worker')?->business_id !== null
+            || Worker::query()->whereIn('id', $workerIds)->whereNotNull('business_id')->exists()) {
+            abort(404);
+        }
+
+        foreach ($request->route()->parameters() as $record) {
+            $cycle = $this->cycleFor($record);
+            if (is_object($record) && ! $record instanceof Worker) {
+                abort_unless($cycle?->farmer_id === $user->id && $cycle->branch_id === null, 404);
+            }
+        }
+
+        if ($request->has('farmer_id') && ! $request->isMethod('GET')) {
             abort_unless((string) $request->input('farmer_id') === (string) $user->id, 403);
         }
-        if (!$request->isMethod('GET') && $request->has('cycle_id')) {
+
+        if (! $request->isMethod('GET') && $request->has('cycle_id')) {
             $cycleId = $request->validate(['cycle_id' => 'required|integer'])['cycle_id'];
-            abort_unless(Cycle::whereKey($cycleId)->where('farmer_id', $user->id)->exists(), 403);
+            abort_unless(Cycle::whereKey($cycleId)->whereNull('branch_id')->where('farmer_id', $user->id)->exists(), 403);
         }
-        if (!$request->isMethod('GET') && $request->has('stock_id')) {
+
+        if (! $request->isMethod('GET') && $request->has('stock_id')) {
             $stockId = $request->validate(['stock_id' => 'required|integer'])['stock_id'];
             abort_unless(Stock::whereKey($stockId)
-                ->whereHas('cycle', fn ($cycle) => $cycle->where('farmer_id', $user->id))->exists(), 403);
+                ->whereHas('cycle', fn ($cycle) => $cycle->whereNull('branch_id')->where('farmer_id', $user->id))->exists(), 403);
         }
-        if (!$request->isMethod('GET') && $request->has('expense_id')) {
+
+        if (! $request->isMethod('GET') && $request->has('expense_id')) {
             $expenseId = $request->validate(['expense_id' => 'required|integer'])['expense_id'];
-            abort_unless(Expense::whereKey($expenseId)->whereHas('cycle', fn ($cycle) => $cycle->where('farmer_id', $user->id))->exists(), 403);
+            abort_unless(Expense::whereKey($expenseId)->whereHas('cycle', fn ($cycle) => $cycle->whereNull('branch_id')->where('farmer_id', $user->id))->exists(), 403);
         }
 
         return $next($request);
+    }
+    private function cycleFor(mixed $record): ?Cycle
+    {
+        return match (true) {
+            $record instanceof Cycle => $record,
+            $record instanceof Listing, $record instanceof LocalBuy => $record->stock?->cycle,
+            $record instanceof ExpenseItem => $record->expense?->cycle,
+            is_object($record) && method_exists($record, 'cycle') => $record->cycle,
+            default => null,
+        };
     }
 }

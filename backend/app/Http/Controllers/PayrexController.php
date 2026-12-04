@@ -265,18 +265,7 @@ class PayrexController extends Controller
             return;
         }
 
-        $paid = $deal->payments()
-            ->where(function ($query) {
-                $query->whereNull('payment_status')
-                    ->orWhereIn('payment_status', ['recorded', 'succeeded']);
-            })
-            ->sum('amount');
-
-        $price = (float) ($deal->agreed_price_per_kg ?: $deal->agree_price_per_kg ?: 0);
-        $quantity = (float) ($deal->offer?->listing?->quantity_kg ?? 0);
-        $gross = $price * $quantity;
-
-        if ($gross > 0 && $paid >= $gross - 0.01) {
+        if ($deal->readyForCompletion()) {
             $deal->update(['status' => 'completed']);
 
             return;

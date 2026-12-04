@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ManagerAssignmentPanel } from "./manager-assignment-panel";
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { useToast } from "@/shared/providers/toast-provider";
@@ -12,6 +13,7 @@ import {
   listCropCategories,
   listCrops,
   listCycles,
+  listWorkers,
 } from "@/shared/api/resources";
 import { getErrorMessage } from "@/shared/api/client";
 import type {
@@ -68,6 +70,7 @@ interface BranchDetailData {
   cycles: Cycle[];
   crops: Crop[];
   cropCategories: CropCategory[];
+  workers: Worker[];
 }
 
 interface BranchWorkerRow {
@@ -83,7 +86,7 @@ interface BranchCropRow {
 }
 
 export function BranchDetailView({ branchId }: { branchId: number }) {
-  const { user, isAdmin, isStaff, isManager } = useAuth();
+  const { user, isAdmin, isStaff, isApprovedAccount } = useAuth();
   const { toast } = useToast();
   const { data, setData, loading, error, refetch } =
     useAsync<BranchDetailData | null>(async () => {
@@ -93,25 +96,19 @@ export function BranchDetailView({ branchId }: { branchId: number }) {
       }
 
       const branch = await getBranch(branchId);
-      const [rawCycles, crops, cropCategories] = await Promise.all([
-        branch.manager_id
-          ? listCycles({ farmer_id: branch.manager_id })
-          : Promise.resolve([]),
+      const [rawCycles, crops, cropCategories, workers] = await Promise.all([
+        listCycles({ branch_id: branch.id }),
         listCrops(),
         listCropCategories(),
+        listWorkers({ branch_id: branch.id }).catch(() => [] as Worker[]),
       ]);
 
-      const scopedCycles = rawCycles.filter((cycle) => {
-        if (cycle.farm_planting?.branch_id != null) {
-          return cycle.farm_planting.branch_id === branch.id;
-        }
-        return branch.manager_id != null && cycle.farmer_id === branch.manager_id;
-      });
+      const scopedCycles = rawCycles.filter((cycle) => cycle.branch_id === branch.id);
       const cycles = await Promise.all(
         scopedCycles.map((cycle) => getCycle(cycle.id).catch(() => cycle)),
       );
 
-      return { branch, cycles, crops, cropCategories };
+      return { branch, cycles, crops, cropCategories, workers };
     }, [branchId, user?.id, user?.role, user?.active_role]);
 
   const cyclesByCropId = useMemo(() => {
@@ -165,8 +162,14 @@ export function BranchDetailView({ branchId }: { branchId: number }) {
     if (!data) return [];
     const map = new Map<number, BranchWorkerRow>();
 
-    for (const worker of data.branch.farm_business?.workers ?? []) {
+    for (const worker of data.workers ?? []) {
       map.set(worker.id, { worker, expenseCount: 0, expenseTotal: 0 });
+    }
+
+    for (const worker of data.branch.farm_business?.workers ?? []) {
+      if (!map.has(worker.id)) {
+        map.set(worker.id, { worker, expenseCount: 0, expenseTotal: 0 });
+      }
     }
 
     for (const cycle of data.cycles) {
@@ -247,8 +250,9 @@ export function BranchDetailView({ branchId }: { branchId: number }) {
 
   if (!user) return null;
   const hasCurrentBranch = data?.branch.id === branchId;
-  if (loading && !hasCurrentBranch)
+  if (loading && !hasCurrentBranch) {
     return <PageLoading label="Loading branch details…" />;
+  }
   if (error || !hasCurrentBranch) {
     return (
       <div className="space-y-4">
@@ -269,9 +273,20 @@ export function BranchDetailView({ branchId }: { branchId: number }) {
   const owner = branch.owner;
   const manager = branch.manager;
   const business = branch.farm_business;
-  const canAddCycle =
-    Boolean(branch.manager_id) &&
-    (isAdmin || (isManager && user.id === branch.manager_id));
+  const isApprovedOwner =
+    user.role === "business_owner" && isApprovedAccount && user.id === branch.owner_id;
+  const isAssignedManager = user.id === branch.manager_id;
+  const canAddCycle = isAdmin || isAssignedManager || isApprovedOwner;
+  const canSellBranch =
+    isAdmin || isApprovedOwner || (isAssignedManager && Boolean(branch.manager_can_sell));
+
+  const workspaceLinks: Array<[string, string]> = [
+    ["/puhunan", "Puhunan and workers"],
+    ["/break-even", "Break-even"],
+    ["/harvest", "Harvest and stock"],
+    ["/analytics", "Financial reports"],
+    ...(canSellBranch ? ([["/offers", "True-Profit offers"]] as Array<[string, string]>) : []),
+  ];
 
   return (
     <div className="space-y-6">
@@ -298,6 +313,11 @@ export function BranchDetailView({ branchId }: { branchId: number }) {
         description={branch.address || "No address recorded"}
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            {isAssignedManager ? (
+              <Badge tone={branch.manager_can_sell ? "emerald" : "amber"} dot>
+                {branch.manager_can_sell ? "Authorized to sell" : "Inventory-only mode"}
+              </Badge>
+            ) : null}
             {business && isStaff ? (
               <Link
                 href={`/admin/businesses/${business.id}`}
@@ -313,11 +333,48 @@ export function BranchDetailView({ branchId }: { branchId: number }) {
         }
       />
 
+      {isAssignedManager && !branch.manager_can_sell ? (
+        <Alert tone="info" title="Inventory-only mode">
+          You can manage production cycles, workers, puhunan expenses, break-even calculations,
+          reports, and harvest inventory. Publishing listings and awarding buyer offers unlock once
+          the Business Owner grants selling permission.
+        </Alert>
+      ) : null}
+
+      {canAddCycle ? (
+        <div className="flex flex-wrap gap-3">
+          {workspaceLinks.map(([href, label]) => (
+            <Link
+              key={href}
+              className="rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm font-medium text-brand-800 transition hover:border-brand-300 hover:bg-brand-50/40"
+              href={`${href}?branch_id=${branch.id}`}
+            >
+              {label}
+            </Link>
+          ))}
+        </div>
+      ) : null}
+
+      {isApprovedOwner && branch.farm_business_id ? (
+        <ManagerAssignmentPanel
+          branchId={branch.id}
+          managerId={branch.manager_id}
+          canSell={Boolean(branch.manager_can_sell)}
+          onChange={refetch}
+        />
+      ) : null}
+
       <div className="grid gap-4 lg:grid-cols-2">
         <PersonCard
           title="Branch manager"
           name={manager ? displayName(manager) : "No manager assigned"}
-          subtitle={manager ? "Assigned site lead" : undefined}
+          subtitle={
+            manager
+              ? branch.manager_can_sell
+                ? "Assigned site lead · Authorized to sell"
+                : "Assigned site lead · Inventory only"
+              : undefined
+          }
           email={manager?.email}
           phone={manager?.phone}
           icon={<Users size={17} />}
@@ -391,8 +448,7 @@ export function BranchDetailView({ branchId }: { branchId: number }) {
           <div>
             <CardTitle>Workers</CardTitle>
             <p className="mt-1 text-sm text-stone-500">
-              Workers belonging to {business ? business.business_name : "this branch"} and logged on
-              its cycles.
+              Workers assigned to {branch.name} and logged on its production cycles.
             </p>
           </div>
           <Badge tone="stone">{branchWorkers.length} workers</Badge>
@@ -403,7 +459,7 @@ export function BranchDetailView({ branchId }: { branchId: number }) {
               <EmptyState
                 icon={<Users size={22} />}
                 title="No workers recorded"
-                description="Add workers to the parent business or log worker expenses on a cycle."
+                description="Add workers from the Puhunan tracker to tag labor expenses on this branch."
               />
             </div>
           ) : (
@@ -476,11 +532,13 @@ export function BranchDetailView({ branchId }: { branchId: number }) {
               variant="outline"
               onClick={() => setShowCatalogue((prev) => !prev)}
             >
-              {showCatalogue ? "Hide catalogue" : `Catalogue (${data.crops.length})`}
+              {showCatalogue ? "Hide crop library" : `Crop library (${data.crops.length})`}
             </Button>
-            <Button size="sm" onClick={() => setCropOpen(true)}>
-              <Plus size={14} /> Add crop
-            </Button>
+            {isStaff ? (
+              <Button size="sm" onClick={() => setCropOpen(true)}>
+                <Plus size={14} /> Add crop
+              </Button>
+            ) : null}
           </div>
         </CardHeader>
         <CardContent className="px-0 pb-0 pt-3">
@@ -489,7 +547,7 @@ export function BranchDetailView({ branchId }: { branchId: number }) {
               <EmptyState
                 icon={<Leaf size={22} />}
                 title="No crops linked to this branch yet"
-                description="Add a planting or start a production cycle to see this branch's crops here."
+                description="Select a crop from the crop library when starting a production cycle."
               />
             </div>
           ) : (
@@ -570,7 +628,7 @@ export function BranchDetailView({ branchId }: { branchId: number }) {
         <Card id="crop-details" className="scroll-mt-24">
           <CardHeader>
             <div>
-              <CardTitle>Crop catalogue</CardTitle>
+              <CardTitle>Crop library</CardTitle>
               <p className="mt-1 text-sm text-stone-500">
                 Available crop definitions for this branch&apos;s production planning.
               </p>
@@ -580,7 +638,7 @@ export function BranchDetailView({ branchId }: { branchId: number }) {
           <CardContent className="px-0 pb-0 pt-3">
             {data.crops.length === 0 ? (
               <p className="px-5 pb-5 text-sm text-stone-500 sm:px-6">
-                No crops have been added to the catalogue yet.
+                No crops have been added to the library yet.
               </p>
             ) : (
               <TableWrap>
@@ -621,9 +679,9 @@ export function BranchDetailView({ branchId }: { branchId: number }) {
       <section id="cycle-list" className="space-y-3 scroll-mt-24">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h2 className="text-lg font-semibold text-stone-900">Cycles</h2>
+            <h2 className="text-lg font-semibold text-stone-900">Production cycles</h2>
             <p className="mt-1 text-sm text-stone-500">
-              Production cycles managed by this branch’s manager.
+              Production cycles tracked at {branch.name}.
             </p>
           </div>
           {canAddCycle ? (
@@ -633,7 +691,7 @@ export function BranchDetailView({ branchId }: { branchId: number }) {
               disabled={data.crops.length === 0}
               title={
                 data.crops.length === 0
-                  ? "Add a crop before creating a cycle."
+                  ? "No crops are available in the crop library yet."
                   : undefined
               }
             >
@@ -645,9 +703,7 @@ export function BranchDetailView({ branchId }: { branchId: number }) {
           <Card>
             <CardContent>
               <p className="text-sm text-stone-500">
-                {manager
-                  ? "No cycles are recorded for this branch manager yet."
-                  : "This branch has no assigned manager, so there are no cycles to show."}
+                No production cycles are recorded for this branch yet.
               </p>
             </CardContent>
           </Card>
@@ -691,19 +747,22 @@ export function BranchDetailView({ branchId }: { branchId: number }) {
         )}
       </section>
 
-      <CropFormModal
-        open={cropOpen}
-        onClose={() => setCropOpen(false)}
-        categories={data.cropCategories}
-        onSaved={handleCropSaved}
-      />
-      {canAddCycle && branch.manager_id ? (
+      {isStaff ? (
+        <CropFormModal
+          open={cropOpen}
+          onClose={() => setCropOpen(false)}
+          categories={data.cropCategories}
+          onSaved={handleCropSaved}
+        />
+      ) : null}
+      {canAddCycle ? (
         <CycleFormModal
           open={cycleOpen}
           onClose={() => setCycleOpen(false)}
           crops={data.crops}
           initialCropId={null}
-          managerId={branch.manager_id}
+          managerId={user.id}
+          branchId={branch.id}
           onSaved={handleCycleSaved}
         />
       ) : null}
@@ -779,7 +838,7 @@ function CropFormModal({
       open={open}
       onClose={onClose}
       title="Add crop"
-      description="Add a crop type to the catalogue for use in production cycles."
+      description="Add a crop type to the library for use in production cycles."
       footer={
         <>
           <Button variant="outline" onClick={onClose} disabled={saving}>

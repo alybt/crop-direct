@@ -46,7 +46,10 @@ export function ProductionTemplatesView() {
     try {
       let stages: unknown = [];
       try { stages = JSON.parse(form.stages || "[]"); } catch { throw new Error("Stages must be valid JSON."); }
-      const payload = { name: form.name.trim(), description: form.description.trim() || null, crop_id: form.crop_id ? Number(form.crop_id) : null, crop_category_id: form.crop_category_id ? Number(form.crop_category_id) : null, estimated_duration_days: form.estimated_duration_days ? Number(form.estimated_duration_days) : null, is_active: form.is_active === "true", stages: stages as any };
+      if (!Array.isArray(stages) || stages.some((stage: unknown) => !stage || typeof stage !== "object" || Array.isArray(stage))) {
+        throw new Error("Stages must be a JSON array of objects.");
+      }
+      const payload = { name: form.name.trim(), description: form.description.trim() || null, crop_id: form.crop_id ? Number(form.crop_id) : null, crop_category_id: form.crop_category_id ? Number(form.crop_category_id) : null, estimated_duration_days: form.estimated_duration_days ? Number(form.estimated_duration_days) : null, is_active: form.is_active === "true", stages: stages as Array<Record<string, unknown>> };
       const saved = editing ? await updateProductionTemplate(editing.id, payload) : await createProductionTemplate(payload);
       setData((prev) => { const list = prev ?? []; return editing ? list.map((x) => x.id === saved.id ? saved : x) : [saved, ...list]; });
       setOpen(false); toast({ title: editing ? "Template updated" : "Template created", variant: "success" });

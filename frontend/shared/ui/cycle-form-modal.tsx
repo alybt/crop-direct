@@ -39,6 +39,7 @@ export function CycleFormModal({
   crops,
   initialCropId,
   managerId,
+  branchId,
   cycle = null,
   onSaved,
 }: {
@@ -47,9 +48,11 @@ export function CycleFormModal({
   crops: Crop[];
   initialCropId: number | null;
   managerId: number;
+  branchId?: number;
   cycle?: Cycle | null;
   onSaved: (cycle: Cycle) => void;
 }) {
+  const isBranchCycle = Boolean(branchId ?? cycle?.branch_id);
   const [cropRows, setCropRows] = useState<
     Array<{ cropId: string; quantity: string }>
   >([]);
@@ -63,9 +66,10 @@ export function CycleFormModal({
   useEffect(() => {
     if (!open) return;
     const cycleRows = cycle ? cycleCropQuantities(cycle) : [];
+    const normalizedRows = isBranchCycle ? cycleRows.slice(0, 1) : cycleRows;
     setCropRows(
-      cycleRows.length
-        ? cycleRows.map((row) => ({
+      normalizedRows.length
+        ? normalizedRows.map((row) => ({
             cropId: String(row.cropId),
             quantity: row.quantity === null ? "" : String(row.quantity),
           }))
@@ -92,10 +96,19 @@ export function CycleFormModal({
     setError(null);
     // Reset when the form opens; crop list updates should not discard edits.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, initialCropId, cycle?.id]);
+  }, [open, initialCropId, cycle?.id, isBranchCycle]);
 
   const startDay = calendarDay(startingDate);
-  const endDay = calendarDay(endDate);
+  const crop = crops.find((item) => String(item.id) === cropRows[0]?.cropId);
+  const maturityDays =
+    crop?.agronomy_profile?.days_to_maturity ??
+    crop?.agronomyProfile?.days_to_maturity;
+  const estimatedEnd =
+    isBranchCycle && !cycle && startDay !== null && maturityDays && maturityDays > 0
+      ? new Date((startDay + maturityDays - 1) * 86_400_000).toISOString().slice(0, 10)
+      : "";
+  const plannedEnd = endDate || (!endDateCleared ? estimatedEnd : "");
+  const endDay = calendarDay(plannedEnd);
   const datesReversed =
     startDay !== null && endDay !== null && endDay < startDay;
   const lengthDays =
@@ -105,8 +118,9 @@ export function CycleFormModal({
   const cropIds = cropRows.map((row) => row.cropId);
   const cropsValid =
     cropIds.length > 0 &&
+    (!isBranchCycle || cropIds.length === 1) &&
     new Set(cropIds).size === cropIds.length &&
-    cropIds.every((id) => crops.some((crop) => String(crop.id) === id));
+    cropIds.every((id) => crops.some((item) => String(item.id) === id));
   const quantitiesValid = cropRows.every(({ quantity }) => {
     const value = Number(quantity);
     return Number.isSafeInteger(value) && value >= 0;
@@ -146,7 +160,8 @@ export function CycleFormModal({
     setSaving(true);
     setError(null);
 
-    const cropRowsPayload = cropRows.map((row) => ({
+    const effectiveRows = isBranchCycle ? cropRows.slice(0, 1) : cropRows;
+    const cropRowsPayload = effectiveRows.map((row) => ({
       crop_id: Number(row.cropId),
       quantity: row.quantity ? Number(row.quantity) : null,
     }));
@@ -162,13 +177,14 @@ export function CycleFormModal({
         crops: cropRowsPayload,
         total_puhunan: totalPuhunan === "" ? null : Number(totalPuhunan),
         starting_date: startingDate,
-        end_date: endDate,
+        end_date: plannedEnd,
       };
       const savedCycle = cycle
         ? await updateCycle(cycle.id, payload)
         : await createCycle({
             ...payload,
             farmer_id: managerId,
+            branch_id: branchId,
             status: "planning",
           });
       onSaved(savedCycle);
@@ -186,8 +202,10 @@ export function CycleFormModal({
       title={cycle ? "Edit production cycle" : "New production cycle"}
       description={
         cycle
-          ? "Update the crops, plant counts, puhunan, or planned dates for this cycle."
-          : "Group one or more crops under a single cycle; each keeps its own tree/plant count."
+          ? "Update the crop, plant count, puhunan, or planned dates for this cycle."
+          : isBranchCycle
+            ? "Select one crop from the crop library and set its plant/tree count and planned dates for this branch."
+            : "Group one or more crops under a single cycle; each keeps its own tree/plant count."
       }
       footer={
         <>
@@ -214,15 +232,23 @@ export function CycleFormModal({
       <form id="cycle-form" onSubmit={handleSubmit} className="space-y-4">
         {error ? <Alert tone="error">{error}</Alert> : null}
         <Field
-          label="Crops in this cycle"
+          label={isBranchCycle ? "Crop from crop library" : "Crops in this cycle"}
           required
-          hint="Pick one or more crops, then set each tree/plant count."
+          hint={
+            isBranchCycle
+              ? "Each branch production cycle tracks one crop with its tree/plant count."
+              : "Pick one or more crops, then set each tree/plant count."
+          }
         >
           <div className="space-y-2">
             {cropRows.map((row, index) => (
               <div
                 key={index}
-                className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_120px_auto] sm:items-end"
+                className={
+                  isBranchCycle
+                    ? "grid gap-2 sm:grid-cols-[minmax(0,1fr)_140px] sm:items-end"
+                    : "grid gap-2 sm:grid-cols-[minmax(0,1fr)_120px_auto] sm:items-end"
+                }
               >
                 <Select
                   required
@@ -233,17 +259,17 @@ export function CycleFormModal({
                   aria-label={`Crop ${index + 1}`}
                 >
                   <option value="">Select a crop</option>
-                  {crops.map((crop) => (
+                  {crops.map((item) => (
                     <option
-                      key={crop.id}
-                      value={crop.id}
+                      key={item.id}
+                      value={item.id}
                       disabled={cropRows.some(
                         (other, otherIndex) =>
                           otherIndex !== index &&
-                          other.cropId === String(crop.id),
+                          other.cropId === String(item.id),
                       )}
                     >
-                      {crop.crop_name}
+                      {item.crop_name}
                     </option>
                   ))}
                 </Select>
@@ -257,31 +283,35 @@ export function CycleFormModal({
                   placeholder="Quantity"
                   aria-label={`Quantity for crop ${index + 1}`}
                 />
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() =>
-                    setCropRows((rows) =>
-                      rows.filter((_, rowIndex) => rowIndex !== index),
-                    )
-                  }
-                  disabled={cropRows.length === 1}
-                  aria-label={`Remove crop ${index + 1}`}
-                >
-                  <Trash size={14} />
-                </Button>
+                {!isBranchCycle ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() =>
+                      setCropRows((rows) =>
+                        rows.filter((_, rowIndex) => rowIndex !== index),
+                      )
+                    }
+                    disabled={cropRows.length === 1}
+                    aria-label={`Remove crop ${index + 1}`}
+                  >
+                    <Trash size={14} />
+                  </Button>
+                ) : null}
               </div>
             ))}
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() =>
-                setCropRows((rows) => [...rows, { cropId: "", quantity: "" }])
-              }
-              disabled={cropRows.length >= crops.length}
-            >
-              <Plus size={14} /> Add another crop
-            </Button>
+            {!isBranchCycle ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() =>
+                  setCropRows((rows) => [...rows, { cropId: "", quantity: "" }])
+                }
+                disabled={cropRows.length >= crops.length}
+              >
+                <Plus size={14} /> Add another crop
+              </Button>
+            ) : null}
           </div>
         </Field>
         <Field
@@ -328,7 +358,7 @@ export function CycleFormModal({
               aria-describedby={
                 endDateError ? "cycle-end-date-error" : undefined
               }
-              value={endDate}
+              value={plannedEnd}
               onChange={(event) => {
                 setEndDate(event.target.value);
                 setEndDateCleared(false);

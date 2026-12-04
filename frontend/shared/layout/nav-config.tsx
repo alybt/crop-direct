@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 import {
   BarChart,
+  Bell,
   Building,
   Calculator,
   Handshake,
@@ -9,7 +10,6 @@ import {
   MessageCircle,
   Package,
   ShieldCheck,
-  Bell,
   Store,
   UserCircle,
   Users,
@@ -31,9 +31,8 @@ export interface NavSection {
   items: NavItem[];
 }
 
-const ALL: Role[] = ["manager", "buyer", "business_owner", "admin", "assistant"];
-const SELLER: Role[] = ["manager"];
-const BRANCH_ROLES: Role[] = ["manager", "admin"];
+const ALL: Role[] = ["farmer", "manager", "buyer", "business_owner", "admin", "assistant"];
+const SELLER: Role[] = ["farmer", "manager"];
 
 export const NAV_SECTIONS: NavSection[] = [
   {
@@ -97,7 +96,7 @@ export const NAV_SECTIONS: NavSection[] = [
         href: "/offers",
         label: "Offers",
         icon: Handshake,
-        roles: ["manager", "buyer"],
+        roles: ["farmer", "manager", "buyer"],
         hint: "Bids & rankings",
       },
       {
@@ -111,7 +110,7 @@ export const NAV_SECTIONS: NavSection[] = [
         href: "/analytics",
         label: "Financial analytics",
         icon: BarChart,
-        roles: ["manager", "admin"],
+        roles: ["farmer", "manager", "admin"],
         hint: "Profit trends",
       },
     ],
@@ -198,18 +197,63 @@ export const NAV_SECTIONS: NavSection[] = [
   },
 ];
 
-export function navForRole(role: Role | undefined, sellerStatus?: SellerStatus, canSell?: boolean): NavSection[] {
+export function navForRole(
+  role: Role | undefined,
+  sellerStatus?: SellerStatus | string | null,
+  accountVerification?: string | null,
+  managedBranchId?: number | null,
+  managerCanSell?: boolean,
+): NavSection[] {
   if (!role) return [];
-  const sellerRestricted = role === "manager" && !canSell && sellerStatus !== "approved";
+
+  const sellerApproved = sellerStatus === "approved";
+  const hasManagedBranch = Boolean(managedBranchId);
+  const accountApproved = accountVerification === "verified" || accountVerification === "approved";
+  const restrictedHrefs = new Set<string>();
+
+  if (role === "manager") {
+    if (!hasManagedBranch && !sellerApproved) {
+      for (const href of ["/puhunan", "/break-even", "/harvest", "/offers", "/analytics", "/branches"]) {
+        restrictedHrefs.add(href);
+      }
+    } else if (hasManagedBranch && managerCanSell === false) {
+      // Inventory-only manager: farm operations stay open; offers stay hidden until owner grants selling permission.
+      restrictedHrefs.add("/offers");
+    }
+  } else if (role === "farmer" && !accountApproved) {
+    // Pending Farmer / Seller can browse and set up farm & costs, but cannot list or sell yet.
+    for (const href of ["/harvest", "/offers", "/deals", "/analytics"]) {
+      restrictedHrefs.add(href);
+    }
+  } else if (role === "business_owner" && !accountApproved) {
+    // Pending Business Owner branches and managers stay locked until approved.
+    restrictedHrefs.add("/branches");
+  }
+
   return NAV_SECTIONS.map((section) => ({
     ...section,
-    items: section.items.filter((item) => item.roles.includes(role) &&
-      (!sellerRestricted || !["/puhunan", "/break-even", "/harvest", "/offers", "/analytics", "/branches"].includes(item.href))),
+    items: section.items.filter(
+      (item) => item.roles.includes(role) && !restrictedHrefs.has(item.href),
+    ),
   })).filter((section) => section.items.length > 0);
 }
 
-export function activeNavItem(pathname: string, role: Role | undefined, sellerStatus?: SellerStatus, canSell?: boolean): NavItem | undefined {
-  const items = navForRole(role, sellerStatus, canSell).flatMap((section) => section.items);
+export function activeNavItem(
+  pathname: string,
+  role: Role | undefined,
+  sellerStatus?: SellerStatus | string | null,
+  accountVerification?: string | null,
+  managedBranchId?: number | null,
+  managerCanSell?: boolean,
+): NavItem | undefined {
+  const items = navForRole(
+    role,
+    sellerStatus,
+    accountVerification,
+    managedBranchId,
+    managerCanSell,
+  ).flatMap((section) => section.items);
+
   return items
     .filter((item) => pathname === item.href || pathname.startsWith(`${item.href}/`))
     .sort((a, b) => b.href.length - a.href.length)[0];

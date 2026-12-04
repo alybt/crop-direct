@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Models\Branch;
+use App\Models\FarmBusiness;
 use App\Models\Crop;
 use App\Models\Cycle;
 use App\Models\Listing;
@@ -44,6 +46,48 @@ class ListingCompositionTest extends TestCase
             ->getJson('/api/listings/'.$response->json('id'))
             ->assertOk()
             ->assertJsonMissingPath('components.0.puhunan_per_kg');
+    }
+
+    public function test_legacy_seller_cannot_publish_single_or_mixed_stock(): void
+    {
+        $manager = $this->createUser('manager');
+        $manager->sellerApplication()->create(['status' => 'approved']);
+        $crop = Crop::create(['crop_name' => 'Mango']);
+        $stock = $this->createStock($manager, $crop, 100, 'Good');
+
+        $this->actingAs($manager, 'sanctum');
+        $this->postJson('/api/listings', [
+            'stock_id' => $stock->id,
+            'quantity_kg' => 25,
+            'asking_price_per_kg' => 50,
+        ])->assertForbidden();
+        $this->postJson('/api/listings', [
+            'components' => [['stock_id' => $stock->id, 'quantity_kg' => 25, 'puhunan_per_kg' => 10]],
+            'asking_price_per_kg' => 50,
+        ])->assertForbidden();
+
+        $this->assertDatabaseCount('listings', 0);
+        $this->assertSame(100.0, (float) $stock->fresh()->quantity_remaining_kg);
+    }
+
+    public function test_mixed_listing_cannot_reserve_stock_from_another_branch(): void
+    {
+        [$manager, $crop] = $this->createManagerAndCrop();
+        [$otherManager] = $this->createManagerAndCrop();
+        $first = $this->createStock($manager, $crop, 100, 'Good');
+        $other = $this->createStock($otherManager, $crop, 60, 'Good');
+
+        $this->actingAs($manager, 'sanctum')->postJson('/api/listings', [
+            'components' => [
+                ['stock_id' => $first->id, 'quantity_kg' => 25, 'puhunan_per_kg' => 10],
+                ['stock_id' => $other->id, 'quantity_kg' => 15, 'puhunan_per_kg' => 10],
+            ],
+            'asking_price_per_kg' => 50,
+        ])->assertNotFound();
+
+        $this->assertDatabaseCount('listings', 0);
+        $this->assertSame(100.0, (float) $first->fresh()->quantity_remaining_kg);
+        $this->assertSame(60.0, (float) $other->fresh()->quantity_remaining_kg);
     }
 
     public function test_mixed_listing_rejects_a_different_crop_without_reserving_stock(): void
@@ -196,6 +240,13 @@ class ListingCompositionTest extends TestCase
     private function createManagerAndCrop(): array
     {
         $manager = $this->createUser('manager');
+        $manager->sellerApplication()->create(['status' => 'approved']);
+        $owner = $this->createUser('business_owner');
+        $business = FarmBusiness::create(['owner_user_id' => $owner->id, 'business_name' => 'Fixture Farm']);
+        Branch::create([
+            'farm_business_id' => $business->id, 'owner_id' => $owner->id,
+            'manager_id' => $manager->id, 'name' => 'Fixture Branch',
+        ])->forceFill(['manager_can_sell' => true])->save();
         $crop = Crop::create(['crop_name' => 'Mango']);
 
         return [$manager, $crop];
@@ -221,6 +272,7 @@ class ListingCompositionTest extends TestCase
         $cycle = Cycle::create([
             'crop_id' => $crop->id,
             'farmer_id' => $manager->id,
+            'branch_id' => $manager->managedBranches()->value('id'),
             'total_puhunan' => 1000,
         ]);
 

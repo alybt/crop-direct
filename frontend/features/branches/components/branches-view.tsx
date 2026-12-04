@@ -32,8 +32,8 @@ import {
   ArrowRight,
   Building,
   CheckCircle,
-  Pencil,
   MapPin,
+  Pencil,
   Plus,
   RefreshCw,
   Trash,
@@ -47,7 +47,7 @@ interface BranchData {
 }
 
 export function BranchesView() {
-  const { user } = useAuth();
+  const { user, isApprovedAccount } = useAuth();
   const { toast } = useToast();
   const [editing, setEditing] = useState<Branch | null>(null);
   const [creating, setCreating] = useState(false);
@@ -56,9 +56,9 @@ export function BranchesView() {
 
   const isAdmin = user?.role === "admin";
   const isOwner = user?.role === "business_owner";
-  const isManager = user?.role === "manager";
-  const canManage = isAdmin || (isOwner && user?.verification === "verified");
-  const pendingOwner = isOwner && user?.verification !== "verified";
+  const isManager = user?.role === "manager" || Boolean(user?.managed_branch_id);
+  const canManage = isAdmin || (isOwner && isApprovedAccount);
+  const pendingOwner = isOwner && !isApprovedAccount;
 
   const { data, loading, error, refetch } = useAsync<BranchData>(async () => {
     if (!user) return { branches: [], managers: [], owners: [] };
@@ -76,7 +76,9 @@ export function BranchesView() {
   const owners = useMemo(() => data?.owners ?? [], [data]);
 
   const assigned = branches.filter((branch) => branch.manager_id).length;
-  const leadManagerIds = new Set(branches.map((branch) => branch.manager_id).filter(Boolean));
+  const authorizedToSellCount = branches.filter(
+    (branch) => branch.manager_id && branch.manager_can_sell,
+  ).length;
 
   function managerName(branch: Branch): string {
     if (branch.manager) return displayName(branch.manager);
@@ -92,7 +94,11 @@ export function BranchesView() {
       toast({ title: "Branch deleted", variant: "success" });
       refetch();
     } catch (reason: unknown) {
-      toast({ title: "Could not delete branch", description: getErrorMessage(reason), variant: "error" });
+      toast({
+        title: "Could not delete branch",
+        description: getErrorMessage(reason),
+        variant: "error",
+      });
     } finally {
       setBusyId(null);
     }
@@ -119,7 +125,7 @@ export function BranchesView() {
         description={
           isManager
             ? "The branches where you are the assigned manager."
-            : "Create branches, assign one manager to each, and keep your whole network in view."
+            : "Create branches, open any branch to invite or approve a manager, and manage selling permissions."
         }
         actions={
           <>
@@ -143,8 +149,12 @@ export function BranchesView() {
       {pendingOwner ? (
         <Alert tone="warning" title="Business approval pending">
           Your verification is {VERIFICATION_LABELS[user.verification ?? "pending"]?.toLowerCase()}.
-          You can preview branches now, but creating and editing them opens once an admin approves
-          your business documents. Check your <Link href="/profile" className="font-semibold underline">profile</Link> for details.
+          Creating branches and inviting managers unlocks once an admin approves your business
+          documents. Check your{" "}
+          <Link href="/profile" className="font-semibold underline">
+            profile
+          </Link>{" "}
+          for details.
         </Alert>
       ) : null}
 
@@ -155,7 +165,11 @@ export function BranchesView() {
       ) : null}
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Total branches" value={String(branches.length)} icon={<Building size={17} />} />
+        <StatCard
+          label="Total branches"
+          value={String(branches.length)}
+          icon={<Building size={17} />}
+        />
         <StatCard
           label="With a manager"
           value={String(assigned)}
@@ -166,15 +180,15 @@ export function BranchesView() {
         <StatCard
           label="Unassigned"
           value={String(branches.length - assigned)}
-          hint="Waiting for a manager"
+          hint="Open for invitation"
           icon={<Users size={17} />}
           tone="amber"
         />
         <StatCard
-          label="Leading managers"
-          value={String(leadManagerIds.size)}
-          hint="Managers across your branches"
-          icon={<Users size={17} />}
+          label="Selling enabled"
+          value={String(authorizedToSellCount)}
+          hint="Managers authorized to sell"
+          icon={<CheckCircle size={17} />}
           tone="blue"
         />
       </div>
@@ -187,7 +201,7 @@ export function BranchesView() {
           title="No branches yet"
           description={
             canManage
-              ? "Add your first branch and assign a manager to lead it."
+              ? "Add your first branch — then open it to invite a manager or manage farm operations directly."
               : "No branch has been assigned to you yet."
           }
           action={
@@ -202,6 +216,7 @@ export function BranchesView() {
         <div className="grid gap-4 xl:grid-cols-2">
           {branches.map((branch) => {
             const owner = branch.owner ?? owners.find((item) => item.id === branch.owner_id);
+
             return (
               <Card key={branch.id}>
                 <Link
@@ -220,9 +235,16 @@ export function BranchesView() {
                         {branch.address || "No address recorded"}
                       </p>
                     </div>
-                    <Badge tone={branch.manager_id ? "emerald" : "amber"} dot>
-                      {branch.manager_id ? "Managed" : "Unassigned"}
-                    </Badge>
+                    <div className="flex flex-wrap items-center justify-end gap-1.5">
+                      <Badge tone={branch.manager_id ? "emerald" : "amber"} dot>
+                        {branch.manager_id ? "Managed" : "Unassigned"}
+                      </Badge>
+                      {branch.manager_id ? (
+                        <Badge tone={branch.manager_can_sell ? "blue" : "stone"}>
+                          {branch.manager_can_sell ? "Can sell" : "Inventory only"}
+                        </Badge>
+                      ) : null}
+                    </div>
                   </CardHeader>
                   <CardContent className="space-y-4 pb-3">
                     <div className="grid gap-3 text-sm sm:grid-cols-2">
@@ -242,11 +264,15 @@ export function BranchesView() {
                       </div>
                     </div>
                     <span className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700">
-                      View branch details <ArrowRight size={13} />
+                      {canManage && !branch.manager_id
+                        ? "Open branch to invite or assign manager"
+                        : "View branch workspace"}{" "}
+                      <ArrowRight size={13} />
                     </span>
                   </CardContent>
                 </Link>
-                <CardContent className="space-y-4">
+
+                <CardContent className="space-y-3 pt-0">
                   <p className="text-[11px] text-stone-400">
                     Branch #{branch.id}
                     {branch.created_at ? ` · Added ${dateLabel(branch.created_at)}` : ""}
@@ -472,7 +498,11 @@ function BranchFormModal({
         toast({ title: "Branch updated", variant: "success" });
       } else {
         await createBranch(payload);
-        toast({ title: "Branch created", variant: "success" });
+        toast({
+          title: "Branch created",
+          description: "Open the branch to invite a manager or start a cycle.",
+          variant: "success",
+        });
       }
       onSaved();
     } catch (reason: unknown) {
@@ -487,7 +517,7 @@ function BranchFormModal({
       open={open}
       onClose={onClose}
       title={branch ? `Edit ${branch.name}` : "Add a branch"}
-      description={branch ? "Update the branch details or its assigned manager." : "Add a site to your branch network."}
+      description={branch ? "Update the branch name and address." : "Add a site to your branch network."}
       footer={
         <>
           <Button variant="outline" onClick={onClose} disabled={saving}>
@@ -506,7 +536,7 @@ function BranchFormModal({
           <Input
             value={name}
             onChange={(event) => setName(event.target.value)}
-            placeholder="La Paz Mango Branch"
+            placeholder="e.g., La Paz Crop Branch"
           />
         </Field>
         <Field label="Address" hint="Optional">

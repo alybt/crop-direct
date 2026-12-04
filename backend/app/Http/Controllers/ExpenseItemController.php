@@ -6,15 +6,14 @@ use App\Models\ExpenseItem;
 use App\Support\ExpenseTotals;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use App\Support\BranchAccess;
 
 class ExpenseItemController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
         $query = ExpenseItem::with(['expense', 'worker']);
-        if ($sellerId = $request->attributes->get('seller_id')) {
-            $query->whereHas('expense.cycle', fn ($cycle) => $cycle->where('farmer_id', $sellerId));
-        }
+        BranchAccess::scopeCycleRelation($query, $request, 'expense.cycle');
 
         if ($request->filled('expense_id')) {
             $query->where('expense_id', $request->expense_id);

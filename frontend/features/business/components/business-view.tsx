@@ -11,7 +11,6 @@ import {
   addBusinessWorker,
   createBranch,
   deleteBranch,
-  listUsers,
   myBusinesses,
   updateBranch,
 } from "@/shared/api/resources";
@@ -167,22 +166,20 @@ function BranchesSection({ business, onChanged }: { business: FarmBusiness; onCh
   const [editing, setEditing] = useState<Branch | null>(null);
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
-  const [managerId, setManagerId] = useState("");
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
 
-  const { data: managers } = useAsync<User[]>(() => listUsers({ role: "manager" }), [business.id]);
   const branches = business.branches ?? [];
 
-  function openCreate() { setEditing(null); setName(""); setAddress(""); setManagerId(""); setErr(null); setOpen(true); }
-  function openEdit(b: Branch) { setEditing(b); setName(b.name); setAddress(b.address ?? ""); setManagerId(b.manager_id ? String(b.manager_id) : ""); setErr(null); setOpen(true); }
+  function openCreate() { setEditing(null); setName(""); setAddress(""); setErr(null); setOpen(true); }
+  function openEdit(b: Branch) { setEditing(b); setName(b.name); setAddress(b.address ?? ""); setErr(null); setOpen(true); }
 
   async function save() {
     if (!name.trim()) { setErr("Branch name is required."); return; }
     setSaving(true); setErr(null);
     try {
-      const payload = { name: name.trim(), address: address.trim() || null, manager_id: managerId ? Number(managerId) : null };
+      const payload = { name: name.trim(), address: address.trim() || null, farm_business_id: business.id };
       if (editing) { await updateBranch(editing.id, payload); toast({ title: "Branch updated", variant: "success" }); }
       else { await createBranch(payload); toast({ title: "Branch created", variant: "success" }); }
       setOpen(false); onChanged();
@@ -227,7 +224,6 @@ function BranchesSection({ business, onChanged }: { business: FarmBusiness; onCh
           {err ? <Alert tone="error">{err}</Alert> : null}
           <Field label="Branch name" required><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="La Paz Mango Branch" /></Field>
           <Field label="Address"><Input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Municipality, Province" /></Field>
-          <Field label="Manager" hint="Assign an approved manager."><Select value={managerId} onChange={(e) => setManagerId(e.target.value)}><option value="">Unassigned</option>{(managers ?? []).map((m) => <option key={m.id} value={m.id}>{displayName(m)} · {m.email}</option>)}</Select></Field>
         </div>
       </Modal>
     </Card>

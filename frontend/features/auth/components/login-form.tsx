@@ -6,7 +6,10 @@ import Link from "next/link";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { getErrorMessage } from "@/shared/api/client";
 import { isVerificationChallenge } from "@/shared/api/auth";
-import { saveVerificationChallenge } from "@/shared/lib/verification-challenge";
+import {
+  saveOnboardingDraft,
+  saveVerificationChallenge,
+} from "@/shared/lib/verification-challenge";
 import { DEMO_ACCOUNTS } from "@/shared/constants";
 import { cn } from "@/shared/lib/cn";
 import { Alert } from "@/shared/ui/alert";
@@ -56,11 +59,29 @@ export function LoginForm() {
       const normalizedEmail = email.trim();
       window.localStorage.setItem("cropdirect_last_email", normalizedEmail);
       const response = await login({ email: normalizedEmail, password });
+
+      // Draft account that left mid-sign-up: resume at Step 5 (Documents) or Step 6 (Verify).
+      if (response.onboarding_required && response.user) {
+        saveOnboardingDraft({
+          user: response.user,
+          nextStep: response.next_step ?? "documents",
+          skipVerification: Boolean(response.skip_verification),
+          challengeToken: response.challenge_token,
+          channels: response.channels,
+          destination: response.destination,
+          codes: response.codes,
+          nextPath: destination,
+        });
+        router.push("/register?resume=onboarding");
+        return;
+      }
+
       if (isVerificationChallenge(response)) {
         saveVerificationChallenge(response, destination);
         router.push("/verify");
         return;
       }
+
       router.replace(destination);
     } catch (reason: unknown) {
       setError(getErrorMessage(reason));
@@ -171,12 +192,12 @@ export function LoginForm() {
           </Field>
 
           <Button type="submit" size="lg" className="w-full" loading={loading}>
-            Continue to verification
+            Sign in
             {!loading ? <ArrowRight size={16} /> : null}
           </Button>
           <p className="flex items-start gap-2 rounded-xl bg-brand-50/70 p-3 text-[11px] leading-5 text-brand-800">
             <ShieldCheck size={14} className="mt-0.5 shrink-0" />
-            After your password, enter the code sent to your email or mobile number — either one works.
+            New devices verify once by email or mobile code, then stay trusted for 30 days even if you sign out.
           </p>
         </form>
       ) : (
@@ -195,7 +216,7 @@ export function LoginForm() {
               />
               <Input
                 required
-                placeholder="you@cropdirect.ph or 09XX XXX XXXX"
+                placeholder="you@cropdirect.ph or 0917 123 4567"
                 value={identifier}
                 onChange={(event) => setIdentifier(event.target.value)}
                 className="pl-10"

@@ -19,6 +19,9 @@ class Deal extends Model
 
     protected $fillable = [
         'offer_id',
+        'awarded_quantity_kg',
+        'released_quantity_kg',
+        'estimated_net_profit',
         'agreed_price_per_kg',
         'agree_price_per_kg',
         'delivery_date',
@@ -39,6 +42,9 @@ class Deal extends Model
     protected function casts(): array
     {
         return [
+            'awarded_quantity_kg' => 'decimal:2',
+            'released_quantity_kg' => 'decimal:2',
+            'estimated_net_profit' => 'decimal:2',
             'agreed_price_per_kg' => 'decimal:2',
             'agree_price_per_kg' => 'decimal:2',
             'delivery_date' => 'date',
@@ -83,7 +89,12 @@ class Deal extends Model
     /** Ordered kilograms before any inspection shortfall. */
     public function orderQuantity(): float
     {
-        return (float) ($this->offer?->listing?->quantity_kg ?? 0);
+        return (float) (
+            $this->awarded_quantity_kg
+            ?? $this->offer?->requested_quantity_kg
+            ?? $this->offer?->listing?->quantity_kg
+            ?? 0
+        );
     }
 
     /** Agreed price per kilo, using the same fallback as the payment flows. */
@@ -177,6 +188,35 @@ class Deal extends Model
                     ->orWhereRaw('LOWER(payment_type) <> ?', ['interest']);
             })
             ->sum('amount');
+    }
+
+    public function readyForCompletion(): bool
+    {
+        if ($this->status !== 'inspected' || $this->orderQuantity() <= 0) {
+            return false;
+        }
+
+        $deliveries = $this->deliveries()->get();
+        if ($deliveries->isNotEmpty()) {
+            if ($deliveries->contains(fn (DealDelivery $trip) => ! in_array($trip->status, ['inspected', 'returned'], true))) {
+                return false;
+            }
+
+            $acceptedQuantity = $deliveries->filter(fn (DealDelivery $trip) => $trip->status === 'inspected' && $trip->accepted === true)
+                ->sum('quantity_kg');
+            if (round((float) $acceptedQuantity, 2) < round($this->orderQuantity(), 2)) {
+                return false;
+            }
+        } elseif (! $this->dealInspections()->latest('id')->first()?->accepted) {
+            return false;
+        }
+
+        $transport = $this->adjustments()->get()
+            ->filter(fn (Adjustment $adjustment) => str_starts_with(strtolower(trim((string) $adjustment->reason)), '[transport]'))
+            ->sum('revised_price');
+        $interest = $this->payments()->whereRaw('LOWER(payment_type) = ?', ['interest'])->sum('amount');
+
+        return round($this->countablePaidAmount(), 2) >= round($this->grossValue() + $transport + $interest, 2);
     }
 
     /** Gross bill after inspection deductions, using the price source as payment flows. */

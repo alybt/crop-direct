@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/shared/providers/auth-provider";
 import { useAsync } from "@/shared/hooks/use-async";
 import { loadManagerListings, loadFullCycles } from "@/shared/api/aggregate";
@@ -134,22 +134,69 @@ const emptyData: DashboardData = {
   businesses: [],
 };
 
+function isApprovedAccount(user: User | null): boolean {
+  if (!user) return false;
+  return (
+    user.verification === "approved" ||
+    user.verification === "verified" ||
+    user.seller_status === "approved"
+  );
+}
+
 export function DashboardView() {
-  const { user } = useAuth();
+  const { user, canSell } = useAuth();
   const [adminScopeMode, setAdminScopeMode] = useState<AdminScopeMode>("business");
   const [selectedBusinessId, setSelectedBusinessId] = useState<number | null>(null);
   const [selectedBranchId, setSelectedBranchId] = useState<number | null>(null);
+  const [greetingText, setGreetingText] = useState("Welcome back");
+
+  useEffect(() => {
+    const hour = new Date().getHours();
+    if (hour < 12) setGreetingText("Good morning");
+    else if (hour < 18) setGreetingText("Good afternoon");
+    else setGreetingText("Good evening");
+  }, []);
+
+  const approved = isApprovedAccount(user);
+  const hasManagedBranch = Boolean(user?.managed_branch_id);
+  const isSellerRole = user?.role === "farmer" || user?.role === "manager";
+  const isInventoryOnlyManager =
+    user?.role === "manager" && hasManagedBranch && !canSell;
 
   const { data, loading, error, refetch } = useAsync<DashboardData>(async () => {
     if (!user) return emptyData;
 
-    if (user.role === "manager") {
-      if (!user.can_sell && user.seller_status !== "approved") return emptyData;
+    if (user.role === "farmer") {
+      // Pending farmers can set up farm cycles & puhunan; selling unlocks after approval.
+      if (!approved) {
+        const cycles = await loadFullCycles(user.id);
+        return { ...emptyData, cycles };
+      }
+
       const [cycles, listings, deals, offers] = await Promise.all([
         loadFullCycles(user.id),
         loadManagerListings(user.id),
         listDeals(),
         listOffers(),
+      ]);
+      const listingIds = new Set(listings.map((listing) => listing.id));
+      return {
+        ...emptyData,
+        cycles,
+        listings,
+        offers: offers.filter((offer) => listingIds.has(offer.listing_id)),
+        deals: deals.filter((deal) => deal.offer && listingIds.has(deal.offer.listing_id)),
+      };
+    }
+
+    if (user.role === "manager") {
+      const branchId = user.managed_branch_id ?? undefined;
+      if (!branchId && user.seller_status !== "approved") return emptyData;
+      const [cycles, listings, deals, offers] = await Promise.all([
+        loadFullCycles(user.id, branchId),
+        loadManagerListings(user.id, branchId),
+        listDeals().catch(() => [] as Deal[]),
+        listOffers().catch(() => [] as Offer[]),
       ]);
       const listingIds = new Set(listings.map((listing) => listing.id));
       return {
@@ -169,7 +216,11 @@ export function DashboardView() {
       ]);
       const buyerDeals = deals.filter((deal) => deal.offer?.buyer_id === user.id);
       const cycles = new Map<number, Cycle>();
-      for (const listing of [...listings, ...offers.map((offer) => offer.listing), ...buyerDeals.map((deal) => deal.offer?.listing)]) {
+      for (const listing of [
+        ...listings,
+        ...offers.map((offer) => offer.listing),
+        ...buyerDeals.map((deal) => deal.offer?.listing),
+      ]) {
         const cycle = listing?.stock?.cycle;
         if (cycle) cycles.set(cycle.id, cycle);
       }
@@ -184,27 +235,36 @@ export function DashboardView() {
     }
 
     if (user.role === "business_owner") {
+      if (!approved) return emptyData;
       const [branches, allDeals, allListings, allCycles] = await Promise.all([
         listBranches(),
         listDeals(),
         listListings(),
         listCycles(),
       ]);
+      const branchIds = new Set(branches.map((branch) => branch.id));
       const managerIds = new Set(
         branches
           .map((branch) => branch.manager_id)
           .filter((id): id is number => id !== null && id !== undefined),
       );
+      const visibleIds = new Set([user.id, ...managerIds]);
       const listings = allListings.filter((listing) => {
+        const listingBranchId =
+          listing.stock?.cycle?.branch_id ??
+          listing.stock?.cycle?.farm_planting?.branch_id ??
+          listing.forecast_cycle?.branch_id;
+        if (listingBranchId != null && branchIds.has(listingBranchId)) {
+          return true;
+        }
         const farmerId = listing.stock?.cycle?.farmer_id;
-        return farmerId !== null && farmerId !== undefined && managerIds.has(farmerId);
+        return farmerId !== null && farmerId !== undefined && visibleIds.has(farmerId);
       });
       const listingIds = new Set(listings.map((listing) => listing.id));
       const deals = allDeals.filter(
         (deal) => Boolean(deal.offer) && listingIds.has(deal.offer!.listing_id),
       );
-      const relevant = allCycles.filter((cycle) => managerIds.has(cycle.farmer_id));
-      const cycles = await Promise.all(relevant.map((cycle) => getCycle(cycle.id)));
+      const cycles = await Promise.all(allCycles.map((cycle) => getCycle(cycle.id)));
 
       return { ...emptyData, branches, listings, deals, cycles };
     }
@@ -220,7 +280,14 @@ export function DashboardView() {
       isAdmin ? listBranches() : Promise.resolve([]),
     ]);
     return { ...emptyData, users, documents, deals, listings, cycles, businesses, branches };
-  }, [user?.id, user?.role, user?.seller_status, user?.can_sell]);
+  }, [
+    user?.id,
+    user?.role,
+    user?.seller_status,
+    user?.verification,
+    user?.managed_branch_id,
+    user?.managed_branch_can_sell,
+  ]);
 
   const isAdmin = user?.role === "admin";
   const source = useMemo(() => data ?? emptyData, [data]);
@@ -244,11 +311,25 @@ export function DashboardView() {
   const scope = useMemo(() => buildCycleScope(scopedSource, selection), [scopedSource, selection]);
 
   if (!user) return null;
-  if (user.role === "manager" && !user.can_sell && user.seller_status !== "approved") {
+
+  if (user.role === "manager" && !hasManagedBranch && !approved) {
     return (
-      <Alert tone="warning" title="Seller verification required">
-        <LinkButton href="/profile" variant="outline" size="sm">Open profile</LinkButton>
-      </Alert>
+      <div className="space-y-4">
+        <PageHeader
+          eyebrow={greetingText}
+          title={`${user.first_name}, your manager account is pending`}
+          description="Your business owner needs to approve your branch assignment before you can access branch cycles."
+        />
+        <Alert tone="warning" title="Waiting for business owner approval">
+          Check your profile to review your manager applications, accept a private invitation code,
+          or inspect your submitted documents.
+          <div className="mt-3">
+            <LinkButton href="/profile" variant="outline" size="sm">
+              Open profile
+            </LinkButton>
+          </div>
+        </Alert>
+      </div>
     );
   }
 
@@ -259,15 +340,20 @@ export function DashboardView() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow={greeting()}
+        eyebrow={greetingText}
         title={`${user.first_name}, here is your farm today`}
-        description={roleDescription(user.role)}
+        description={roleDescription(user.role, user.managed_branch_name)}
         actions={
           <>
             <Button variant="outline" size="sm" onClick={refetch}>
               <RefreshCw size={14} /> Refresh
             </Button>
-            {user.role === "manager" ? (
+            {user.role === "manager" && user.managed_branch_id ? (
+              <LinkButton href={`/branches/${user.managed_branch_id}`} variant="outline" size="sm">
+                <Building size={14} /> {user.managed_branch_name ?? "Assigned branch"}
+              </LinkButton>
+            ) : null}
+            {isSellerRole ? (
               <LinkButton href="/puhunan" size="sm">
                 <Plus size={14} /> Record expense
               </LinkButton>
@@ -276,12 +362,18 @@ export function DashboardView() {
                 <Store size={14} /> Browse listings
               </LinkButton>
             ) : user.role === "business_owner" ? (
-              <LinkButton href="/branches" size="sm">
-                <Building size={14} /> Manage branches
-              </LinkButton>
+              approved ? (
+                <LinkButton href="/branches" size="sm">
+                  <Building size={14} /> Manage branches
+                </LinkButton>
+              ) : (
+                <LinkButton href="/profile" size="sm">
+                  <ShieldCheck size={14} /> Open profile
+                </LinkButton>
+              )
             ) : (
               <LinkButton href="/admin/verifications" size="sm">
-                <ShieldCheck size={14} /> Review buyers
+                <ShieldCheck size={14} /> Review accounts
               </LinkButton>
             )}
           </>
@@ -294,11 +386,25 @@ export function DashboardView() {
         </Alert>
       ) : null}
 
+      {isInventoryOnlyManager ? (
+        <Alert tone="info" title="Inventory-only branch access">
+          You are operating{" "}
+          <strong>{user.managed_branch_name ?? `Branch #${user.managed_branch_id}`}</strong> in
+          inventory-only mode. You can manage cycles, stages, workers, puhunan, break-even,
+          reports, and harvest inventory. Publishing listings and reviewing offers unlock when the
+          Business Owner grants selling permission.
+        </Alert>
+      ) : null}
+
       <CycleSelector cycles={scopedSource.cycles} selection={selection} onSelect={setSelection} />
 
       {data ? (
-        user.role === "manager" ? (
-          <ManagerDashboard scope={scope} />
+        isSellerRole ? (
+          <ManagerDashboard
+            scope={scope}
+            isPendingFarmer={user.role === "farmer" && !approved}
+            isInventoryOnly={isInventoryOnlyManager}
+          />
         ) : user.role === "buyer" ? (
           <BuyerDashboard scope={scope} user={user} />
         ) : user.role === "business_owner" ? (
@@ -321,16 +427,14 @@ export function DashboardView() {
   );
 }
 
-function greeting(): string {
-  const hour = new Date().getHours();
-  if (hour < 12) return "Good morning";
-  if (hour < 18) return "Good afternoon";
-  return "Good evening";
-}
-
-function roleDescription(role: User["role"]): string {
+function roleDescription(role: User["role"], branchName?: string | null): string {
+  if (role === "farmer") {
+    return "Track your farm cycles, puhunan, break-even price, harvest, and buyer offers.";
+  }
   if (role === "manager") {
-    return "A live view of puhunan, harvest, offers, and deals across your crop cycles.";
+    return branchName
+      ? `A live view of puhunan, stages, harvest inventory, and performance for ${branchName}.`
+      : "A live view of puhunan, harvest, offers, and deals across your branch crop cycles.";
   }
   if (role === "buyer") {
     return "Track your private offers, commitments, and verified marketplace opportunities.";
@@ -345,7 +449,7 @@ function roleDescription(role: User["role"]): string {
 }
 
 /**
- * Managers and business owners run several crops at once. This card keeps the
+ * Farmers, managers, and business owners run several crops at once. This card keeps the
  * crop-level view visible even when the dashboard itself is scoped to one cycle.
  */
 function CropPortfolio({ scope }: { scope: CycleScope }) {
@@ -437,12 +541,21 @@ function CropPortfolio({ scope }: { scope: CycleScope }) {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Manager                                                                    */
+/* Farmer / Manager                                                           */
 /* -------------------------------------------------------------------------- */
 
-function ManagerDashboard({ scope }: { scope: CycleScope }) {
+function ManagerDashboard({
+  scope,
+  isPendingFarmer = false,
+  isInventoryOnly = false,
+}: {
+  scope: CycleScope;
+  isPendingFarmer?: boolean;
+  isInventoryOnly?: boolean;
+}) {
   if (scope.isNone) return <CycleRequired />;
 
+  const sellingLocked = isPendingFarmer || isInventoryOnly;
   const cycles = scope.cycles;
   const activeCycle = scope.selectedCycle;
   const currentStocks = activeCycle?.stocks ?? [];
@@ -482,6 +595,20 @@ function ManagerDashboard({ scope }: { scope: CycleScope }) {
   const harvested = cycles.reduce((total, cycle) => total + totalHarvested(cycle.stocks), 0);
   const remaining = cycles.reduce((total, cycle) => total + totalRemaining(cycle.stocks), 0);
 
+  const quickActions = isPendingFarmer
+    ? [
+        { href: "/puhunan", label: "Add expense", icon: Wallet },
+        { href: "/break-even", label: "Set price", icon: Calculator },
+        { href: "/marketplace", label: "Marketplace", icon: Store },
+        { href: "/profile", label: "Documents", icon: ShieldCheck },
+      ]
+    : [
+        { href: "/puhunan", label: "Add expense", icon: Wallet },
+        { href: "/harvest", label: isInventoryOnly ? "Manage inventory" : "Log harvest", icon: Package },
+        { href: "/break-even", label: "Set price", icon: Calculator },
+        { href: "/analytics", label: "Analytics", icon: BarChart },
+      ];
+
   return (
     <div className="space-y-6">
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -500,16 +627,34 @@ function ManagerDashboard({ scope }: { scope: CycleScope }) {
         />
         <StatCard
           label="Open offers"
-          value={String(pendingOffers.length)}
-          hint={`${ranked.filter((entry) => !entry.belowBreakEven).length} at or above break-even`}
+          value={sellingLocked ? (isInventoryOnly ? "Inventory only" : "Locked") : String(pendingOffers.length)}
+          hint={
+            isPendingFarmer
+              ? "Unlocks after approval"
+              : isInventoryOnly
+                ? "Requires owner selling permission"
+                : `${ranked.filter((entry) => !entry.belowBreakEven).length} at or above break-even`
+          }
           icon={<Handshake size={17} />}
           tone="blue"
         />
         <StatCard
-          label="Projected true net profit"
-          value={peso(projectedProfit)}
-          hint={`${activeDeals.length} active deal${activeDeals.length === 1 ? "" : "s"}`}
-          icon={<BarChart size={17} />}
+          label={isInventoryOnly ? "Harvest stock on hand" : "Projected true net profit"}
+          value={
+            isPendingFarmer
+              ? "—"
+              : isInventoryOnly
+                ? kg(remaining)
+                : peso(projectedProfit)
+          }
+          hint={
+            isPendingFarmer
+              ? "Selling unlocks after approval"
+              : isInventoryOnly
+                ? `${kg(harvested)} harvested total`
+                : `${activeDeals.length} active deal${activeDeals.length === 1 ? "" : "s"}`
+          }
+          icon={isInventoryOnly ? <Package size={17} /> : <BarChart size={17} />}
           tone="violet"
         />
       </div>
@@ -597,12 +742,16 @@ function ManagerDashboard({ scope }: { scope: CycleScope }) {
               {currentStocks.length === 0 ? (
                 <p className="mt-3 rounded-lg bg-stone-50 p-3 text-xs text-stone-500">
                   No harvest logged for this cycle yet.{" "}
-                  <Link
-                    href="/harvest"
-                    className="font-semibold text-brand-700 hover:text-brand-800"
-                  >
-                    Record harvest →
-                  </Link>
+                  {!isPendingFarmer ? (
+                    <Link
+                      href="/harvest"
+                      className="font-semibold text-brand-700 hover:text-brand-800"
+                    >
+                      Record harvest →
+                    </Link>
+                  ) : (
+                    <span>Harvest listings unlock after account approval.</span>
+                  )}
                 </p>
               ) : (
                 <div className="mt-3 grid gap-2 sm:grid-cols-3">
@@ -639,12 +788,14 @@ function ManagerDashboard({ scope }: { scope: CycleScope }) {
                 {cycleSeasonLabel(activeSeason, cycles)}
               </span>
               <div className="flex items-center gap-3">
-                <Link
-                  href="/harvest"
-                  className="text-[11px] font-semibold text-brand-700 hover:text-brand-800"
-                >
-                  Open harvest →
-                </Link>
+                {!isPendingFarmer ? (
+                  <Link
+                    href="/harvest"
+                    className="text-[11px] font-semibold text-brand-700 hover:text-brand-800"
+                  >
+                    Open harvest →
+                  </Link>
+                ) : null}
                 <Link
                   href="/puhunan"
                   className="text-[11px] font-semibold text-brand-700 hover:text-brand-800"
@@ -699,112 +850,104 @@ function ManagerDashboard({ scope }: { scope: CycleScope }) {
                   </div>
                 </div>
 
-                {cycles.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-stone-200 p-4 text-center">
-                    <p className="text-xs font-medium text-stone-600">
-                      No cycles in the current scope
-                    </p>
-                  </div>
-                ) : (
-                  cycles.map((cycle) => {
-                    const puhunan = cyclePuhunan(cycle);
-                    const yieldKg = cycleYield(cycle);
-                    const breakEven = breakEvenPrice(puhunan, yieldKg);
-                    const cycleHarvested = totalHarvested(cycle.stocks);
-                    const cycleRemaining = totalRemaining(cycle.stocks);
-                    const soldRatio =
-                      cycleHarvested > 0
-                        ? ((cycleHarvested - cycleRemaining) / cycleHarvested) * 100
-                        : 0;
-                    const isCurrent = activeCycle?.id === cycle.id;
+                {cycles.map((cycle) => {
+                  const puhunan = cyclePuhunan(cycle);
+                  const yieldKg = cycleYield(cycle);
+                  const breakEven = breakEvenPrice(puhunan, yieldKg);
+                  const cycleHarvested = totalHarvested(cycle.stocks);
+                  const cycleRemaining = totalRemaining(cycle.stocks);
+                  const soldRatio =
+                    cycleHarvested > 0
+                      ? ((cycleHarvested - cycleRemaining) / cycleHarvested) * 100
+                      : 0;
+                  const isCurrent = activeCycle?.id === cycle.id;
 
-                    return (
-                      <div
-                        key={cycle.id}
-                        className={`rounded-xl border p-4 transition ${
-                          isCurrent
-                            ? "border-brand-300 bg-brand-50/30"
-                            : "border-stone-200 bg-stone-50/50 hover:border-brand-200 hover:bg-white"
-                        }`}
-                      >
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div>
-                            <div className="flex flex-wrap items-center gap-2">
-                              <p className="text-sm font-semibold text-stone-900">
-                                {cropName(cycle)}
-                              </p>
-                              {isCurrent ? (
-                                <Badge tone="blue">
-                                  {activeCycleOngoing ? "Active" : "Selected"}
-                                </Badge>
-                              ) : null}
-                            </div>
-                            <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-stone-500">
-                              <Calendar size={12} />
-                              {dateLabel(cycle.date_from)} – {dateLabel(cycle.date_to)}
+                  return (
+                    <div
+                      key={cycle.id}
+                      className={`rounded-xl border p-4 transition ${
+                        isCurrent
+                          ? "border-brand-300 bg-brand-50/30"
+                          : "border-stone-200 bg-stone-50/50 hover:border-brand-200 hover:bg-white"
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="text-sm font-semibold text-stone-900">
+                              {cropName(cycle)}
                             </p>
+                            {isCurrent ? (
+                              <Badge tone="blue">
+                                {activeCycleOngoing ? "Active" : "Selected"}
+                              </Badge>
+                            ) : null}
                           </div>
-                          <Badge tone={cycleStatusTone(cycle.status)} dot>
-                            {cycleStatusLabel(cycle.status)}
-                          </Badge>
+                          <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-stone-500">
+                            <Calendar size={12} />
+                            {dateLabel(cycle.date_from)} – {dateLabel(cycle.date_to)}
+                          </p>
                         </div>
+                        <Badge tone={cycleStatusTone(cycle.status)} dot>
+                          {cycleStatusLabel(cycle.status)}
+                        </Badge>
+                      </div>
 
-                        <div className="mt-3 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
-                          <div>
-                            <p className="text-[10px] uppercase tracking-wide text-stone-400">
-                              Puhunan
-                            </p>
-                            <p className="mt-0.5 font-semibold text-stone-900">{peso(puhunan)}</p>
-                          </div>
-                          <div>
-                            <p className="text-[10px] uppercase tracking-wide text-stone-400">
-                              Break-even
-                            </p>
-                            <p className="mt-0.5 font-semibold text-brand-700">
-                              {peso(breakEven)}/kg
-                            </p>
-                          </div>
-                          <div>
-                            <p className="text-[10px] uppercase tracking-wide text-stone-400">
-                              Harvested
-                            </p>
-                            <p className="mt-0.5 font-semibold text-stone-900">
-                              {kg(cycleHarvested)}
-                            </p>
-                          </div>
-                          <div>
-                            <p className="text-[10px] uppercase tracking-wide text-stone-400">
-                              Stock left
-                            </p>
-                            <p className="mt-0.5 font-semibold text-stone-900">
-                              {kg(cycleRemaining)}
-                            </p>
-                          </div>
+                      <div className="mt-3 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+                        <div>
+                          <p className="text-[10px] uppercase tracking-wide text-stone-400">
+                            Puhunan
+                          </p>
+                          <p className="mt-0.5 font-semibold text-stone-900">{peso(puhunan)}</p>
                         </div>
-
-                        <Progress
-                          className="mt-3"
-                          value={soldRatio}
-                          tone="brand"
-                          label={`${kg(cycleHarvested - cycleRemaining)} moved · ${kg(cycleRemaining)} remaining`}
-                          showValue
-                        />
-
-                        <div className="mt-3 flex items-center justify-between">
-                          <span className="text-[11px] text-stone-500">
-                            {cycleCropSummary(cycle)}
-                          </span>
-                          <Link
-                            href="/harvest"
-                            className="text-[11px] font-semibold text-brand-700 hover:text-brand-800"
-                          >
-                            Open harvest →
-                          </Link>
+                        <div>
+                          <p className="text-[10px] uppercase tracking-wide text-stone-400">
+                            Break-even
+                          </p>
+                          <p className="mt-0.5 font-semibold text-brand-700">
+                            {peso(breakEven)}/kg
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] uppercase tracking-wide text-stone-400">
+                            Harvested
+                          </p>
+                          <p className="mt-0.5 font-semibold text-stone-900">
+                            {kg(cycleHarvested)}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] uppercase tracking-wide text-stone-400">
+                            Stock left
+                          </p>
+                          <p className="mt-0.5 font-semibold text-stone-900">
+                            {kg(cycleRemaining)}
+                          </p>
                         </div>
                       </div>
-                    );
-                  })
-                )}
+
+                      <Progress
+                        className="mt-3"
+                        value={soldRatio}
+                        tone="brand"
+                        label={`${kg(cycleHarvested - cycleRemaining)} moved · ${kg(cycleRemaining)} remaining`}
+                        showValue
+                      />
+
+                      <div className="mt-3 flex items-center justify-between">
+                        <span className="text-[11px] text-stone-500">
+                          {cycleCropSummary(cycle)}
+                        </span>
+                        <Link
+                          href={isPendingFarmer ? "/puhunan" : "/harvest"}
+                          className="text-[11px] font-semibold text-brand-700 hover:text-brand-800"
+                        >
+                          {isPendingFarmer ? "Open puhunan →" : "Open harvest →"}
+                        </Link>
+                      </div>
+                    </div>
+                  );
+                })}
               </>
             )}
           </CardContent>
@@ -814,12 +957,29 @@ function ManagerDashboard({ scope }: { scope: CycleScope }) {
           <Card>
             <CardHeader>
               <CardTitle>Offers to review</CardTitle>
-              <Link href="/offers" className="text-xs font-semibold text-brand-700">
-                View all
-              </Link>
+              {!sellingLocked ? (
+                <Link href="/offers" className="text-xs font-semibold text-brand-700">
+                  View all
+                </Link>
+              ) : null}
             </CardHeader>
             <CardContent className="space-y-2.5">
-              {ranked.length === 0 ? (
+              {isPendingFarmer ? (
+                <div className="rounded-xl border border-dashed border-stone-200 p-4 text-center">
+                  <p className="text-xs font-medium text-stone-600">Selling locked until approved</p>
+                  <p className="mt-1 text-[11px] text-stone-400">
+                    Once your ID is approved, you can publish listings and review private offers here.
+                  </p>
+                </div>
+              ) : isInventoryOnly ? (
+                <div className="rounded-xl border border-dashed border-stone-200 p-4 text-center">
+                  <p className="text-xs font-medium text-stone-600">Inventory-only mode</p>
+                  <p className="mt-1 text-[11px] text-stone-400">
+                    Ask your Business Owner to grant selling permission to publish listings and
+                    review buyer offers.
+                  </p>
+                </div>
+              ) : ranked.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-stone-200 p-4 text-center">
                   <p className="text-xs font-medium text-stone-600">No pending offers</p>
                   <p className="mt-1 text-[11px] text-stone-400">
@@ -860,12 +1020,7 @@ function ManagerDashboard({ scope }: { scope: CycleScope }) {
               <CardTitle>Quick actions</CardTitle>
             </CardHeader>
             <CardContent className="grid grid-cols-2 gap-2">
-              {[
-                { href: "/puhunan", label: "Add expense", icon: Wallet },
-                { href: "/harvest", label: "Log harvest", icon: Package },
-                { href: "/break-even", label: "Set price", icon: Calculator },
-                { href: "/analytics", label: "Analytics", icon: BarChart },
-              ].map((action) => {
+              {quickActions.map((action) => {
                 const Icon = action.icon;
                 return (
                   <Link
@@ -883,104 +1038,117 @@ function ManagerDashboard({ scope }: { scope: CycleScope }) {
         </div>
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-[1.6fr_1fr]">
-        <Card>
-          <CardHeader>
-            <CardTitle>Active deals</CardTitle>
-            <Link href="/deals" className="text-xs font-semibold text-brand-700">
-              View all
-            </Link>
-          </CardHeader>
-          <CardContent className="px-0 pb-0 pt-3">
-            {activeDeals.length === 0 ? (
-              <div className="px-5 pb-5 sm:px-6">
-                <EmptyState
-                  icon={<Handshake size={22} />}
-                  title="No active deals"
-                  description="Accept an offer from the offers page to start a locked-in deal."
-                />
-              </div>
-            ) : (
-              <TableWrap>
-                <THead>
-                  <TR>
-                    <TH>Buyer</TH>
-                    <TH>Price</TH>
-                    <TH>Gross value</TH>
-                    <TH>Status</TH>
-                    <TH>Delivery</TH>
-                  </TR>
-                </THead>
-                <TBody>
-                  {activeDeals.slice(0, 5).map((deal) => (
-                    <TR key={deal.id}>
-                      <TD>
-                        <Link
-                          href={`/deals/${deal.id}`}
-                          className="font-semibold text-stone-900 hover:text-brand-700"
-                        >
-                          {displayName(deal.offer?.buyer)}
-                        </Link>
-                      </TD>
-                      <TD>{peso(deal.agreed_price_per_kg ?? deal.offer?.offered_price_per_kg)}/kg</TD>
-                      <TD className="font-semibold text-stone-900">{peso(dealGrossValue(deal))}</TD>
-                      <TD>
-                        <Badge tone={DEAL_STATUS_TONES[deal.status ?? ""] ?? "stone"}>
-                          {DEAL_STATUS_LABELS[deal.status ?? ""] ?? titleCase(deal.status)}
-                        </Badge>
-                      </TD>
-                      <TD>{dateLabel(deal.delivery_date)}</TD>
-                    </TR>
-                  ))}
-                </TBody>
-              </TableWrap>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Inventory snapshot</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-4">
-              <div className="flex items-end justify-between">
-                <div>
-                  <p className="text-xs text-stone-500">Harvested</p>
-                  <p className="text-2xl font-semibold tracking-tight text-stone-900">
-                    {kg(harvested)}
-                  </p>
-                </div>
-                <Badge tone="amber">{kg(remaining)} remaining</Badge>
-              </div>
-              <Progress
-                value={harvested > 0 ? ((harvested - remaining) / harvested) * 100 : 0}
-                tone="brand"
-                label="Share already moved"
-                showValue
-              />
-              <div className="space-y-2 border-t border-stone-100 pt-3">
-                {scope.listings.slice(0, 3).map((listing) => (
-                  <div key={listing.id} className="flex items-center justify-between gap-3 text-xs">
-                    <div className="min-w-0">
-                      <p className="truncate font-medium text-stone-700">
-                        {gradeLabel(listing.stock?.quality_grade)}
-                      </p>
-                      <p className="text-[11px] text-stone-400">{kg(listing.quantity_kg)} listed</p>
-                    </div>
-                    <span className="shrink-0 font-semibold text-stone-900">
-                      {peso(listing.asking_price_per_kg)}/kg
-                    </span>
+      {!isPendingFarmer ? (
+        <div className="grid gap-6 xl:grid-cols-[1.6fr_1fr]">
+          {!isInventoryOnly ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>Active deals</CardTitle>
+                <Link href="/deals" className="text-xs font-semibold text-brand-700">
+                  View all
+                </Link>
+              </CardHeader>
+              <CardContent className="px-0 pb-0 pt-3">
+                {activeDeals.length === 0 ? (
+                  <div className="px-5 pb-5 sm:px-6">
+                    <EmptyState
+                      icon={<Handshake size={22} />}
+                      title="No active deals"
+                      description="Accept an offer from the offers page to start a locked-in deal."
+                    />
                   </div>
-                ))}
-                {scope.listings.length === 0 ? (
-                  <p className="text-xs text-stone-400">No listings in this cycle yet.</p>
-                ) : null}
+                ) : (
+                  <TableWrap>
+                    <THead>
+                      <TR>
+                        <TH>Buyer</TH>
+                        <TH>Price</TH>
+                        <TH>Gross value</TH>
+                        <TH>Status</TH>
+                        <TH>Delivery</TH>
+                      </TR>
+                    </THead>
+                    <TBody>
+                      {activeDeals.slice(0, 5).map((deal) => (
+                        <TR key={deal.id}>
+                          <TD>
+                            <Link
+                              href={`/deals/${deal.id}`}
+                              className="font-semibold text-stone-900 hover:text-brand-700"
+                            >
+                              {displayName(deal.offer?.buyer)}
+                            </Link>
+                          </TD>
+                          <TD>
+                            {peso(deal.agreed_price_per_kg ?? deal.offer?.offered_price_per_kg)}/kg
+                          </TD>
+                          <TD className="font-semibold text-stone-900">
+                            {peso(dealGrossValue(deal))}
+                          </TD>
+                          <TD>
+                            <Badge tone={DEAL_STATUS_TONES[deal.status ?? ""] ?? "stone"}>
+                              {DEAL_STATUS_LABELS[deal.status ?? ""] ?? titleCase(deal.status)}
+                            </Badge>
+                          </TD>
+                          <TD>{dateLabel(deal.delivery_date)}</TD>
+                        </TR>
+                      ))}
+                    </TBody>
+                  </TableWrap>
+                )}
+              </CardContent>
+            </Card>
+          ) : null}
+
+          <Card className={isInventoryOnly ? "xl:col-span-2" : undefined}>
+            <CardHeader>
+              <CardTitle>Inventory snapshot</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-4">
+                <div className="flex items-end justify-between">
+                  <div>
+                    <p className="text-xs text-stone-500">Harvested</p>
+                    <p className="text-2xl font-semibold tracking-tight text-stone-900">
+                      {kg(harvested)}
+                    </p>
+                  </div>
+                  <Badge tone="amber">{kg(remaining)} remaining</Badge>
+                </div>
+                <Progress
+                  value={harvested > 0 ? ((harvested - remaining) / harvested) * 100 : 0}
+                  tone="brand"
+                  label="Share already moved"
+                  showValue
+                />
+                <div className="space-y-2 border-t border-stone-100 pt-3">
+                  {scope.listings.slice(0, 3).map((listing) => (
+                    <div
+                      key={listing.id}
+                      className="flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-medium text-stone-700">
+                          {gradeLabel(listing.stock?.quality_grade)}
+                        </p>
+                        <p className="text-[11px] text-stone-400">
+                          {kg(listing.quantity_kg)} listed
+                        </p>
+                      </div>
+                      <span className="shrink-0 font-semibold text-stone-900">
+                        {peso(listing.asking_price_per_kg)}/kg
+                      </span>
+                    </div>
+                  ))}
+                  {scope.listings.length === 0 ? (
+                    <p className="text-xs text-stone-400">No listings in this cycle yet.</p>
+                  ) : null}
+                </div>
               </div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+            </CardContent>
+          </Card>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -998,23 +1166,23 @@ function BuyerDashboard({ scope, user }: { scope: CycleScope; user: User }) {
   );
   const committed = activeDeals.reduce((total, deal) => total + dealGrossValue(deal), 0);
   const verification = user.verification ?? "unverified";
+  const approved = isApprovedAccount(user);
   const recommended = scope.listings.slice(0, 4);
-  const verificationAlert =
-    verification !== "verified" ? (
-      <Alert
-        tone={verification === "rejected" ? "error" : "warning"}
-        title={`Buyer verification: ${VERIFICATION_LABELS[verification] ?? "Not submitted"}`}
-        action={
-          <LinkButton href="/profile" size="sm" variant="outline">
-            Manage documents
-          </LinkButton>
-        }
-      >
-        {verification === "rejected"
-          ? "Your documents were rejected. Update them from your profile and ask an admin to re-review."
-          : "An admin is reviewing your documents. You can browse listings now; submitting offers may be limited until verified."}
-      </Alert>
-    ) : null;
+  const verificationAlert = !approved ? (
+    <Alert
+      tone={verification === "rejected" ? "error" : "warning"}
+      title={`Buyer verification: ${VERIFICATION_LABELS[verification] ?? "Not submitted"}`}
+      action={
+        <LinkButton href="/profile" size="sm" variant="outline">
+          Manage documents
+        </LinkButton>
+      }
+    >
+      {verification === "rejected"
+        ? "Your documents were rejected. Upload updated documents from your profile to resubmit."
+        : "An admin is reviewing your documents. You can browse listings now; submitting offers unlocks once approved."}
+    </Alert>
+  ) : null;
 
   if (scope.isNone) {
     return (
@@ -1080,7 +1248,7 @@ function BuyerDashboard({ scope, user }: { scope: CycleScope; user: User }) {
                 <EmptyState
                   icon={<Store size={22} />}
                   title="No listings available"
-                  description="New crop lots will appear here as soon as managers publish them."
+                  description="New crop lots will appear here as soon as sellers publish them."
                 />
               </div>
             ) : (
@@ -1099,11 +1267,13 @@ function BuyerDashboard({ scope, user }: { scope: CycleScope; user: User }) {
                   <p className="mt-2 text-sm font-semibold text-stone-900">
                     {listing.stock?.cycle ? cropName(listing.stock.cycle) : "Crop lot"}
                   </p>
-                  <p className="mt-0.5 text-xs text-stone-500">{kg(listing.quantity_kg)} available</p>
+                  <p className="mt-0.5 text-xs text-stone-500">
+                    {kg(listing.quantity_kg)} available
+                  </p>
                   <p className="mt-2 text-[11px] text-stone-400">
                     {listing.stock?.cycle?.farmer
-                      ? `Manager: ${displayName(listing.stock.cycle.farmer)}`
-                      : "Manager details on listing"}
+                      ? `Seller: ${displayName(listing.stock.cycle.farmer)}`
+                      : "Seller details on listing"}
                   </p>
                 </Link>
               ))
@@ -1137,11 +1307,11 @@ function BuyerDashboard({ scope, user }: { scope: CycleScope; user: User }) {
                       {offer.listing?.stock?.cycle
                         ? cropName(offer.listing.stock.cycle)
                         : "Crop lot"}{" "}
-                      ·{" "}
-                      {gradeLabel(offer.listing?.stock?.quality_grade)}
+                      · {gradeLabel(offer.listing?.stock?.quality_grade)}
                     </p>
                     <p className="text-[11px] text-stone-500">
-                      {peso(offer.offered_price_per_kg)}/kg · {kg(offer.listing?.quantity_kg)}
+                      {peso(offer.offered_price_per_kg)}/kg ·{" "}
+                      {kg(offer.requested_quantity_kg ?? offer.listing?.quantity_kg)}
                     </p>
                   </div>
                   <Badge tone={OFFER_STATUS_TONES[offer.status ?? ""] ?? "stone"}>
@@ -1194,7 +1364,9 @@ function BuyerDashboard({ scope, user }: { scope: CycleScope; user: User }) {
                           : "Crop lot"}
                       </Link>
                     </TD>
-                    <TD>{peso(deal.agreed_price_per_kg ?? deal.offer?.offered_price_per_kg)}/kg</TD>
+                    <TD>
+                      {peso(deal.agreed_price_per_kg ?? deal.offer?.offered_price_per_kg)}/kg
+                    </TD>
                     <TD className="font-semibold text-stone-900">{peso(dealGrossValue(deal))}</TD>
                     <TD>
                       <Badge tone={DEAL_STATUS_TONES[deal.status ?? ""] ?? "stone"}>
@@ -1226,6 +1398,7 @@ function BusinessOwnerDashboard({
   scope: CycleScope;
   user: User;
 }) {
+  const approved = isApprovedAccount(user);
   const branches = data.branches;
   const managed = branches.filter((branch) => branch.manager_id).length;
   const openDeals = scope.deals.filter(
@@ -1239,15 +1412,15 @@ function BusinessOwnerDashboard({
 
   return (
     <div className="space-y-6">
-      {user.verification !== "verified" ? (
+      {!approved ? (
         <Alert tone="warning" title="Business approval pending">
-          Your documents are {VERIFICATION_LABELS[user.verification ?? "unverified"]?.toLowerCase()}.
-          An admin needs to approve them before you can create branches. You can review the queue
-          from your profile.
+          Your documents are{" "}
+          {VERIFICATION_LABELS[user.verification ?? "pending"]?.toLowerCase()}. An admin needs to
+          approve them before you can create branches and invite managers.
         </Alert>
       ) : null}
 
-      {scope.isNone ? (
+      {approved && scope.isNone ? (
         <Alert tone="info" title="No active cycle">
           Branch details stay visible, but cycle-linked marketplace figures are hidden until you
           pick a cycle above.
@@ -1265,59 +1438,88 @@ function BusinessOwnerDashboard({
         />
         <StatCard
           label="Open deals"
-          value={scope.isNone ? "—" : String(openDeals.length)}
-          hint={cycleHint}
+          value={scope.isNone || !approved ? "—" : String(openDeals.length)}
+          hint={approved ? cycleHint : "Unlocks after approval"}
           icon={<Handshake size={17} />}
           tone="blue"
         />
         <StatCard
           label="Live listings"
           value={
-            scope.isNone
+            scope.isNone || !approved
               ? "—"
               : String(scope.listings.filter((listing) => listing.status === "available").length)
           }
-          hint={cycleHint}
+          hint={approved ? cycleHint : "Unlocks after approval"}
           icon={<Store size={17} />}
           tone="mango"
         />
       </div>
 
-      <CropPortfolio scope={scope} />
+      {approved ? <CropPortfolio scope={scope} /> : null}
 
       <Card>
         <CardHeader>
           <CardTitle>Your branch network</CardTitle>
-          <Link href="/branches" className="text-xs font-semibold text-brand-700 hover:text-brand-800">
-            Open branches →
-          </Link>
+          {approved ? (
+            <Link
+              href="/branches"
+              className="text-xs font-semibold text-brand-700 hover:text-brand-800"
+            >
+              Open branches →
+            </Link>
+          ) : null}
         </CardHeader>
         <CardContent className="space-y-3">
-          {branches.length === 0 ? (
+          {!approved ? (
+            <EmptyState
+              icon={<Building size={22} />}
+              title="Branches locked while pending"
+              description="Once an administrator approves your business papers, you can create branches and invite one manager per branch."
+              action={
+                <LinkButton href="/profile" size="sm" variant="outline">
+                  Review documents
+                </LinkButton>
+              }
+            />
+          ) : branches.length === 0 ? (
             <EmptyState
               icon={<Building size={22} />}
               title="No branches yet"
-              description="Add a branch and assign its manager from the branches page."
+              description="Add a branch and invite or assign its manager from the branches page."
               action={
-                <Link href="/branches" className="text-sm font-semibold text-brand-700 hover:underline">
+                <Link
+                  href="/branches"
+                  className="text-sm font-semibold text-brand-700 hover:underline"
+                >
                   Go to branches
                 </Link>
               }
             />
           ) : (
             branches.slice(0, 5).map((branch) => (
-              <div
+              <Link
                 key={branch.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-200 p-3.5"
+                href={`/branches/${branch.id}`}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-200 p-3.5 transition hover:border-brand-300"
               >
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-stone-900">{branch.name}</p>
-                  <p className="text-[11px] text-stone-500">{branch.address || "No address recorded"}</p>
+                  <p className="text-[11px] text-stone-500">
+                    {branch.address || "No address recorded"}
+                  </p>
                 </div>
-                <Badge tone={branch.manager ? "emerald" : "amber"} dot>
-                  {branch.manager ? displayName(branch.manager) : "Unassigned"}
-                </Badge>
-              </div>
+                <div className="flex items-center gap-2">
+                  <Badge tone={branch.manager ? "emerald" : "amber"} dot>
+                    {branch.manager ? displayName(branch.manager) : "Unassigned"}
+                  </Badge>
+                  {branch.manager_id ? (
+                    <Badge tone={branch.manager_can_sell ? "blue" : "stone"}>
+                      {branch.manager_can_sell ? "Can sell" : "Inventory only"}
+                    </Badge>
+                  ) : null}
+                </div>
+              </Link>
             ))
           )}
         </CardContent>
@@ -1327,7 +1529,7 @@ function BusinessOwnerDashboard({
 }
 
 /* -------------------------------------------------------------------------- */
-/* Admin                                                                      */
+/* Admin / Assistant                                                          */
 /* -------------------------------------------------------------------------- */
 
 function AdminDashboard({
@@ -1353,6 +1555,11 @@ function AdminDashboard({
 }) {
   const buyers = data.users.filter((user) => user.role === "buyer");
   const pendingBuyers = buyers.filter((user) => user.verification === "pending");
+  const farmers = data.users.filter((u) => u.role === "farmer");
+  const managers = data.users.filter((u) => u.role === "manager");
+  const pendingAccounts = data.users.filter(
+    (u) => u.role !== "admin" && u.role !== "assistant" && u.verification === "pending",
+  );
   const pendingDocs = data.documents.filter((doc) => doc.status === "pending");
   const activeListings = scope.listings.filter((listing) => listing.status === "available");
   const openDeals = scope.deals.filter(
@@ -1433,12 +1640,12 @@ function AdminDashboard({
         <StatCard
           label="Registered users"
           value={String(data.users.length)}
-          hint={`${buyers.length} buyers · ${data.users.filter((u) => u.role === "manager").length} managers`}
+          hint={`${buyers.length} buyers · ${farmers.length} farmers · ${managers.length} managers`}
           icon={<Users size={17} />}
         />
         <StatCard
-          label="Buyers awaiting verification"
-          value={String(pendingBuyers.length)}
+          label="Accounts awaiting review"
+          value={String(pendingAccounts.length)}
           hint={`${pendingDocs.length} pending document${pendingDocs.length === 1 ? "" : "s"}`}
           icon={<ShieldCheck size={17} />}
           tone="mango"
@@ -1553,28 +1760,28 @@ function AdminDashboard({
             </Link>
           </CardHeader>
           <CardContent className="space-y-2.5">
-            {buyers.length === 0 ? (
-              <p className="text-xs text-stone-400">No buyer accounts yet.</p>
+            {pendingAccounts.length === 0 ? (
+              <p className="text-xs text-stone-400">No accounts waiting for review.</p>
             ) : (
-              buyers.slice(0, 5).map((buyer) => {
-                const verification = buyer.verification ?? "unverified";
+              pendingAccounts.slice(0, 5).map((account) => {
+                const verification = account.verification ?? "pending";
                 return (
                   <div
-                    key={buyer.id}
+                    key={account.id}
                     className="flex items-center gap-3 rounded-xl border border-stone-200 p-3"
                   >
                     <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-stone-100 text-[11px] font-bold text-stone-600">
-                      {buyer.first_name[0]}
-                      {buyer.last_name[0]}
+                      {account.first_name[0]}
+                      {account.last_name[0]}
                     </span>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-xs font-semibold text-stone-800">
-                        {displayName(buyer)}
+                        {displayName(account)}
                       </p>
-                      <p className="truncate text-[11px] text-stone-400">{buyer.email}</p>
+                      <p className="truncate text-[11px] text-stone-400">{account.email}</p>
                     </div>
                     <Badge tone={VERIFICATION_TONES[verification] ?? "stone"}>
-                      {VERIFICATION_LABELS[verification] ?? "Not submitted"}
+                      {VERIFICATION_LABELS[verification] ?? "Pending"}
                     </Badge>
                   </div>
                 );

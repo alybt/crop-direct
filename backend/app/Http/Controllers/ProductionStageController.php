@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Cycle;
 use App\Models\ProductionStage;
+use App\Support\BranchAccess;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -27,6 +28,9 @@ class ProductionStageController extends Controller
 
         $record = DB::transaction(function () use ($request, $cycle, $stage, $position, $data) {
             $cycle = Cycle::query()->lockForUpdate()->findOrFail($cycle->id);
+            if ($cycle->branch_id) {
+                BranchAccess::requireOperator($request->user(), (int) $cycle->branch_id, lock: true);
+            }
             $sellerId = $request->attributes->get('seller_id');
             abort_if($sellerId !== null && $cycle->farmer_id !== $sellerId, 404);
 

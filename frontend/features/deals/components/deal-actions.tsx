@@ -229,7 +229,7 @@ export function PaymentModal({
         proof,
       });
 
-      if (installment) {
+      if (installment && payment.payment_status !== "pending_confirmation") {
         const paid = Math.round((num(installment.paid_amount) + value) * 100) / 100;
         const settled = paid >= num(installment.amount) - 0.01;
         await updateDealInstallment(installment.id, {
@@ -240,13 +240,13 @@ export function PaymentModal({
         });
       }
 
-      const total = dealTotalPaid(deal) + value;
+      const total = dealTotalPaid(deal) + (payment.payment_status === "pending_confirmation" ? 0 : value);
       const gross = dealGrossValue(deal);
       const amountDue = gross + dealTransport(deal) + dealInterest(deal);
       const current = dealStatus(deal);
       const isInterest = type === "Interest";
-      const fullyPaid = total >= amountDue && type !== "Downpayment" && !isInterest;
-      const nextStatus = isInterest
+      const fullyPaid = current === "inspected" && total >= amountDue && type !== "Downpayment" && !isInterest;
+      const nextStatus = isInterest || payment.payment_status === "pending_confirmation"
         ? current
         : fullyPaid
           ? "completed"
