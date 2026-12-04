@@ -144,7 +144,7 @@ export function DashboardView() {
     if (!user) return emptyData;
 
     if (user.role === "manager") {
-      if (user.seller_status !== "approved") return emptyData;
+      if (!user.can_sell && user.seller_status !== "approved") return emptyData;
       const [cycles, listings, deals, offers] = await Promise.all([
         loadFullCycles(user.id),
         loadManagerListings(user.id),
@@ -220,7 +220,7 @@ export function DashboardView() {
       isAdmin ? listBranches() : Promise.resolve([]),
     ]);
     return { ...emptyData, users, documents, deals, listings, cycles, businesses, branches };
-  }, [user?.id, user?.role, user?.seller_status]);
+  }, [user?.id, user?.role, user?.seller_status, user?.can_sell]);
 
   const isAdmin = user?.role === "admin";
   const source = useMemo(() => data ?? emptyData, [data]);
@@ -244,7 +244,7 @@ export function DashboardView() {
   const scope = useMemo(() => buildCycleScope(scopedSource, selection), [scopedSource, selection]);
 
   if (!user) return null;
-  if (user.role === "manager" && user.seller_status !== "approved") {
+  if (user.role === "manager" && !user.can_sell && user.seller_status !== "approved") {
     return (
       <Alert tone="warning" title="Seller verification required">
         <LinkButton href="/profile" variant="outline" size="sm">Open profile</LinkButton>

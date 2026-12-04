@@ -86,7 +86,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (previous?.id !== accountId) return previous;
           return previous.role === current.role && previous.seller_status === current.seller_status
             && previous.seller_rejection_reason === current.seller_rejection_reason
-            && previous.assigned_roles?.join() === current.assigned_roles?.join() ? previous : current;
+            && previous.assigned_roles?.join() === current.assigned_roles?.join()
+            && previous.available_roles?.join() === current.available_roles?.join()
+            && previous.can_sell === current.can_sell ? previous : current;
         });
       } catch {
         // The next focus or interval retries transient connectivity failures.
@@ -162,7 +164,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       user,
       loading,
       isAuthenticated: Boolean(user),
-      isManager: user?.role === "manager" && user.seller_status === "approved",
+      isManager: user?.role === "manager" && Boolean(user.can_sell || user.seller_status === "approved"),
       isBuyer: user?.role === "buyer",
       isBusinessOwner: user?.role === "business_owner",
       isAdmin: user?.role === "admin",

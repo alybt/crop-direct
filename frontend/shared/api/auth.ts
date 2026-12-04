@@ -161,7 +161,7 @@ export async function meRequest(): Promise<User> {
   return data;
 }
 
-export async function switchRoleRequest(role: "buyer" | "manager"): Promise<User> {
+export async function switchRoleRequest(role: Extract<Role, "business_owner" | "buyer" | "manager">): Promise<User> {
   const { data } = await api.patch<User>("/api/user/active-role", { role });
   return data;
 }

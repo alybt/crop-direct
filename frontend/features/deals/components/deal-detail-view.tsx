@@ -229,7 +229,7 @@ export function DealDetailView({ dealId }: { dealId: number }) {
   const ownsBuyerSide = Boolean(user && user.id === buyer?.id);
   const ownsSellerSide = Boolean(user && user.id === seller?.id);
   const isBuyer = ownsBuyerSide && user?.role === "buyer";
-  const isSeller = ownsSellerSide && user?.role === "manager" && user.seller_status === "approved";
+  const isSeller = ownsSellerSide && user?.role === "manager" && (user.can_sell || user.seller_status === "approved");
   const isAdmin = user?.role === "admin";
   const isParticipant = ownsBuyerSide || ownsSellerSide || isAdmin;
 

@@ -87,7 +87,7 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
   const { data, loading, error, refetch } = useAsync<ListingDetailData>(async () => {
     const listing = await getListing(listingId);
     const ownsListing = listing.stock?.cycle?.farmer_id === user?.id;
-    const cycleId = user?.role === "admin" || (ownsListing && user?.role === "manager" && user.seller_status === "approved")
+    const cycleId = user?.role === "admin" || (ownsListing && user?.role === "manager" && (user.can_sell || user.seller_status === "approved"))
       ? listing.stock?.cycle_id
       : undefined;
     const [offers, cycle] = await Promise.all([
@@ -95,7 +95,7 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
       cycleId ? getCycle(cycleId) : Promise.resolve(null),
     ]);
     return { listing, offers, cycle };
-  }, [listingId, user?.id, user?.role, user?.seller_status]);
+  }, [listingId, user?.id, user?.role, user?.seller_status, user?.can_sell]);
 
   if (loading && !data) {
     return <PageLoading label="Loading listing details…" />;
@@ -119,7 +119,7 @@ export function ListingDetailView({ listingId }: { listingId: number }) {
 
   const { listing, offers, cycle } = data;
   const ownsListing = listing.stock?.cycle?.farmer_id === user?.id;
-  const isOwner = ownsListing && user?.role === "manager" && user.seller_status === "approved";
+  const isOwner = ownsListing && user?.role === "manager" && (user.can_sell || user.seller_status === "approved");
   const isAdmin = user?.role === "admin";
   const isBuyer = user?.role === "buyer";
   const available = listingAvailable(listing);

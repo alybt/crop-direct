@@ -16,7 +16,7 @@ export function SellerApplicationCard() {
   const { toast } = useToast();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  if (!user || user.role === "admin") return null;
+  if (!user || user.role === "admin" || user.primary_role === "business_owner") return null;
 
   const status = user.seller_status ?? "not_applied";
   const canApply = ["not_applied", "rejected", "revoked"].includes(status);

@@ -198,9 +198,9 @@ export const NAV_SECTIONS: NavSection[] = [
   },
 ];
 
-export function navForRole(role: Role | undefined, sellerStatus?: SellerStatus): NavSection[] {
+export function navForRole(role: Role | undefined, sellerStatus?: SellerStatus, canSell?: boolean): NavSection[] {
   if (!role) return [];
-  const sellerRestricted = role === "manager" && sellerStatus !== "approved";
+  const sellerRestricted = role === "manager" && !canSell && sellerStatus !== "approved";
   return NAV_SECTIONS.map((section) => ({
     ...section,
     items: section.items.filter((item) => item.roles.includes(role) &&
@@ -208,8 +208,8 @@ export function navForRole(role: Role | undefined, sellerStatus?: SellerStatus):
   })).filter((section) => section.items.length > 0);
 }
 
-export function activeNavItem(pathname: string, role: Role | undefined, sellerStatus?: SellerStatus): NavItem | undefined {
-  const items = navForRole(role, sellerStatus).flatMap((section) => section.items);
+export function activeNavItem(pathname: string, role: Role | undefined, sellerStatus?: SellerStatus, canSell?: boolean): NavItem | undefined {
+  const items = navForRole(role, sellerStatus, canSell).flatMap((section) => section.items);
   return items
     .filter((item) => pathname === item.href || pathname.startsWith(`${item.href}/`))
     .sort((a, b) => b.href.length - a.href.length)[0];
