@@ -59,14 +59,25 @@ class BranchManagerController extends Controller
             $validated['phone'] = app(SmsService::class)->normalize($validated['phone']);
         }
 
-        // Company details default to the owner's, since the manager works for them.
-        foreach (array_keys(BusinessProfile::FIELDS) as $field) {
-            $validated[$field] = $validated[$field] ?? $owner->{$field};
-        }
+        $companyProfileFields = array_fill_keys([
+            'company_name',
+            'business_type',
+            'registration_number',
+            'tin',
+            'tin_dti_number',
+            'street',
+            'barangay',
+            'city_municipality',
+            'province',
+            'region',
+            'postal_code',
+        ], true);
+        $managerAttributes = array_diff_key($validated, $companyProfileFields);
+        $managerAttributes['company_id'] = $owner->company_id ?? $owner->company?->id;
 
-        $manager = DB::transaction(function () use ($validated, $owner) {
+        $manager = DB::transaction(function () use ($managerAttributes, $owner) {
             $manager = User::create([
-                ...$validated,
+                ...$managerAttributes,
                 'role' => 'manager',
                 'verification' => 'verified',
             ]);

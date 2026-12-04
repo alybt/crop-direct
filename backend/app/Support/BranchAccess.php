@@ -34,6 +34,7 @@ class BranchAccess
 
         $ownerCanSell = $user->role === 'business_owner'
             && $user->isApproved()
+            && $user->sellerApproved()
             && $user->id === (int) $branch->owner_id;
 
         $managerCanSell = $user->activeRole() === 'manager'

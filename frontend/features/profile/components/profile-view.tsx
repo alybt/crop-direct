@@ -13,14 +13,21 @@ import { createDocument, listDocuments, updateUser } from "@/shared/api/resource
 import { submitSellerApplication } from "@/shared/api/auth";
 import { getErrorMessage } from "@/shared/api/client";
 import {
-  addressOnlyPayload,
   businessProfileFromUser,
   businessProfilePayload,
   hasBusinessProfile,
-  isAddressComplete,
   isBusinessOwnerProfileComplete,
 } from "@/shared/lib/business-profile";
-import type { BusinessProfileFields, DocumentCategory, DocumentRecord } from "@/shared/types";
+import {
+  personalAddressFromUser,
+  personalAddressPayload,
+} from "@/shared/lib/personal-address";
+import type {
+  BusinessProfileFields,
+  DocumentCategory,
+  DocumentRecord,
+  PersonalAddressFields,
+} from "@/shared/types";
 import {
   BACKUP_PROOF_TYPES,
   DOCUMENT_TYPES,
@@ -40,12 +47,13 @@ import { Avatar } from "@/shared/ui/avatar";
 import {
   BusinessFields,
   type BusinessFieldKey,
-  type BusinessFieldsMode,
 } from "@/shared/ui/business-fields";
+import { PersonalAddressInputs, type PersonalAddressKey } from "@/shared/ui/personal-address-fields";
 import { Field, Input, Select } from "@/shared/ui/input";
 import { PersonalNameFields } from "@/shared/ui/personal-name-fields";
 import { Modal } from "@/shared/ui/modal";
 import { Alert } from "@/shared/ui/alert";
+import { DocumentPhoto } from "@/shared/ui/document-photo";
 import { PageLoading } from "@/shared/ui/spinner";
 import { EmptyState } from "@/shared/ui/empty-state";
 import {
@@ -86,6 +94,9 @@ export function ProfileView() {
   const [business, setBusiness] = useState<BusinessProfileFields>(() =>
     businessProfileFromUser(user ?? {}),
   );
+  const [personalAddress, setPersonalAddress] = useState<PersonalAddressFields>(() =>
+    personalAddressFromUser(user ?? {}),
+  );
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
 
@@ -108,6 +119,7 @@ export function ProfileView() {
     setBirthdate(user?.birthdate?.slice(0, 10) ?? "");
     setEmail(user?.email ?? "");
     setBusiness(businessProfileFromUser(user ?? {}));
+    setPersonalAddress(personalAddressFromUser(user ?? {}));
   }, [user]);
 
   useEffect(() => {
@@ -126,13 +138,13 @@ export function ProfileView() {
   const isApproved = verification === "approved" || verification === "verified";
   const currentUser = user;
   const needsBusinessDetails = user.role === "business_owner";
-  const profileMode: BusinessFieldsMode =
-    user.role === "buyer" || user.role === "farmer" || user.role === "business_owner"
-      ? user.role
-      : "full";
 
   function updateBusiness(key: BusinessFieldKey, value: string) {
     setBusiness((current) => ({ ...current, [key]: value }));
+  }
+
+  function updatePersonalAddress(key: PersonalAddressKey, value: string) {
+    setPersonalAddress((current) => ({ ...current, [key]: value }));
   }
 
   const fullAddress = [
@@ -145,6 +157,20 @@ export function ProfileView() {
   ]
     .filter((part) => Boolean(part?.trim()))
     .join(", ");
+  const fullPersonalAddress = [
+    personalAddress.personal_street,
+    personalAddress.personal_barangay,
+    personalAddress.personal_city_municipality,
+    personalAddress.personal_province,
+    personalAddress.personal_region,
+    personalAddress.personal_postal_code,
+  ]
+    .filter((part) => Boolean(part?.trim()))
+    .join(", ");
+  const hasPersonalAddress = Object.values(personalAddress).some((part) => Boolean(part?.trim()));
+  const personalAddressComplete = Object.values(personalAddress).every((part) =>
+    Boolean(part?.trim()),
+  );
 
   async function saveProfile() {
     if (!firstName.trim() || !lastName.trim() || !email.trim()) {
@@ -163,8 +189,8 @@ export function ProfileView() {
     }
     if (
       (currentUser.role === "buyer" || currentUser.role === "farmer") &&
-      hasBusinessProfile(business) &&
-      !isAddressComplete(business)
+      hasPersonalAddress &&
+      !personalAddressComplete
     ) {
       setProfileError("Complete all address fields, or leave them blank.");
       return;
@@ -173,12 +199,7 @@ export function ProfileView() {
     setSavingProfile(true);
     setProfileError(null);
     try {
-      const detailsPayload =
-        currentUser.role === "buyer"
-          ? addressOnlyPayload(business)
-          : currentUser.role === "farmer"
-            ? { ...addressOnlyPayload(business), farm_name: business.farm_name?.trim() || null }
-            : businessProfilePayload(business);
+      const detailsPayload = businessProfilePayload(business);
 
       await updateUser(currentUser.id, {
         first_name: firstName.trim(),
@@ -186,7 +207,13 @@ export function ProfileView() {
         last_name: lastName.trim(),
         birthdate: birthdate || null,
         email: email.trim(),
-        ...(hasBusinessProfile(business) || !needsBusinessDetails ? detailsPayload : {}),
+        ...(needsBusinessDetails && hasBusinessProfile(business) ? detailsPayload : {}),
+        ...(currentUser.role === "farmer"
+          ? { farm_name: business.farm_name?.trim() || null }
+          : {}),
+        ...(currentUser.role === "buyer" || currentUser.role === "farmer"
+          ? personalAddressPayload(personalAddress)
+          : {}),
       });
       await refresh();
       setEditing(false);
@@ -365,7 +392,9 @@ export function ProfileView() {
               </Button>
             </CardHeader>
             <CardContent className="space-y-3 text-sm">
-              {user.company_name || user.farm_name || fullAddress ? (
+              {user.company_name ||
+              user.farm_name ||
+              (user.role === "buyer" || user.role === "farmer" ? fullPersonalAddress : fullAddress) ? (
                 <>
                   {user.farm_name ? (
                     <Detail icon={<Building size={14} />} label="Farm name" value={user.farm_name} />
@@ -394,20 +423,38 @@ export function ProfileView() {
                   {user.tin ? (
                     <Detail icon={<FileText size={14} />} label="TIN" value={user.tin} />
                   ) : null}
-                  <div className="flex items-start justify-between gap-3">
-                    <span className="inline-flex items-center gap-2 whitespace-nowrap text-stone-500">
-                      <MapPin size={14} /> Address
-                    </span>
-                    <span className="max-w-[65%] text-right font-medium text-stone-900">
-                      {fullAddress || "Not provided"}
-                    </span>
-                  </div>
+                  {user.role !== "buyer" && user.role !== "farmer" ? (
+                    <div className="flex items-start justify-between gap-3">
+                      <span className="inline-flex items-center gap-2 whitespace-nowrap text-stone-500">
+                        <MapPin size={14} /> Address
+                      </span>
+                      <span className="max-w-[65%] text-right font-medium text-stone-900">
+                        {fullAddress || "Not provided"}
+                      </span>
+                    </div>
+                  ) : null}
                 </>
               ) : (
                 <p className="text-sm leading-6 text-stone-500">
                   No address or profile details saved yet. Use Edit profile to add them.
                 </p>
               )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Personal address</CardTitle>
+              <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
+                <Pencil size={13} /> Edit
+              </Button>
+            </CardHeader>
+            <CardContent className="space-y-3 text-sm">
+              <Detail
+                icon={<MapPin size={14} />}
+                label="Address"
+                value={fullPersonalAddress || "Not provided"}
+              />
             </CardContent>
           </Card>
 
@@ -482,9 +529,7 @@ export function ProfileView() {
                     className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-200 p-3.5"
                   >
                     <div className="flex min-w-0 items-center gap-3">
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-700 ring-1 ring-brand-100">
-                        <FileText size={16} />
-                      </span>
+                      <DocumentPhoto document={document} className="h-16 w-24" />
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-stone-900">
                           {document.document_type}
@@ -525,6 +570,32 @@ export function ProfileView() {
                 ? `Your documents were not accepted${user.verification_reason ? `: ${user.verification_reason}` : "."} Upload updated documents above to resubmit.`
                 : "Your documents are being checked. We will notify you when your account is approved."}
           </Alert>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>How verification works</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {[
+                { title: "Submit", text: "Choose a document type and upload a clear photo of it." },
+                { title: "Review", text: "An administrator checks the document and approves or rejects it." },
+                {
+                  title: "Bid or manage",
+                  text: "Verified buyers can bid; verified business owners can create branches and assign managers.",
+                },
+              ].map((step, index) => (
+                <div key={step.title} className="flex gap-3">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-700 text-[11px] font-bold text-white">
+                    {index + 1}
+                  </span>
+                  <div>
+                    <p className="text-sm font-semibold text-stone-900">{step.title}</p>
+                    <p className="text-xs leading-5 text-stone-500">{step.text}</p>
+                  </div>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
         </div>
       </div>
 
@@ -532,7 +603,7 @@ export function ProfileView() {
         open={editing}
         onClose={() => setEditing(false)}
         title="Edit profile"
-        description="Update your contact details and address."
+        description="Update your contact details, personal address, and company/farm group."
         footer={
           <>
             <Button variant="outline" onClick={() => setEditing(false)} disabled={savingProfile}>
@@ -566,24 +637,50 @@ export function ProfileView() {
             <Input type="email" value={email} onChange={(event) => setEmail(event.target.value)} />
           </Field>
           <div className="border-t border-stone-200 pt-4">
-            <BusinessFields
-              values={business}
-              onChange={updateBusiness}
-              required={needsBusinessDetails}
-              mode={profileMode}
-            />
+            <PersonalAddressInputs values={personalAddress} onChange={updatePersonalAddress} />
           </div>
+          {currentUser.role === "farmer" ? (
+            <Field label="Farm name" hint="Optional — you may also use your farm group name.">
+              <Input
+                value={business.farm_name ?? ""}
+                onChange={(event) => updateBusiness("farm_name", event.target.value)}
+                placeholder="e.g., Sanito Family Farm"
+              />
+            </Field>
+          ) : null}
+          {needsBusinessDetails ? (
+            <div className="border-t border-stone-200 pt-4">
+              <BusinessFields
+                values={business}
+                onChange={updateBusiness}
+                required={needsBusinessDetails}
+                mode="business_owner"
+              />
+            </div>
+          ) : null}
         </div>
       </Modal>
 
       <Modal
         open={docOpen}
-        onClose={() => setDocOpen(false)}
+        onClose={() => {
+          setDocOpen(false);
+          setDocumentFile(null);
+          setDocumentError(null);
+        }}
         title="Upload verification document"
         description="Upload a clear photo or PDF (max 5 MB). Only authorized staff can view your files."
         footer={
           <>
-            <Button variant="outline" onClick={() => setDocOpen(false)} disabled={savingDocument}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setDocOpen(false);
+                setDocumentFile(null);
+                setDocumentError(null);
+              }}
+              disabled={savingDocument}
+            >
               Cancel
             </Button>
             <Button onClick={submitDocument} loading={savingDocument} disabled={!documentFile}>
@@ -619,7 +716,6 @@ export function ProfileView() {
               ))}
             </Select>
           </Field>
-
           <Field label="Upload file" hint="JPG, PNG, WebP, or PDF (max 5 MB)" required>
             <Input
               type="file"

@@ -1,2 +1,5 @@
-import { HarvestYieldReferencesView } from "@/features/admin";
-export default function Page() { return <HarvestYieldReferencesView />; }
+import { redirect } from "next/navigation";
+
+export default function Page() {
+  redirect("/admin/crops?main=yields&yield=prediction");
+}

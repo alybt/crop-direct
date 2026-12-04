@@ -131,7 +131,12 @@ export function YieldBasisPanel({ basis, savedYieldKg, value, onChange }: YieldB
         <div className="space-y-3">
           {plantedCrops.map((crop) => {
             const rate = num(rates[crop.cropId]);
-            const badge = SOURCE_BADGE[crop.source];
+            const badge =
+              crop.source === "reference" && crop.referenceKind === "admin"
+                ? { tone: "blue" as const, label: "Validated admin data" }
+                : crop.source === "reference" && crop.referenceKind === "profile"
+                  ? { tone: "blue" as const, label: "Agronomy profile" }
+                  : SOURCE_BADGE[crop.source];
             const showRange =
               crop.lowPerPlantKg !== null &&
               crop.highPerPlantKg !== null &&
@@ -179,8 +184,9 @@ export function YieldBasisPanel({ basis, savedYieldKg, value, onChange }: YieldB
                     </>
                   ) : crop.source === "reference" ? (
                     <>
-                      No completed {crop.cropName} harvest on record yet. Using the starter reference
-                      for {crop.referenceLabel?.toLowerCase()}:{" "}
+                      No completed {crop.cropName} harvest on record yet. Using{" "}
+                      {crop.referenceKind === "starter" ? "the starter reference" : "the agronomy profile"}
+                      {crop.referenceLabel ? ` (${crop.referenceLabel})` : ""}:{" "}
                       <strong>
                         {plainNumber(crop.lowPerPlantKg ?? 0)}–{plainNumber(crop.highPerPlantKg ?? 0)}{" "}
                         kg/plant
@@ -283,7 +289,9 @@ export function YieldBasisPanel({ basis, savedYieldKg, value, onChange }: YieldB
           <div className="mt-2 space-y-2">
             <p>
               Expected yield = number of plants × expected kg per plant. The per-plant figure is the
-              total kg harvested ÷ total plants across your finished cycles of the same crop.
+              total kg harvested ÷ total plants across your finished cycles of the same crop. When
+              there is no history, the agronomy profile&apos;s validated yield references (or its
+              stored min/max range) seed the estimate.
             </p>
             {hasSamples ? (
               <ul className="space-y-1">

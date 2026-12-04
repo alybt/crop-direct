@@ -1,4 +1,3 @@
-export { VerificationsView } from "@/features/admin/components/verifications-view";
 export { UsersView } from "@/features/admin/components/users-view";
 export { AdminBusinessesView } from "@/features/admin/components/admin-businesses-view";
 export { AdminBusinessDetailView } from "@/features/admin/components/admin-business-detail-view";
@@ -7,3 +6,4 @@ export { DiscountVerificationsView } from "@/features/admin/components/discount-
 export { NotificationsAdminView } from "@/features/admin/components/notifications-admin-view";
 export { ProductionTemplatesView } from "@/features/admin/components/production-templates-view";
 export { HarvestYieldReferencesView } from "@/features/admin/components/harvest-yield-references-view";
+export { AdminMarketplaceView } from "@/features/admin/components/admin-marketplace-view";

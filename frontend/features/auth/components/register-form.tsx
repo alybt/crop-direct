@@ -9,7 +9,6 @@ import { getErrorMessage } from "@/shared/api/client";
 import { meRequest, type InvitationVerifyResponse } from "@/shared/api/auth";
 import { createDocument, deleteDocument } from "@/shared/api/resources";
 import {
-  addressOnlyPayload,
   businessProfileFromUser,
   businessProfilePayload,
   isAddressComplete,
@@ -50,6 +49,7 @@ import type {
   DocumentRecord,
   OnboardingRole,
   PublicSignupRole,
+  PersonalAddressFields,
   User,
   VerificationChannel,
 } from "@/shared/types";
@@ -173,7 +173,6 @@ export function RegisterForm() {
   const [lastName, setLastName] = useState("");
   const [birthdate, setBirthdate] = useState("");
   const [phone, setPhone] = useState("");
-
   // Step 4 (Details)
   const [business, setBusiness] = useState<BusinessProfileFields>({});
 
@@ -365,7 +364,6 @@ export function RegisterForm() {
       }
       return null;
     }
-
     if (current === 4 && role !== "manager") {
       if (role === "business_owner" && !isBusinessOwnerProfileComplete(business)) {
         return "Complete your company name, business type, registration number, TIN, and full company address.";
@@ -381,16 +379,24 @@ export function RegisterForm() {
     return null;
   }
 
-  function buildDetailsPayload(): BusinessProfileFields {
+  function buildDetailsPayload(): BusinessProfileFields & PersonalAddressFields {
     if (role === "manager") return {};
     if (role === "business_owner") return businessProfilePayload(business);
+    const address = {
+      personal_street: business.street?.trim() || null,
+      personal_barangay: business.barangay?.trim() || null,
+      personal_city_municipality: business.city_municipality?.trim() || null,
+      personal_province: business.province?.trim() || null,
+      personal_region: business.region?.trim() || null,
+      personal_postal_code: business.postal_code?.trim() || null,
+    };
     if (role === "farmer") {
       return {
-        ...addressOnlyPayload(business),
+        ...address,
         farm_name: business.farm_name?.trim() || null,
       };
     }
-    return addressOnlyPayload(business);
+    return address;
   }
 
   async function saveDraftAndGoToDocuments() {

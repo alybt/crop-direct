@@ -496,7 +496,9 @@ export function AdminBusinessOverview({
                           <p className="font-medium text-stone-800">
                             {row.business.owner
                               ? displayName(row.business.owner)
-                              : `Owner #${row.business.owner_user_id}`}
+                              : row.business.owner_user_id
+                                ? `Owner #${row.business.owner_user_id}`
+                                : "No owner assigned"}
                           </p>
                           <p className="text-xs text-stone-400">
                             {row.business.owner?.email ?? "—"}
@@ -745,7 +747,11 @@ function FocusedBusinessPanel({
           </Link>
           <p className="mt-0.5 text-xs text-stone-600">
             Owner:{" "}
-            {business.owner ? displayName(business.owner) : `User #${business.owner_user_id}`}
+            {business.owner
+              ? displayName(business.owner)
+              : business.owner_user_id
+                ? `User #${business.owner_user_id}`
+                : "No owner assigned"}
             {business.owner?.email ? ` · ${business.owner.email}` : ""}
             {business.referral_code ? ` · Code: ${business.referral_code}` : ""}
           </p>

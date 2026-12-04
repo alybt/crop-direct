@@ -9,7 +9,9 @@ use App\Services\SmsService;
 use App\Services\SupabaseAuthService;
 use App\Services\TrustedDeviceService;
 use App\Services\VerificationService;
+use App\Services\BusinessProfileService;
 use App\Support\BusinessProfile;
+use App\Support\PersonalAddress;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -73,7 +75,7 @@ class AuthController extends Controller
             'phone' => ['required', 'string', 'regex:'.self::PH_MOBILE_REGEX],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
             'verify_channel' => ['nullable', 'in:email,phone'],
-        ], BusinessProfile::rulesForRole($role));
+        ], BusinessProfile::rulesForRole($role), PersonalAddress::rules());
 
         $validated = $request->validate($rules, $this->validationMessages());
 
@@ -95,7 +97,23 @@ class AuthController extends Controller
 
         unset($validated['invitation_code'], $validated['verify_channel']);
 
+        $profile = array_intersect_key($validated, BusinessProfile::rules());
+        foreach ([
+            'company_name',
+            'business_type',
+            'tin_dti_number',
+            'street',
+            'barangay',
+            'city_municipality',
+            'province',
+            'region',
+            'postal_code',
+        ] as $field) {
+            unset($validated[$field]);
+        }
         $user = User::create($validated);
+        app(BusinessProfileService::class)->syncUserCompany($user, $profile);
+        $user->load('company');
 
         // Create a Step 6 verification challenge. Do not spam Email/SMS yet unless a channel was requested.
         $sendImmediately = $request->filled('verify_channel');

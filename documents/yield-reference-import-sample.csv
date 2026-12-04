@@ -1,0 +1,6 @@
+id,crop_id,crop_variety_id,crop_name,variety_name,region,season,min_yield,max_yield,avg_yield,yield_unit,source,is_validated,notes
+,,,Mango,Carabao,Region IX,Annual,80,200,140,kg/tree,Demo only,false,"Sample values for import/export testing; not verified production data."
+,,,Banana,Lakatan,Region IX,Annual,15,30,22.5,kg/plant,Demo only,false,"Sample values for import/export testing; not verified production data."
+,,,Cassava,,Region IX,Annual,20000,40000,30000,kg/ha,Demo only,false,"Sample values for import/export testing; not verified production data."
+,,,Rice,,Region IX,Wet season,3500,6000,4750,kg/ha,Demo only,false,"Sample values for import/export testing; not verified production data."
+,,,Corn,,Region IX,Wet season,4000,8000,6000,kg/ha,Demo only,false,"Sample values for import/export testing; not verified production data."
