@@ -10,7 +10,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Business owners create the manager/seller accounts for their branches.
+ * Business owners create Manager accounts for their branches.
  * The branch assignment itself still happens through BranchController.
  */
 class BranchManagerController extends Controller
@@ -36,9 +36,7 @@ class BranchManagerController extends Controller
     }
 
     /**
-     * Create a ready-to-use manager/seller account. The owner vouches for the
-     * person, so the account is verified and its seller access is approved
-     * immediately, without a separate admin approval.
+     * Create an account for branch operations. Platform Seller review is separate.
      */
     public function store(Request $request): JsonResponse
     {
@@ -72,10 +70,6 @@ class BranchManagerController extends Controller
             ]);
             $manager->forceFill(['created_by_owner_id' => $owner->id])->save();
 
-            $manager->sellerApplication()->create(['status' => 'approved']);
-            // Approved managers also keep Buyer access, matching admin approval.
-            DB::table('user_role_grants')->insertOrIgnore(['user_id' => $manager->id, 'role' => 'buyer']);
-
             return $manager;
         });
 
@@ -88,7 +82,7 @@ class BranchManagerController extends Controller
         $user = $request->user();
 
         abort_unless($user->role === 'business_owner', 403, 'Only business owners can create manager accounts.');
-        abort_unless($user->verification === 'verified', 403, 'Your business must be approved by an administrator before you can create manager accounts.');
+        abort_unless($user->isApproved(), 403, 'Your business must be approved by an administrator before you can create manager accounts.');
 
         return $user;
     }

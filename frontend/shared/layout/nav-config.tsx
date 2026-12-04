@@ -216,7 +216,7 @@ export function navForRole(
       for (const href of ["/puhunan", "/break-even", "/harvest", "/offers", "/analytics", "/branches"]) {
         restrictedHrefs.add(href);
       }
-    } else if (hasManagedBranch && managerCanSell === false) {
+    } else if (!sellerApproved || !hasManagedBranch || !managerCanSell) {
       // Inventory-only manager: farm operations stay open; offers stay hidden until owner grants selling permission.
       restrictedHrefs.add("/offers");
     }

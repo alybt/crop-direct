@@ -93,7 +93,15 @@ class Offer extends Model
     {
         return match ($user->activeRole()) {
             'admin' => $query,
-            'buyer' => $query->where('buyer_id', $user->id),
+            'buyer' => $query->where(function (Builder $participant) use ($user) {
+                $participant->where('buyer_id', $user->id);
+                if ($user->sellerApplication?->status === 'revoked' && ! $user->hasActiveManagedBranch()) {
+                    // Revoked legacy Sellers may still fulfill their own already-awarded branchless deals.
+                    $participant->orWhere(fn (Builder $legacy) => $legacy->whereHas('deals')
+                        ->whereHas('listing.stock.cycle', fn (Builder $cycle) => $cycle->withTrashed()
+                            ->whereNull('branch_id')->whereNull('farm_planting_id')->where('farmer_id', $user->id)));
+                }
+            }),
             'farmer', 'manager', 'business_owner' => $this->sellerSide($query, $user, fulfillment: true),
             default => $query->whereRaw('1 = 0'),
         };
@@ -105,17 +113,18 @@ class Offer extends Model
             ->where(fn ($branches) => $branches->where('owner_id', $user->id)->orWhere('manager_id', $user->id))
             ->get()
             ->filter(fn (Branch $branch) => BranchAccess::canSell($user, $branch)
-                || ($fulfillment && $user->role === 'business_owner' && BranchAccess::canOperate($user, $branch)))
+                || ($fulfillment && BranchAccess::canFulfill($user, $branch)))
             ->modelKeys();
 
-        return $query->whereHas('listing', function (Builder $listing) use ($user, $branchIds, $history) {
-            $listing->where(function (Builder $sources) use ($user, $branchIds, $history) {
-                $sources->whereHas('stock.cycle', function (Builder $cycle) use ($user, $branchIds, $history) {
-                    $cycle->withTrashed()->where(function (Builder $scope) use ($user, $branchIds, $history) {
+        return $query->whereHas('listing', function (Builder $listing) use ($user, $branchIds, $history, $fulfillment) {
+            $listing->where(function (Builder $sources) use ($user, $branchIds, $history, $fulfillment) {
+                $sources->whereHas('stock.cycle', function (Builder $cycle) use ($user, $branchIds, $history, $fulfillment) {
+                    $cycle->withTrashed()->where(function (Builder $scope) use ($user, $branchIds, $history, $fulfillment) {
                         $scope->whereIn('branch_id', $branchIds)
                             ->orWhere(fn (Builder $planting) => $planting->whereNull('branch_id')
                                 ->whereHas('farmPlanting', fn (Builder $farm) => $farm->whereIn('branch_id', $branchIds)));
-                        if ($history || $user->actingAsSeller() || ($user->activeRole() === 'farmer' && $user->isApproved())) {
+                        if ($history || ($fulfillment && $user->role === 'manager' && $user->sellerApplication?->status === 'revoked')
+                            || $user->actingAsSeller() || ($user->activeRole() === 'farmer' && $user->isApproved())) {
                             $scope->orWhere(fn (Builder $legacy) => $legacy->whereNull('branch_id')
                                 ->whereNull('farm_planting_id')->where('farmer_id', $user->id));
                         }

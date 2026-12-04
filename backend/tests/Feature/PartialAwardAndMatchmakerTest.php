@@ -2,7 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Models\Branch;
 use App\Models\Crop;
+use App\Models\FarmBusiness;
 use App\Models\Cycle;
 use App\Models\Deal;
 use App\Models\Listing;
@@ -36,6 +38,14 @@ class PartialAwardAndMatchmakerTest extends TestCase
             'verification' => 'verified',
         ]);
         $seller->sellerApplication()->create(['status' => 'approved']);
+        $owner = User::factory()->create(['role' => 'business_owner', 'verification' => 'verified']);
+        $business = FarmBusiness::create(['owner_user_id' => $owner->id, 'business_name' => 'Award fixture']);
+        $branch = Branch::create([
+            'owner_id' => $owner->id, 'farm_business_id' => $business->id,
+            'manager_id' => $seller->id, 'name' => 'Award Branch',
+        ]);
+        $branch->forceFill(['manager_can_sell' => true])->save();
+
         return $seller;
     }
 
@@ -56,6 +66,7 @@ class PartialAwardAndMatchmakerTest extends TestCase
         $cycle = Cycle::create([
             'crop_id' => Crop::create(['crop_name' => 'Mango'])->id,
             'farmer_id' => $seller->id,
+            'branch_id' => $seller->managedBranches()->sole()->id,
             'total_puhunan' => 50000,
         ]);
         $stock = Stock::create([
@@ -172,6 +183,7 @@ class PartialAwardAndMatchmakerTest extends TestCase
         $cycle = Cycle::create([
             'crop_id' => Crop::create(['crop_name' => 'Mango'])->id,
             'farmer_id' => $seller->id,
+            'branch_id' => $seller->managedBranches()->sole()->id,
             'total_puhunan' => 50000,
         ]);
         $stock = Stock::create([

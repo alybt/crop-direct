@@ -278,7 +278,8 @@ export function BranchDetailView({ branchId }: { branchId: number }) {
   const isAssignedManager = user.id === branch.manager_id;
   const canAddCycle = isAdmin || isAssignedManager || isApprovedOwner;
   const canSellBranch =
-    isAdmin || isApprovedOwner || (isAssignedManager && Boolean(branch.manager_can_sell));
+    isAdmin || (user.seller_status === "approved" && (isApprovedOwner
+      || (isAssignedManager && user.role === "manager" && Boolean(branch.manager_can_sell))));
 
   const workspaceLinks: Array<[string, string]> = [
     ["/puhunan", "Puhunan and workers"],
@@ -314,8 +315,8 @@ export function BranchDetailView({ branchId }: { branchId: number }) {
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {isAssignedManager ? (
-              <Badge tone={branch.manager_can_sell ? "emerald" : "amber"} dot>
-                {branch.manager_can_sell ? "Authorized to sell" : "Inventory-only mode"}
+              <Badge tone={canSellBranch ? "emerald" : "amber"} dot>
+                {canSellBranch ? "Authorized to sell" : "Inventory-only mode"}
               </Badge>
             ) : null}
             {business && isStaff ? (
@@ -333,7 +334,7 @@ export function BranchDetailView({ branchId }: { branchId: number }) {
         }
       />
 
-      {isAssignedManager && !branch.manager_can_sell ? (
+      {isAssignedManager && !canSellBranch ? (
         <Alert tone="info" title="Inventory-only mode">
           You can manage production cycles, workers, puhunan expenses, break-even calculations,
           reports, and harvest inventory. Publishing listings and awarding buyer offers unlock once

@@ -21,6 +21,10 @@ class BranchAccess
     public static function requireSeller(User $user, int $branchId, bool $lock = false): Branch
     {
         $branch = self::requireOperator($user, $branchId, $lock);
+        if ($lock) {
+            $user = User::query()->lockForUpdate()->findOrFail($user->id);
+            $user->setRelation('sellerApplication', $user->sellerApplication()->lockForUpdate()->first());
+        }
         abort_unless(self::canSell($user, $branch), 403, 'Selling requires platform approval and authority for this branch.');
 
         return $branch;
@@ -28,7 +32,7 @@ class BranchAccess
 
     public static function canSell(?User $user, Branch $branch): bool
     {
-        if (! $user || ! self::canOperate($user, $branch)) {
+        if (! $user || ! $user->sellerApproved() || ! self::canOperate($user, $branch)) {
             return false;
         }
 
@@ -41,6 +45,12 @@ class BranchAccess
             && (bool) $branch->manager_can_sell;
 
         return $ownerCanSell || $managerCanSell;
+    }
+
+    public static function canFulfill(User $user, Branch $branch): bool
+    {
+        return self::canOperate($user, $branch)
+            && ((int) $branch->owner_id === $user->id || (bool) $branch->manager_can_sell);
     }
 
     public static function requireOperator(User $user, int $branchId, bool $lock = false): Branch

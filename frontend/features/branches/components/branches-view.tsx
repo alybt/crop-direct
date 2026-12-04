@@ -400,7 +400,7 @@ function ManagerFormModal({
       open={open}
       onClose={onClose}
       title="Create a manager account"
-      description="Create the login for your branch manager/seller, then assign them to a branch."
+      description="Create a Manager login, then assign the Manager to a branch. Selling requires separate platform approval."
       footer={
         <>
           <Button variant="outline" onClick={onClose} disabled={saving}>

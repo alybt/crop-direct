@@ -249,18 +249,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const isManager =
       (user?.role === "manager" && (hasManagedBranch || approved)) ||
       (user?.role === "farmer" && (approved || user.verification === "pending"));
-    const canSell =
-      user?.role === "admin"
-        ? true
-        : user?.role === "business_owner"
-          ? approved
-          : user?.role === "manager"
-            ? hasManagedBranch
-              ? Boolean(user.managed_branch_can_sell)
-              : user.seller_status === "approved"
-            : user?.role === "farmer"
-              ? approved
-              : false;
+    const sellerApproved = user?.seller_status === "approved";
+    const canSell = user?.role === "admin" || (sellerApproved && (
+      (user?.role === "business_owner" && approved)
+      || (user?.role === "manager" && hasManagedBranch && Boolean(user.managed_branch_can_sell))
+    ));
 
     return {
       user,

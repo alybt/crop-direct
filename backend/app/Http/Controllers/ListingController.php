@@ -215,6 +215,12 @@ class ListingController extends Controller
             'status' => 'nullable|in:available,active,paused,completed,cancelled',
         ]);
 
+        $reopens = in_array($validated['status'] ?? null, ['available', 'active'], true)
+            && ! in_array($listing->status, ['available', 'active'], true);
+        if ($reopens) {
+            abort_unless($listing->branch(), 403, 'An authorized branch is required to reopen a listing.');
+        }
+
         if (($validated['status'] ?? null) === 'cancelled') {
             $listing->loadMissing('stock.cycle');
 

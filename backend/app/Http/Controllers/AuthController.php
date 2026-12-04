@@ -407,7 +407,8 @@ class AuthController extends Controller
         $user = DB::transaction(function () use ($request, $role) {
             $user = User::lockForUpdate()->findOrFail($request->user()->id);
             abort_unless(
-                in_array($user->role, ['buyer', 'manager'], true) && $user->sellerApproved()
+                in_array($user->role, ['buyer', 'manager'], true)
+                && ($user->hasActiveManagedBranch() || $user->sellerApproved())
                 && empty(array_diff(['buyer', 'manager'], $user->assignedRoles())),
                 403,
                 'An approved dual-role account is required.',

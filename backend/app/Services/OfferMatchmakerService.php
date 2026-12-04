@@ -195,6 +195,9 @@ class OfferMatchmakerService
 
             $ranked = $this->rankForListing($listing, $listing->offers()->with('deals:id,offer_id,status')->get());
             foreach ($listingOffers as $offer) {
+                if ($offer->relationLoaded('deals')) {
+                    $offer->deals->each->makeVisible('estimated_net_profit');
+                }
                 $offer->setAttribute('matchmaker', $ranked[$offer->id] ?? $this->evaluate($offer, $listing));
             }
         }
@@ -214,6 +217,9 @@ class OfferMatchmakerService
 
         $ranked = $this->rankForListing($listing, $listing->offers);
         foreach ($listing->offers as $offer) {
+            if ($offer->relationLoaded('deals')) {
+                $offer->deals->each->makeVisible('estimated_net_profit');
+            }
             $offer->setAttribute('matchmaker', $ranked[$offer->id] ?? $this->evaluate($offer, $listing));
         }
     }

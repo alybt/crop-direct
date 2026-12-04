@@ -18,7 +18,7 @@ class BranchBusinessAssociationTest extends TestCase
     {
         $this->seed(DatabaseSeeder::class);
         $owner = User::where('email', 'owner@cropdirect.ph')->firstOrFail();
-        $business = FarmBusiness::where('owner_user_id', $owner->id)->firstOrFail();
+        $business = FarmBusiness::create(['owner_user_id' => $owner->id, 'business_name' => $owner->company_name]);
         $branch = Branch::create([
             'owner_id' => $owner->id,
             'name' => 'Legacy Branch',
@@ -34,7 +34,7 @@ class BranchBusinessAssociationTest extends TestCase
     {
         $this->seed(DatabaseSeeder::class);
         $owner = User::where('email', 'owner@cropdirect.ph')->firstOrFail();
-        $business = FarmBusiness::where('owner_user_id', $owner->id)->firstOrFail();
+        $business = FarmBusiness::create(['owner_user_id' => $owner->id, 'business_name' => $owner->company_name]);
 
         Sanctum::actingAs($owner);
 

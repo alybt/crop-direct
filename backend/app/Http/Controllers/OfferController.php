@@ -19,7 +19,7 @@ class OfferController extends Controller
     public function index(Request $request): JsonResponse
     {
         $user = $request->user();
-        $query = Offer::forParticipant($user)->with([
+        $query = ($user->activeRole() === 'buyer' ? Offer::visibleTo($user) : Offer::forParticipant($user))->with([
             'buyer',
             'listing.stock.cycle.crop',
             'listing.stock.cycle.farmer',

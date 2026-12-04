@@ -17,6 +17,17 @@ class Deal extends Model
 
     public $timestamps = false;
 
+    protected $hidden = ['estimated_net_profit'];
+
+    public function exposeListingFinancialsTo(?User $viewer): void
+    {
+        $listing = $this->offer?->listing;
+        $listing?->exposePuhunanTo($viewer);
+        if ($listing?->visibleToSeller($viewer)) {
+            $this->makeVisible('estimated_net_profit');
+        }
+    }
+
     protected $fillable = [
         'offer_id',
         'awarded_quantity_kg',

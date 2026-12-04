@@ -36,7 +36,7 @@ class SellerApplicationController extends Controller
     {
         $applicant = $request->user();
         abort_unless(in_array($applicant->role, ['buyer', 'manager'], true)
-            || ($applicant->role === 'business_owner' && $applicant->verification === 'verified'), 403);
+            || ($applicant->role === 'business_owner' && $applicant->isApproved()), 403);
         DB::transaction(function () use ($request) {
             $user = User::lockForUpdate()->findOrFail($request->user()->id);
             abort_if(in_array($user->sellerApplication?->status, ['pending', 'approved'], true), 409);
@@ -67,7 +67,9 @@ class SellerApplicationController extends Controller
                 ]);
             } elseif ($validated['status'] !== 'approved') {
                 DB::table('user_role_grants')->where(['user_id' => $user->id, 'role' => 'manager'])->delete();
-                $user->forceFill(['active_role' => null])->save();
+                if (! $user->hasActiveManagedBranch()) {
+                    $user->forceFill(['active_role' => null])->save();
+                }
             }
             $application->update([
                 'status' => $validated['status'],

@@ -44,3 +44,18 @@ export function scoreListing(listing: Listing, requirements: BuyerRequirements, 
   if (score === 0 || ((crop || variety) && !cropMatches && !varietyMatches)) return null;
   return { label: "Similar listing", score } as const;
 }
+
+export function matchesMarketFilters(listing: Listing, filters: {
+  minimumKg: string;
+  maximumPrice: string;
+  logistics: string;
+}): boolean {
+  const { minimumKg, maximumPrice, logistics } = filters;
+  const harvested = Boolean(listing.stock && !listing.forecast_cycle_id && !listing.bidding_closed);
+  const price = listing.asking_price_per_kg;
+
+  return (!minimumKg || (harvested && listingAvailable(listing) >= Number(minimumKg)))
+    && (!maximumPrice || (harvested && price != null
+      && Math.max(num(price), num(listing.minimum_bid_per_kg)) <= Number(maximumPrice)))
+    && (logistics === "all" || Boolean(listing.is_transportation_avail) === (logistics === "delivery"));
+}

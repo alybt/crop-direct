@@ -2,7 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Models\Branch;
 use App\Models\Crop;
+use App\Models\FarmBusiness;
 use App\Models\Cycle;
 use App\Models\Listing;
 use App\Models\Offer;
@@ -129,8 +131,13 @@ class OfferAwardTest extends TestCase
         $this->getJson("/api/offers/{$losingOffer->id}")->assertJsonPath('status', 'lost');
 
         Sanctum::actingAs($loser);
-        $nextOfferId = $this->postJson('/api/offers', [
+        $this->postJson('/api/offers', [
             'listing_id' => $listing->id,
+            'offered_price_per_kg' => 61,
+        ])->assertConflict();
+        $freshListing = $this->listing($seller);
+        $nextOfferId = $this->postJson('/api/offers', [
+            'listing_id' => $freshListing->id,
             'offered_price_per_kg' => 61,
         ])->assertCreated()->assertJsonPath('status', 'pending')->json('id');
         Sanctum::actingAs($seller);
@@ -185,9 +192,20 @@ class OfferAwardTest extends TestCase
 
     private function listing(User $seller): Listing
     {
+        $branch = $seller->managedBranches()->first();
+        if (! $branch) {
+            $owner = $this->user('business_owner');
+            $business = FarmBusiness::create(['owner_user_id' => $owner->id, 'business_name' => 'Award fixture']);
+            $branch = Branch::create([
+                'owner_id' => $owner->id, 'farm_business_id' => $business->id,
+                'manager_id' => $seller->id, 'name' => 'Award Branch',
+            ]);
+            $branch->forceFill(['manager_can_sell' => true])->save();
+        }
         $cycle = Cycle::create([
             'crop_id' => Crop::create(['crop_name' => 'Mango'])->id,
             'farmer_id' => $seller->id,
+            'branch_id' => $branch->id,
         ]);
         $stock = Stock::create(['cycle_id' => $cycle->id, 'quantity_harvested_kg' => 100]);
 
