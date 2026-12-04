@@ -24,6 +24,8 @@ The application has five login roles:
 | `admin` | Administrator | Verifies buyers and businesses, manages users, and oversees marketplace, deals, and analytics |
 | `assistant` | Admin Assistant | Delegated staff: reviews verification documents and cares for ordinary accounts, with admin-only limits |
 
+Verified business owners whose business type is **Sole Proprietorship** can switch between Business Owner, Manager / Seller, and Buyer / Bidder modes without a separate seller application.
+
 Demo accounts:
 
 | Role | Email | Password |

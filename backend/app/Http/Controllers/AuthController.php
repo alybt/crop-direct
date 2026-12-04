@@ -195,14 +195,17 @@ class AuthController extends Controller
 
     public function switchRole(Request $request): JsonResponse
     {
-        $role = $request->validate(['role' => 'required|in:buyer,manager'])['role'];
+        $role = $request->validate(['role' => 'required|in:business_owner,buyer,manager'])['role'];
         $user = DB::transaction(function () use ($request, $role) {
             $user = User::lockForUpdate()->findOrFail($request->user()->id);
             abort_unless(
-                in_array($user->role, ['buyer', 'manager'], true) && $user->sellerApproved()
-                && empty(array_diff(['buyer', 'manager'], $user->assignedRoles())),
+                ($user->canOperateAsSoleProprietor()
+                    || (in_array($user->role, ['buyer', 'manager'], true)
+                        && $user->sellerApproved()
+                        && empty(array_diff(['buyer', 'manager'], $user->assignedRoles()))))
+                && in_array($role, $user->availableRoles(), true),
                 403,
-                'An approved dual-role account is required.',
+                'This role is not available to your account.',
             );
             $user->forceFill(['active_role' => $role])->save();
 

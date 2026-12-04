@@ -77,10 +77,36 @@ class User extends Authenticatable
 
     public function assignedRoles(): array
     {
-        return array_values(array_filter(array_unique([
+        $roles = [
             $this->role,
             ...DB::table('user_role_grants')->where('user_id', $this->id)->pluck('role')->all(),
-        ])));
+        ];
+
+        if ($this->canOperateAsSoleProprietor()) {
+            $roles = [...$roles, 'buyer', 'manager'];
+        }
+
+        return array_values(array_filter(array_unique($roles)));
+    }
+
+    public function availableRoles(): array
+    {
+        if ($this->canOperateAsSoleProprietor()) {
+            return ['business_owner', 'buyer', 'manager'];
+        }
+
+        if ($this->role === 'manager' && !$this->sellerApproved()
+            && in_array('buyer', $this->assignedRoles(), true)) {
+            return ['buyer'];
+        }
+
+        if (in_array($this->role, ['buyer', 'manager'], true)
+            && $this->sellerApproved()
+            && empty(array_diff(['buyer', 'manager'], $this->assignedRoles()))) {
+            return ['buyer', 'manager'];
+        }
+
+        return [$this->role];
     }
 
     public function activeRole(): ?string
@@ -90,10 +116,7 @@ class User extends Authenticatable
         }
 
         $selected = $this->active_role;
-        if ($selected === 'buyer' && ($this->role === 'buyer' || in_array('buyer', $this->assignedRoles(), true))) {
-            return 'buyer';
-        }
-        if ($selected === 'manager' && $this->sellerApproved() && in_array('manager', $this->assignedRoles(), true)) {
+        if ($selected !== null && in_array($selected, $this->availableRoles(), true)) {
             return $selected;
         }
         if ($this->role === 'manager' && !$this->sellerApproved() && in_array('buyer', $this->assignedRoles(), true)) {
@@ -103,14 +126,27 @@ class User extends Authenticatable
         return $this->role;
     }
 
+    public function canOperateAsSoleProprietor(): bool
+    {
+        return $this->role === 'business_owner'
+            && $this->verification === 'verified'
+            && strcasecmp(trim((string) $this->business_type), 'Sole Proprietorship') === 0;
+    }
+
     public function sellerApproved(): bool
     {
         return $this->sellerApplication?->status === 'approved';
     }
 
+    public function canSell(): bool
+    {
+        return $this->canOperateAsSoleProprietor()
+            || ($this->sellerApproved() && in_array('manager', $this->assignedRoles(), true));
+    }
+
     public function actingAsSeller(): bool
     {
-        return $this->activeRole() === 'manager' && $this->sellerApproved();
+        return $this->activeRole() === 'manager' && $this->canSell();
     }
 
     public function accountDetails(): array
@@ -123,6 +159,8 @@ class User extends Authenticatable
             'active_role' => $this->activeRole(),
             'primary_role' => $this->role,
             'assigned_roles' => $this->assignedRoles(),
+            'available_roles' => $this->availableRoles(),
+            'can_sell' => $this->canSell(),
             'seller_status' => $this->sellerApplication?->status ?? 'not_applied',
             'seller_rejection_reason' => $this->sellerApplication?->reason,
         ];
