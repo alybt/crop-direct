@@ -42,23 +42,12 @@ class RoleAssignmentController extends Controller
         }
 
         $assignment = DB::transaction(function () use ($user, $role, $validated) {
-            $business = $user->company;
-            if (! $business || ($business->owner_user_id && (int) $business->owner_user_id !== (int) $user->id)) {
-                $business = FarmBusiness::create([
-                    'owner_user_id' => null,
-                    'business_name' => $validated['business_name'],
-                    'municipality' => $validated['municipality'] ?? null,
-                    'province' => $validated['province'] ?? null,
-                ]);
-                $user->company()->associate($business);
-                $user->save();
-            } else {
-                $business->update([
-                    'business_name' => $validated['business_name'],
-                    'municipality' => $validated['municipality'] ?? $business->municipality,
-                    'province' => $validated['province'] ?? $business->province,
-                ]);
-            }
+            $business = FarmBusiness::create([
+                'owner_user_id' => $user->id,
+                'business_name' => $validated['business_name'],
+                'municipality' => $validated['municipality'] ?? null,
+                'province' => $validated['province'] ?? null,
+            ]);
 
             return RoleUser::create([
                 'user_id' => $user->id,
@@ -93,42 +82,22 @@ class RoleAssignmentController extends Controller
             'rejection_reason' => ['nullable', 'string', 'max:1000'],
         ]);
 
-        $roleUser = DB::transaction(function () use ($roleUser, $validated, $request) {
-            $roleUser = RoleUser::lockForUpdate()->findOrFail($roleUser->id);
-            $roleName = $validated['status'] === 'approved' ? $roleUser->role()->value('name') : null;
-            $business = null;
-            if ($roleName === 'business_owner' && $roleUser->business_id) {
-                $business = FarmBusiness::lockForUpdate()->findOrFail($roleUser->business_id);
-                abort_if(
-                    $business->owner_user_id && (int) $business->owner_user_id !== (int) $roleUser->user_id,
-                    409,
-                    'This company already has a different owner.',
-                );
+        $roleUser->update([
+            'status' => $validated['status'],
+            'rejection_reason' => $validated['status'] === 'rejected' ? ($validated['rejection_reason'] ?? null) : null,
+            'reviewed_at' => now(),
+            'reviewed_by' => $request->user()->id,
+        ]);
+
+        // Keep legacy user.role in sync for approved primary business roles.
+        if ($validated['status'] === 'approved') {
+            $roleName = $roleUser->role()->value('name');
+            if ($roleName === 'business_owner') {
+                $roleUser->user()->update(['role' => $roleName, 'verification' => 'verified']);
             }
+        }
 
-            $roleUser->update([
-                'status' => $validated['status'],
-                'rejection_reason' => $validated['status'] === 'rejected' ? ($validated['rejection_reason'] ?? null) : null,
-                'reviewed_at' => now(),
-                'reviewed_by' => $request->user()->id,
-            ]);
-
-            if ($validated['status'] === 'approved' && in_array($roleName, ['business_owner', 'manager', 'buyer', 'admin'], true)) {
-                $roleUser->user()->update([
-                    'role' => $roleName,
-                    ...($roleName === 'business_owner'
-                        ? ['company_id' => $roleUser->business_id, 'verification' => 'verified']
-                        : ($roleName === 'manager' ? ['company_id' => $roleUser->business_id] : [])),
-                ]);
-                if ($business) {
-                    $business->update(['owner_user_id' => $roleUser->user_id]);
-                }
-            }
-
-            return $roleUser->fresh()->load('role', 'business', 'user');
-        });
-
-        return response()->json(['message' => 'Role assignment reviewed.', 'data' => $roleUser]);
+        return response()->json(['message' => 'Role assignment reviewed.', 'data' => $roleUser->fresh()->load('role', 'business', 'user')]);
     }
 
     private function authorizeAdmin(Request $request): void

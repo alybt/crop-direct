@@ -16,7 +16,6 @@ class CropAgronomyProfile extends Model
 
     protected $fillable = [
         'crop_id',
-        'crop_variety_id',
         'days_to_maturity',
         'years_to_first_bearing',
         'productive_lifespan_years',
@@ -27,7 +26,6 @@ class CropAgronomyProfile extends Model
         'max_yield_kg_per_plant_year',
         'min_yield_kg_per_ha',
         'max_yield_kg_per_ha',
-        'yield_reference_summary',
         'min_temp_c',
         'max_temp_c',
         'min_rainfall_mm',
@@ -55,7 +53,6 @@ class CropAgronomyProfile extends Model
             'max_yield_kg_per_plant_year' => 'decimal:3',
             'min_yield_kg_per_ha' => 'decimal:3',
             'max_yield_kg_per_ha' => 'decimal:3',
-            'yield_reference_summary' => 'array',
             'min_temp_c' => 'decimal:2',
             'max_temp_c' => 'decimal:2',
             'soil_ph_min' => 'decimal:2',
@@ -70,10 +67,5 @@ class CropAgronomyProfile extends Model
     public function crop(): BelongsTo
     {
         return $this->belongsTo(Crop::class, 'crop_id');
-    }
-
-    public function variety(): BelongsTo
-    {
-        return $this->belongsTo(CropVariety::class, 'crop_variety_id');
     }
 }

@@ -1,5 +1,2 @@
-import { redirect } from "next/navigation";
-
-export default function Page() {
-  redirect("/admin/crops?main=yields&yield=templates");
-}
+import { ProductionTemplatesView } from "@/features/admin";
+export default function Page() { return <ProductionTemplatesView />; }

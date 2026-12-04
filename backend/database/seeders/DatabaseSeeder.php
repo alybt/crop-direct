@@ -16,19 +16,12 @@ use App\Models\DealInspection;
 use App\Models\Document;
 use App\Models\Expense;
 use App\Models\ExpenseItem;
-use App\Models\FarmBusiness;
-use App\Models\FarmPlanting;
 use App\Models\Listing;
 use App\Models\LocalBuy;
 use App\Models\Offer;
 use App\Models\Payment;
 use App\Models\Result;
 use App\Models\Stock;
-use App\Models\CropStageTemplate;
-use App\Models\ManagementLevel;
-use App\Models\PestDisease;
-use App\Models\Role;
-use App\Models\RoleUser;
 use App\Models\User;
 use App\Models\Worker;
 use App\Support\CropCatalog;
@@ -65,22 +58,19 @@ class DatabaseSeeder extends Seeder
             'verification' => 'verified',
         ]);
 
-        $owner = User::create([
-            'first_name' => 'Rosa',
-            'middle_name' => 'Mendoza',
-            'last_name' => 'Owner',
-            'birthdate' => '1985-04-12',
-            'email' => 'owner@cropdirect.ph',
-            'password' => Hash::make('password123'),
-            'role' => 'business_owner',
-            'verification' => 'verified',
-        ]);
-
         $manager = User::create([
             'first_name' => 'Maria',
             'middle_name' => 'Clara',
-            'last_name' => 'Reyes',
-            'birthdate' => '1990-08-21',
+            'last_name' => 'Manager',
+            'company_name' => 'Sibugay Mango Farms',
+            'business_type' => 'Farm Group / Association',
+            'tin_dti_number' => '123-456-789-000',
+            'street' => 'Purok 3, Magsaysay Street',
+            'barangay' => 'Barangay Santa Maria',
+            'city_municipality' => 'Alicia',
+            'province' => 'Zamboanga Sibugay',
+            'region' => 'Region IX — Zamboanga Peninsula',
+            'postal_code' => '7003',
             'email' => 'manager@cropdirect.ph',
             'password' => Hash::make('password123'),
             'role' => 'manager',
@@ -97,72 +87,55 @@ class DatabaseSeeder extends Seeder
             'verification' => 'verified',
         ]);
 
-        // ---------- Roles ----------
-        $adminRole = Role::create(['name' => 'admin']);
-        $buyerRole = Role::create(['name' => 'buyer']);
-        $businessOwnerRole = Role::create(['name' => 'business_owner']);
-        $managerRole = Role::create(['name' => 'manager']);
-
-        RoleUser::create(['user_id' => $admin->id, 'role_id' => $adminRole->id, 'status' => 'approved', 'reviewed_at' => now()]);
-        RoleUser::create(['user_id' => $buyer->id, 'role_id' => $buyerRole->id, 'status' => 'approved', 'reviewed_at' => now()]);
-        // ---------- Farm Business & Branches ----------
-        $business = FarmBusiness::create([
-            'owner_user_id' => $owner->id,
-            'business_name' => 'Santos Mango Farms',
-            'referral_code' => 'SANTOS2026',
+        $owner = User::create([
+            'first_name' => 'Rosa',
+            'middle_name' => 'Mendoza',
+            'last_name' => 'Owner',
+            'birthdate' => '1985-04-12',
+            'company_name' => 'Rosa Mango Group',
             'business_type' => 'Sole Proprietorship',
             'tin_dti_number' => '987-654-321-000',
             'street' => '12 Rizal Avenue',
             'barangay' => 'Barangay Sanito',
-            'municipality' => 'Ipil',
+            'city_municipality' => 'Ipil',
             'province' => 'Zamboanga Sibugay',
             'region' => 'Region IX — Zamboanga Peninsula',
             'postal_code' => '7001',
-            'latitude' => 7.5136000,
-            'longitude' => 122.9303000,
+            'email' => 'owner@cropdirect.ph',
+            'password' => Hash::make('password123'),
+            'role' => 'business_owner',
+            'verification' => 'verified',
         ]);
-        $owner->company()->associate($business);
-        $owner->save();
-        RoleUser::create(['user_id' => $owner->id, 'role_id' => $businessOwnerRole->id, 'status' => 'approved', 'business_id' => $business->id, 'reviewed_at' => now()]);
-        $manager->company()->associate($business);
-        $manager->save();
-        RoleUser::create(['user_id' => $manager->id, 'role_id' => $managerRole->id, 'status' => 'approved', 'business_id' => $business->id, 'reviewed_at' => now()]);
 
         // A pending owner demonstrates the business approval queue.
         $pendingOwner = User::create([
             'first_name' => 'Andres',
             'last_name' => 'Reyes',
             'birthdate' => '1990-08-03',
+            'company_name' => 'Andres Agri Ventures',
+            'business_type' => 'Partnership',
+            'tin_dti_number' => '456-789-123-000',
+            'street' => '8 Maharlika Road',
+            'barangay' => 'Barangay Titay',
+            'city_municipality' => 'Titay',
+            'province' => 'Zamboanga Sibugay',
+            'region' => 'Region IX — Zamboanga Peninsula',
+            'postal_code' => '7031',
             'email' => 'newowner@cropdirect.ph',
             'password' => Hash::make('password123'),
             'role' => 'business_owner',
             'verification' => 'pending',
         ]);
-        $pendingBusiness = FarmBusiness::create([
-            'owner_user_id' => $pendingOwner->id,
-            'business_name' => 'Andres Agri Ventures',
-            'referral_code' => 'ANDRES2026',
-            'business_type' => 'Partnership',
-            'tin_dti_number' => '456-789-123-000',
-            'street' => '8 Maharlika Road',
-            'barangay' => 'Barangay Titay',
-            'municipality' => 'Titay',
-            'province' => 'Zamboanga Sibugay',
-            'region' => 'Region IX — Zamboanga Peninsula',
-            'postal_code' => '7031',
-        ]);
-        $pendingOwner->company()->associate($pendingBusiness);
-        $pendingOwner->save();
 
         // A business owner can run several branches, each led by one manager.
-        $branchLaPaz = Branch::create([
+        Branch::create([
             'owner_id' => $owner->id,
             'manager_id' => $manager->id,
             'name' => 'La Paz Mango Branch',
             'address' => 'La Paz, Alicia, Zamboanga Sibugay',
         ]);
 
-        $branchIpil = Branch::create([
+        Branch::create([
             'owner_id' => $owner->id,
             'name' => 'Ipil Mango Branch',
             'address' => 'Ipil, Zamboanga Sibugay',
@@ -246,81 +219,6 @@ class DatabaseSeeder extends Seeder
         $worker3 = Worker::create(['name' => 'Rodrigo Reyes', 'salary' => 13000.00]);
 
         // 5. Cycles (separate production runs per crop)
-        foreach ([
-            ['stage' => 'Flower Induction', 'sequence' => 1, 'default_duration_days' => 14, 'description' => 'Apply flower inducer and monitor bud break.'],
-            ['stage' => 'Flowering', 'sequence' => 2, 'default_duration_days' => 21, 'description' => 'Flower development and pollination.'],
-            ['stage' => 'Fruit Set', 'sequence' => 3, 'default_duration_days' => 30, 'description' => 'Small fruit formation and early protection.'],
-            ['stage' => 'Fruit Development', 'sequence' => 4, 'default_duration_days' => 45, 'description' => 'Bagging, fertilization, and pest management.'],
-            ['stage' => 'Harvest', 'sequence' => 5, 'default_duration_days' => 14, 'description' => 'Harvesting, sorting, and packing.'],
-        ] as $stage) {
-            CropStageTemplate::create(array_merge($stage, ['crop_id' => $mango->id]));
-        }
-
-        $this->call(YieldCalculationModelSeeder::class);
-        $this->call(ProductionTemplateSeeder::class);
-
-        // ---------- Pests & Diseases ----------
-        $anthracnose = PestDisease::create([
-            'name' => 'Anthracnose',
-            'scientific_name' => 'Colletotrichum gloeosporioides',
-            'category' => 'disease',
-            'symptoms' => 'Black spots on leaves, flowers, and fruits.',
-            'prevention' => 'Prune for airflow and apply preventive fungicide during wet periods.',
-            'treatment' => 'Apply approved fungicide and remove infected plant parts.',
-        ]);
-
-        $hopper = PestDisease::create([
-            'name' => 'Mango Hopper',
-            'scientific_name' => 'Idioscopus clypealis',
-            'category' => 'pest',
-            'symptoms' => 'Sap-sucking damage causing flower drop and sooty mold.',
-            'prevention' => 'Monitor during flowering and maintain orchard sanitation.',
-            'treatment' => 'Apply recommended insecticide at flowering stage.',
-        ]);
-
-        $mango->pestsDiseases()->attach($anthracnose->id, ['severity' => 'high', 'notes' => 'Common during humid conditions.']);
-        $mango->pestsDiseases()->attach($hopper->id, ['severity' => 'medium', 'notes' => 'Monitor closely during flowering.']);
-
-        // ---------- Management Levels ----------
-        $lowMgmt = ManagementLevel::create(['code' => 'LOW', 'name' => 'Low Management', 'multiplier' => 0.8000, 'description' => 'Minimal inputs']);
-        $stdMgmt = ManagementLevel::create(['code' => 'STANDARD', 'name' => 'Standard Management', 'multiplier' => 1.0000, 'description' => 'Recommended practice']);
-        $highMgmt = ManagementLevel::create(['code' => 'HIGH', 'name' => 'High Management', 'multiplier' => 1.2000, 'description' => 'Intensive management']);
-
-        // ---------- Farm Plantings ----------
-        $planting1 = FarmPlanting::create([
-            'branch_id' => $branchLaPaz->id,
-            'business_id' => $business->id,
-            'crop_id' => $mango->id,
-            'management_level_id' => $stdMgmt->id,
-            'batch_label' => 'LP-MANGO-2026-A',
-            'planting_date' => '2022-06-15',
-            'initial_planted_count' => 120,
-            'current_alive_count' => 115,
-            'bearing_count' => 100,
-            'area_hectares' => 1.2000,
-            'avg_canopy_diameter_m' => 6.50,
-            'management_level' => 'Standard Management',
-            'management_multiplier' => 1.0000,
-            'status' => 'active',
-        ]);
-
-        $planting2 = FarmPlanting::create([
-            'branch_id' => $branchIpil->id,
-            'business_id' => $business->id,
-            'crop_id' => $banana->id,
-            'management_level_id' => $highMgmt->id,
-            'batch_label' => 'IP-BANANA-2026-A',
-            'planting_date' => '2025-01-10',
-            'initial_planted_count' => 300,
-            'current_alive_count' => 290,
-            'bearing_count' => 220,
-            'area_hectares' => 0.8000,
-            'management_level' => 'High Management',
-            'management_multiplier' => 1.2000,
-            'status' => 'active',
-        ]);
-
-        // ---------- Cycles ----------
         $cycle1 = Cycle::create([
             'crop_id' => $mango->id,
             'farmer_id' => $manager->id,

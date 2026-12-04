@@ -7,14 +7,11 @@ use App\Models\CropVariety;
 use App\Models\FarmPlanting;
 use App\Models\YieldCalculationModel;
 use Carbon\CarbonInterface;
-use Illuminate\Support\Carbon;
 
 class YieldPredictionService
 {
-    public function __construct(private readonly YieldFormulaEvaluator $formulaEvaluator) {}
-
     /**
-     * @param  array<string,mixed>  $overrides
+     * @param array<string,mixed> $overrides
      * @return array{predicted_yield_kg:float,calculation_inputs:array<string,mixed>,calculation_model_id:?int,model_code:?string}
      */
     public function predict(FarmPlanting $planting, array $overrides = []): array
@@ -28,11 +25,7 @@ class YieldPredictionService
         $formulaModel = $model ?? YieldCalculationModel::where('code', $code)->first();
 
         $inputs = $this->buildInputs($planting, $profile, $overrides, $formulaModel);
-        $inputs['canopy_factor'] = $this->canopyFactor(
-            (float) $inputs['avg_canopy_diameter_m'],
-            (float) $inputs['standard_canopy_diameter_m'],
-        );
-        $predicted = $this->compute($code, $inputs, $formulaModel?->formula_config ?? []);
+        $predicted = $this->compute($code, $inputs);
 
         return [
             'predicted_yield_kg' => round(max(0, $predicted), 3),
@@ -52,30 +45,10 @@ class YieldPredictionService
         $treeCount = (float) ($overrides['tree_count'] ?? $planting->current_alive_count ?: $planting->initial_planted_count ?: 0);
         $bearingCount = (float) ($overrides['bearing_count'] ?? $planting->bearing_count ?: $treeCount);
         $bearingRatio = $treeCount > 0 ? ($bearingCount / $treeCount) : (float) ($overrides['bearing_ratio'] ?? 1);
+        $areaHa = (float) ($overrides['area_hectares'] ?? $planting->area_hectares ?? 0);
         $plantsPerHa = (float) ($overrides['plants_per_hectare'] ?? $profile?->plants_per_hectare ?? 0);
-        $reference = $this->profileYieldReferences($profile);
-        $referencePerPlantYield = $reference['per_plant']['avg'] ?? 0.0;
-        $referencePerPlantYearYield = $reference['per_plant_year']['avg'] ?? 0.0;
-        $referencePerPlantCycleYield = $reference['per_plant_cycle']['avg'] ?? 0.0;
-        $referencePerHectareYield = $reference['per_hectare']['avg'] ?? 0.0;
-
-        // A cycle estimate should prefer the per-cycle reference, then a plain
-        // per-plant figure, then the annual per-plant range stored on the profile.
-        // Per-hectare references are converted to a per-plant rate last, so a
-        // model that works per plant still has a usable reference.
-        $perPlantFromHectare = $referencePerHectareYield > 0 && $plantsPerHa > 0
-            ? $referencePerHectareYield / $plantsPerHa
-            : 0.0;
-        $defaultPerPlant = (float) ($referencePerPlantCycleYield ?: $referencePerPlantYield ?: $referencePerPlantYearYield ?: $perPlantFromHectare);
-        $avgYieldPerPlant = (float) ($overrides['avg_yield_per_plant_kg'] ?? $overrides['avg_yield_per_tree_kg'] ?? $defaultPerPlant);
-        $perHectareFromPlants = $defaultPerPlant > 0 && $plantsPerHa > 0
-            ? $defaultPerPlant * $plantsPerHa
-            : 0.0;
-        $expectedYieldPerHa = (float) ($overrides['expected_yield_kg_per_ha'] ?? $referencePerHectareYield ?: $perHectareFromPlants);
-        $plantingArea = (float) ($planting->area_hectares ?? 0);
-        $areaHa = (float) ($overrides['area_hectares'] ?? ($plantingArea > 0
-            ? $plantingArea
-            : ($plantsPerHa > 0 ? $treeCount / $plantsPerHa : 0)));
+        $avgYieldPerPlant = (float) ($overrides['avg_yield_per_plant_kg'] ?? $overrides['avg_yield_per_tree_kg'] ?? $profile?->max_yield_kg_per_plant_year ?? $profile?->min_yield_kg_per_plant_year ?? 0);
+        $expectedYieldPerHa = (float) ($overrides['expected_yield_kg_per_ha'] ?? $profile?->max_yield_kg_per_ha ?? $profile?->min_yield_kg_per_ha ?? 0);
         $managementMultiplier = (float) ($overrides['management_multiplier'] ?? $planting->management_multiplier ?? $planting->managementLevel?->multiplier ?? 1);
         $weatherMultiplier = (float) ($overrides['weather_multiplier'] ?? 1);
         $lossMultiplier = (float) ($overrides['loss_multiplier'] ?? 1);
@@ -88,19 +61,11 @@ class YieldPredictionService
 
         $standardCanopy = (float) ($overrides['standard_canopy_diameter_m'] ?? $baseline['standard_canopy_m'] ?? 0);
         $avgCanopy = (float) ($overrides['avg_canopy_diameter_m'] ?? $planting->avg_canopy_diameter_m ?? 0);
-        $baselineHarvestWeight = (float) ($baseline['avg_harvest_weight_per_unit_kg'] ?? 0);
-        $avgHarvestWeight = (float) ($overrides['avg_harvest_weight_per_unit_kg'] ?? ($avgYieldPerPlant > 0 ? $avgYieldPerPlant : $baselineHarvestWeight));
+        $avgHarvestWeight = (float) ($overrides['avg_harvest_weight_per_unit_kg'] ?? $baseline['avg_harvest_weight_per_unit_kg'] ?? $avgYieldPerPlant);
         $standardYieldPerHa = (float) ($overrides['standard_yield_kg_per_ha'] ?? $expectedYieldPerHa);
         $formulaConfig = $model?->formula_config ?? [];
         $copraFactor = (float) ($overrides['copra_conversion_factor'] ?? $baseline['copra_conversion_factor'] ?? $formulaConfig['default_copra_conversion_factor'] ?? 0.235);
         $survivalRatio = (float) ($overrides['survival_ratio'] ?? $this->survivalRatio($planting));
-        // The agronomy-profile reference is the expected yield for this site;
-        // the model's age curve is only a fallback when no reference exists.
-        $baseYieldPerTree = $avgYieldPerPlant > 0 ? $avgYieldPerPlant : $ageCurveValue;
-        $nutsPerTree = (float) ($overrides['nuts_per_tree'] ?? $ageCurveValue);
-        if ($nutsPerTree <= 0 && $avgYieldPerPlant > 0 && $copraFactor > 0) {
-            $nutsPerTree = $avgYieldPerPlant / $copraFactor;
-        }
 
         return [
             'age_years' => $ageYears,
@@ -113,23 +78,11 @@ class YieldPredictionService
             'plants_per_hectare' => $plantsPerHa,
             'avg_yield_per_plant_kg' => $avgYieldPerPlant,
             'avg_yield_per_tree_kg' => $avgYieldPerPlant,
-            'yield_reference_avg_per_plant_kg' => $referencePerPlantYield,
-            'yield_reference_avg_per_plant_year_kg' => $referencePerPlantYearYield,
-            'yield_reference_avg_per_plant_cycle_kg' => $referencePerPlantCycleYield,
-            'yield_reference_avg_per_hectare_kg' => $referencePerHectareYield,
-            'yield_reference_min_per_plant_kg' => $reference['per_plant']['min'] ?? 0.0,
-            'yield_reference_max_per_plant_kg' => $reference['per_plant']['max'] ?? 0.0,
-            'yield_reference_min_per_plant_year_kg' => $reference['per_plant_year']['min'] ?? 0.0,
-            'yield_reference_max_per_plant_year_kg' => $reference['per_plant_year']['max'] ?? 0.0,
-            'yield_reference_min_per_plant_cycle_kg' => $reference['per_plant_cycle']['min'] ?? 0.0,
-            'yield_reference_max_per_plant_cycle_kg' => $reference['per_plant_cycle']['max'] ?? 0.0,
-            'yield_reference_min_per_hectare_kg' => $reference['per_hectare']['min'] ?? 0.0,
-            'yield_reference_max_per_hectare_kg' => $reference['per_hectare']['max'] ?? 0.0,
             'avg_harvest_weight_per_unit_kg' => $avgHarvestWeight,
             'avg_canopy_diameter_m' => $avgCanopy,
             'standard_canopy_diameter_m' => $standardCanopy,
-            'base_yield_per_tree_kg' => (float) ($overrides['base_yield_per_tree_kg'] ?? $baseYieldPerTree),
-            'nuts_per_tree' => $nutsPerTree,
+            'base_yield_per_tree_kg' => (float) ($overrides['base_yield_per_tree_kg'] ?? $ageCurveValue),
+            'nuts_per_tree' => (float) ($overrides['nuts_per_tree'] ?? $ageCurveValue),
             'copra_conversion_factor' => $copraFactor,
             'standard_yield_kg_per_ha' => $standardYieldPerHa,
             'expected_yield_kg_per_ha' => $expectedYieldPerHa,
@@ -152,7 +105,7 @@ class YieldPredictionService
         }
 
         $end = isset($overrides['target_harvest_date'])
-            ? Carbon::parse($overrides['target_harvest_date'])
+            ? \Illuminate\Support\Carbon::parse($overrides['target_harvest_date'])
             : now();
 
         // The specification defines age as the calendar-year difference
@@ -170,89 +123,6 @@ class YieldPredictionService
         }
 
         return max(0, (float) $current / $initial);
-    }
-
-    /**
-     * Normalised yield references held on the agronomy profile. Validated
-     * references are synced into `yield_reference_summary`; the legacy
-     * min/max columns remain the fallback so prediction still works before
-     * any admin reference has been validated.
-     *
-     * @return array<string, array{min:float,max:float,avg:float,count:int,unit:string}|null>
-     */
-    private function profileYieldReferences(?CropAgronomyProfile $profile): array
-    {
-        $summary = $profile?->yield_reference_summary;
-        $summary = is_array($summary) ? $summary : [];
-
-        $fromSummary = function (string $bucket) use ($summary): ?array {
-            $values = $summary[$bucket] ?? null;
-            if (! is_array($values)) {
-                return null;
-            }
-
-            $numbers = array_values(array_filter([
-                $this->numericOrNull($values['min_yield'] ?? null),
-                $this->numericOrNull($values['max_yield'] ?? null),
-                $this->numericOrNull($values['avg_yield'] ?? null),
-            ], fn (?float $value) => $value !== null));
-
-            if ($numbers === []) {
-                return null;
-            }
-
-            $min = min($numbers);
-            $max = max($numbers);
-            $avg = $this->numericOrNull($values['avg_yield'] ?? null) ?? (($min + $max) / 2);
-
-            return [
-                'min' => $min,
-                'max' => $max,
-                'avg' => min($max, max($min, $avg)),
-                'count' => (int) ($values['reference_count'] ?? 0),
-                'unit' => (string) ($values['unit'] ?? ''),
-            ];
-        };
-
-        $fromLegacy = function (?float $min, ?float $max, string $unit): ?array {
-            if ($min === null && $max === null) {
-                return null;
-            }
-
-            $min ??= $max;
-            $max ??= $min;
-            if ($min === null || $max === null) {
-                return null;
-            }
-
-            return [
-                'min' => min($min, $max),
-                'max' => max($min, $max),
-                'avg' => (min($min, $max) + max($min, $max)) / 2,
-                'count' => 0,
-                'unit' => $unit,
-            ];
-        };
-
-        return [
-            'per_plant' => $fromSummary('per_plant'),
-            'per_plant_year' => $fromSummary('per_plant_year') ?? $fromLegacy(
-                $this->numericOrNull($profile?->min_yield_kg_per_plant_year),
-                $this->numericOrNull($profile?->max_yield_kg_per_plant_year),
-                'kg/plant/year',
-            ),
-            'per_plant_cycle' => $fromSummary('per_plant_cycle'),
-            'per_hectare' => $fromSummary('per_hectare') ?? $fromLegacy(
-                $this->numericOrNull($profile?->min_yield_kg_per_ha),
-                $this->numericOrNull($profile?->max_yield_kg_per_ha),
-                'kg/ha',
-            ),
-        ];
-    }
-
-    private function numericOrNull(mixed $value): ?float
-    {
-        return is_numeric($value) ? (float) $value : null;
     }
 
     /** @return array<string,mixed> */
@@ -306,7 +176,6 @@ class YieldPredictionService
                 if ($age >= $min) {
                     return (float) $value;
                 }
-
                 continue;
             }
 
@@ -315,7 +184,6 @@ class YieldPredictionService
                 if ($age >= $min && $age <= $max) {
                     return (float) $value;
                 }
-
                 continue;
             }
 
@@ -354,19 +222,8 @@ class YieldPredictionService
     }
 
     /** @param array<string,mixed> $i */
-    private function compute(string $code, array $i, array $formulaConfig): float
+    private function compute(string $code, array $i): float
     {
-        $formula = $formulaConfig['formula'] ?? null;
-        if ($formula !== null && $formula !== '') {
-            if (! is_string($formula)) {
-                throw new \InvalidArgumentException('The saved yield formula must be a string.');
-            }
-
-            if (trim($formula) !== '') {
-                return $this->formulaEvaluator->evaluate($formula, $i);
-            }
-        }
-
         $n = fn ($k) => (float) ($i[$k] ?? 0);
 
         return match ($code) {

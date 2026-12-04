@@ -3,11 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
-use App\Models\FarmBusiness;
-use App\Models\Role;
-use App\Services\BusinessProfileService;
 use App\Support\BusinessProfile;
-use App\Support\PersonalAddress;
 use App\Support\Roles;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
@@ -19,8 +15,7 @@ class UserController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $admin = $request->user('sanctum')?->activeRole() === 'admin';
-        $query = User::with('company');
+        $query = User::query();
 
         if ($request->filled('role')) {
             $role = $request->role;
@@ -48,7 +43,7 @@ class UserController extends Controller
                 $q->where('first_name', 'like', "%{$search}%")
                     ->orWhere('middle_name', 'like', "%{$search}%")
                     ->orWhere('last_name', 'like', "%{$search}%")
-                    ->orWhereHas('company', fn ($company) => $company->where('business_name', 'like', "%{$search}%"))
+                    ->orWhere('company_name', 'like', "%{$search}%")
                     ->orWhere('farm_name', 'like', "%{$search}%")
                     ->orWhere('email', 'like', "%{$search}%");
             });
@@ -77,13 +72,7 @@ class UserController extends Controller
         $this->ensureAdmin($request);
 
         $allowedRoles = array_values(array_unique([...Roles::ALL, 'farmer']));
-        $role = $request->input('role');
-        $hasManagerBusiness = $role === 'manager' && $request->filled('company_id');
-        $presence = BusinessProfile::requiredFor($role) && ! $hasManagerBusiness ? 'required' : 'nullable';
-        $companyRule = Rule::exists('farm_businesses', 'id');
-        if ($role === 'manager') {
-            $companyRule->whereNotNull('owner_user_id');
-        }
+        $presence = BusinessProfile::requiredFor($request->input('role')) ? 'required' : 'nullable';
 
         $validated = $request->validate(array_merge([
             'first_name' => 'required|string|max:100',
@@ -96,47 +85,15 @@ class UserController extends Controller
             'verification' => 'nullable|string|max:50',
             'trust_badge' => 'nullable|in:id_verified,business_verified',
             'verification_reason' => 'nullable|string|max:1000',
-            'company_id' => ['nullable', 'required_if:role,manager', $companyRule],
-        ], BusinessProfile::rules($presence), PersonalAddress::rules()));
+        ], BusinessProfile::rules($presence)));
 
         if ($validated['role'] === 'business_owner' && ($validated['verification'] ?? null) === 'approved') {
             $validated['verification'] = 'verified';
         }
 
-        $profile = array_intersect_key($validated, BusinessProfile::rules());
-        $companyId = $validated['company_id'] ?? null;
-        unset($validated['company_id']);
-        foreach ([
-            'company_name',
-            'business_type',
-            'tin_dti_number',
-            'street',
-            'barangay',
-            'city_municipality',
-            'province',
-            'region',
-            'postal_code',
-        ] as $field) {
-            unset($validated[$field]);
-        }
         $user = User::create($validated);
-        if ($companyId) {
-            $user->company()->associate(FarmBusiness::findOrFail($companyId));
-            $user->save();
-        }
-        app(BusinessProfileService::class)->syncUserCompany($user, $profile);
-        if (in_array($user->role, ['manager', 'business_owner'], true) && $user->company_id) {
-            $role = Role::firstOrCreate(['name' => $user->role]);
-            $user->roleAssignments()->create([
-                'role_id' => $role->id,
-                'status' => 'approved',
-                'business_id' => $user->company_id,
-                'reviewed_at' => now(),
-                'reviewed_by' => $request->user()->id,
-            ]);
-        }
 
-        return response()->json($user->fresh()->accountDetails(), 201);
+        return response()->json($user->accountDetails(), 201);
     }
 
     public function show(Request $request, User $user): JsonResponse
@@ -154,7 +111,7 @@ class UserController extends Controller
             ]);
         }
 
-        return response()->json($user->accountDetails($actor && (int) $actor->id === (int) $user->id));
+        return response()->json($user);
     }
 
     public function update(Request $request, User $user): JsonResponse
@@ -178,34 +135,8 @@ class UserController extends Controller
             'verification' => 'nullable|string|max:50',
             'trust_badge' => 'nullable|in:id_verified,business_verified',
             'verification_reason' => 'nullable|string|max:1000',
-            'company_id' => $this->isAdmin($request)
-                ? 'sometimes|nullable|exists:farm_businesses,id'
-                : 'prohibited',
-        ], BusinessProfile::rules($mode), PersonalAddress::rules()));
+        ], BusinessProfile::rules($mode)));
 
-        $profile = array_intersect_key($validated, BusinessProfile::rules());
-        foreach ([
-            'company_name',
-            'business_type',
-            'tin_dti_number',
-            'street',
-            'barangay',
-            'city_municipality',
-            'province',
-            'region',
-            'postal_code',
-        ] as $field) {
-            unset($validated[$field]);
-        }
-        if (array_key_exists('company_id', $validated)) {
-            $companyId = $validated['company_id'];
-            unset($validated['company_id']);
-            if ($companyId) {
-                $user->company()->associate(FarmBusiness::findOrFail($companyId));
-            } else {
-                $user->company()->dissociate();
-            }
-        }
         if (empty($validated['password'])) {
             unset($validated['password']);
         }
@@ -227,7 +158,6 @@ class UserController extends Controller
         }
 
         $user->update($validated);
-        app(BusinessProfileService::class)->syncUserCompany($user, $profile);
 
         return response()->json($user->fresh()->accountDetails());
     }
@@ -287,11 +217,6 @@ class UserController extends Controller
         abort_unless(Roles::isAdmin($request->user()?->role), 403, 'Only administrators can perform this action.');
     }
 
-    private function isAdmin(Request $request): bool
-    {
-        return Roles::isAdmin($request->user()?->role);
-    }
-
     /**
      * Assistants may edit ordinary accounts; admins may edit anyone. Users may
      * always edit their own profile, but only admins can change roles.
@@ -305,7 +230,6 @@ class UserController extends Controller
 
         abort_if($request->has('role') && ! $isAdmin, 403, 'Only administrators can change roles.');
         abort_if($request->hasAny(['trust_badge', 'verification_reason']) && ! $isStaff, 403, 'Only staff can assign trust badges.');
-        abort_if($request->has('company_id') && ! $isAdmin, 403, 'Only administrators can change a user’s company assignment.');
 
         abort_if(Roles::isAssistant($actor->role) && $target->role === 'business_owner'
             && $request->has('verification'), 403, 'Only administrators can verify a Business Owner.');

@@ -1,14 +1,9 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
-import { CropAdminTabs } from "./crop-admin-tabs";
-import { PageLoading } from "@/shared/ui/spinner";
+import { HarvestYieldReferencesView } from "@/features/admin";
+import { AdminCropsView } from "@/features/admin-crops";
 
-export const metadata: Metadata = { title: "Crop, Varieties, and Yields" };
+export const metadata: Metadata = { title: "Crops & Varieties" };
 
 export default function AdminCropsPage() {
-  return (
-    <Suspense fallback={<PageLoading label="Loading crop and yield tools..." />}>
-      <CropAdminTabs />
-    </Suspense>
-  );
+  return <AdminCropsView yieldReferences={<HarvestYieldReferencesView embedded />} />;
 }

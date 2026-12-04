@@ -8,6 +8,7 @@ import { emptyBuyerRequirements, scoreListing } from "../lib/buyer-matching";
 import { useAsync } from "@/shared/hooks/use-async";
 import { listListings } from "@/shared/api/resources";
 import type { Listing } from "@/shared/types";
+import { GRADES } from "@/shared/constants";
 import { listingAvailable } from "@/shared/lib/finance";
 import { listingGradeLabel } from "@/shared/lib/listings";
 import { displayName, gradeLabel, gradeTone, kg, num, peso } from "@/shared/lib/format";
@@ -15,7 +16,7 @@ import { PageHeader } from "@/shared/ui/page-header";
 import { StatCard } from "@/shared/ui/stat-card";
 import { Card, CardContent } from "@/shared/ui/card";
 import { Badge } from "@/shared/ui/badge";
-import { Field, Input } from "@/shared/ui/input";
+import { Field, Input, Select, Checkbox } from "@/shared/ui/input";
 import { Button } from "@/shared/ui/button";
 import { LinkButton } from "@/shared/ui/link-button";
 import { Alert } from "@/shared/ui/alert";
@@ -28,10 +29,13 @@ import {
   MapPin,
   Package,
   RefreshCw,
+  Search,
   ShieldCheck,
   Store,
   Truck,
 } from "@/shared/ui/icons";
+
+type SortKey = "newest" | "price-low" | "price-high" | "quantity";
 
 export function MarketplaceView() {
   const { user } = useAuth();
@@ -43,6 +47,11 @@ export function MarketplaceView() {
     [],
   );
 
+  const [search, setSearch] = useState("");
+  const [grade, setGrade] = useState("all");
+  const [transportOnly, setTransportOnly] = useState(false);
+  const [sort, setSort] = useState<SortKey>("newest");
+
   const listings = useMemo(() => data ?? [], [data]);
 
   const matches = useMemo(() => {
@@ -51,7 +60,21 @@ export function MarketplaceView() {
   }, [listings, requirements, today, user?.role]);
 
   const filtered = useMemo(() => {
-    const result = listings.filter((listing) => !matches || Boolean(matches.get(listing.id)));
+    const query = search.trim().toLowerCase();
+    const result = listings.filter((listing) => {
+      const matchesSearch =
+        !query ||
+        ((listing.stock?.cycle ?? listing.forecast_cycle)?.crop?.crop_name ?? "").toLowerCase().includes(query) ||
+        displayName(listing.stock?.cycle?.farmer).toLowerCase().includes(query) ||
+        listingGradeLabel(listing).toLowerCase().includes(query);
+      const matchesGrade =
+        grade === "all"
+        || (listing.components?.length
+          ? listing.components.some((component) => gradeLabel(component.stock?.quality_grade) === grade)
+          : gradeLabel(listing.stock?.quality_grade) === grade);
+      const matchesTransport = !transportOnly || Boolean(listing.is_transportation_avail);
+      return matchesSearch && matchesGrade && matchesTransport && (!matches || Boolean(matches.get(listing.id)));
+    });
 
     return [...result].sort((a, b) => {
       if (matches) {
@@ -61,9 +84,12 @@ export function MarketplaceView() {
         const scoreOrder = (second?.score ?? 0) - (first?.score ?? 0);
         if (exactOrder || scoreOrder) return exactOrder || scoreOrder;
       }
+      if (sort === "price-low") return num(a.asking_price_per_kg) - num(b.asking_price_per_kg);
+      if (sort === "price-high") return num(b.asking_price_per_kg) - num(a.asking_price_per_kg);
+      if (sort === "quantity") return num(b.quantity_kg) - num(a.quantity_kg);
       return b.id - a.id;
     });
-  }, [listings, matches]);
+  }, [listings, search, grade, transportOnly, sort, matches]);
 
   const totalKg = listings.reduce((total, listing) => total + listingAvailable(listing), 0);
   const avgPrice =
@@ -133,6 +159,57 @@ export function MarketplaceView() {
         />
       </div>
 
+      <Card>
+        <CardContent className="grid gap-3 lg:grid-cols-[1.4fr_1fr_1fr_auto] lg:items-end">
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-stone-500">
+              Search crop, manager, grade
+            </label>
+            <div className="relative">
+              <Search
+                size={15}
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-stone-400"
+              />
+              <Input
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search marketplace…"
+                className="pl-9"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-stone-500">Grade</label>
+            <Select value={grade} onChange={(event) => setGrade(event.target.value)}>
+              <option value="all">All grades</option>
+              {GRADES.map((item) => (
+                <option key={item.value} value={item.label}>
+                  {item.label}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-stone-500">Sort by</label>
+            <Select value={sort} onChange={(event) => setSort(event.target.value as SortKey)}>
+              <option value="newest">Newest first</option>
+              <option value="price-low">Price: low to high</option>
+              <option value="price-high">Price: high to low</option>
+              <option value="quantity">Largest volume</option>
+            </Select>
+          </div>
+          <div className="pb-1">
+            <Checkbox
+              label="Transport only"
+              description="Seller can deliver"
+              checked={transportOnly}
+              onChange={(event) => setTransportOnly(event.target.checked)}
+              className="border-stone-200"
+            />
+          </div>
+        </CardContent>
+      </Card>
+
       {user?.role === "buyer" && (
         <Card>
           <CardContent>
@@ -163,22 +240,23 @@ export function MarketplaceView() {
       ) : filtered.length === 0 ? (
         <EmptyState
           icon={<Filter size={22} />}
-          title={listings.length === 0 ? "No live listings yet" : "No lots match your requirements"}
+          title={listings.length === 0 ? "No live listings yet" : "No lots match your filters"}
           description={
             listings.length === 0
               ? "Managers publish lots from their harvest page. Check back shortly."
-              : "Try adjusting or clearing your buyer requirements."
+              : "Try clearing the search, grade, or transport filter."
           }
           action={
-            listings.length > 0 && matches ? (
+            listings.length > 0 ? (
               <Button
                 variant="outline"
                 onClick={() => {
-                  setDraft(emptyBuyerRequirements);
-                  setRequirements(emptyBuyerRequirements);
+                  setSearch("");
+                  setGrade("all");
+                  setTransportOnly(false);
                 }}
               >
-                Clear requirements
+                Clear filters
               </Button>
             ) : undefined
           }

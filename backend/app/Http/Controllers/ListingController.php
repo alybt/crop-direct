@@ -25,20 +25,17 @@ class ListingController extends Controller
         $query = Listing::with([
             'forecastCycle:id,crop_id,branch_id,farmer_id',
             'forecastCycle.crop.variety',
-            'forecastCycle.farmer:id,first_name,last_name,company_id',
-            'forecastCycle.farmer.company:id,municipality,province,region',
+            'forecastCycle.farmer:id,first_name,last_name,city_municipality,province,region',
             'stock.cycle.crop.variety',
             'stock.cycle.crops',
-            'stock.cycle.farmer:id,first_name,middle_name,last_name,company_id,verification',
-            'stock.cycle.farmer.company:id,municipality,province,region',
+            'stock.cycle.farmer:id,first_name,middle_name,last_name,city_municipality,province,region,verification',
             'stock.cycle.farmPlanting:id,branch_id,business_id',
             'yieldLog:id,planting_id,cycle_id',
             'yieldLog.planting:id,branch_id,business_id',
             'yieldLog.cycle:id,crop_id,farmer_id,farm_planting_id',
             'yieldLog.cycle.crop',
             'yieldLog.cycle.crops',
-            'yieldLog.cycle.farmer:id,first_name,last_name,company_id,verification',
-            'yieldLog.cycle.farmer.company:id,municipality,province,region',
+            'yieldLog.cycle.farmer:id,first_name,last_name,city_municipality,province,region,verification',
             'components.stock.cycle.crop',
             'components.stock.cycle.crops',
         ]);
@@ -142,12 +139,10 @@ class ListingController extends Controller
         $listing->load([
             'forecastCycle:id,crop_id,branch_id,farmer_id',
             'forecastCycle.crop.variety',
-            'forecastCycle.farmer:id,first_name,last_name,company_id',
-            'forecastCycle.farmer.company:id,municipality,province,region',
+            'forecastCycle.farmer:id,first_name,last_name,city_municipality,province,region',
             'stock.cycle.crop.variety',
             'stock.cycle.crops',
-            'stock.cycle.farmer:id,first_name,middle_name,last_name,company_id,verification',
-            'stock.cycle.farmer.company:id,municipality,province,region',
+            'stock.cycle.farmer:id,first_name,middle_name,last_name,city_municipality,province,region,verification',
             'components.stock.cycle.crop',
             'components.stock.cycle.crops',
             'offers.buyer',
@@ -288,7 +283,6 @@ class ListingController extends Controller
 
     private function assertOwner(Request $request, Listing $listing): void
     {
-        $user = $request->user();
-        abort_unless($user && $user->role !== 'admin' && $listing->visibleToSeller($user), 404);
+        abort_unless($listing->visibleToSeller($request->user()), 404);
     }
 }

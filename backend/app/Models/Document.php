@@ -26,12 +26,15 @@ class Document extends Model
         'status',
         'verified_at',
         'uploaded_at',
-        'document_path',
     ];
 
-    protected $hidden = ['file_path', 'document_path'];
+    protected $hidden = [
+        'file_path',
+    ];
 
-    protected $appends = ['has_file', 'has_image'];
+    protected $appends = [
+        'has_file',
+    ];
 
     protected function casts(): array
     {
@@ -45,11 +48,6 @@ class Document extends Model
     public function getHasFileAttribute(): bool
     {
         return ! empty($this->file_path);
-    }
-
-    public function getHasImageAttribute(): bool
-    {
-        return filled($this->document_path);
     }
 
     public function user(): BelongsTo

@@ -4,8 +4,6 @@ namespace App\Http\Controllers;
 
 use App\Models\Cycle;
 use App\Models\CycleProfitShare;
-use App\Models\CycleProfitShareEdit;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use App\Support\BranchAccess;
@@ -26,23 +24,6 @@ class CycleProfitShareController extends Controller
         }
 
         return response()->json($query->get());
-    }
-
-    public function editHistory(Request $request): JsonResponse
-    {
-        $validated = $request->validate([
-            'cycle_ids' => 'required|array|min:1',
-            'cycle_ids.*' => 'required|integer|distinct',
-        ]);
-
-        $history = CycleProfitShareEdit::with([
-            'editor:id,first_name,middle_name,last_name,email',
-        ])
-            ->whereIn('cycle_id', $validated['cycle_ids'])
-            ->orderByDesc('created_at')
-            ->get();
-
-        return response()->json($history);
     }
 
     /** Seed the interview-based 1 : 4 split when a cycle has no shares yet. */
@@ -103,46 +84,14 @@ class CycleProfitShareController extends Controller
             'description' => 'nullable|string',
         ]);
 
-        $fields = ['stakeholder_role', 'share_count', 'percentage', 'description'];
-        $oldValues = $cycleProfitShare->only($fields);
-        $cycleProfitShare->fill($validated);
+        $cycleProfitShare->update($validated);
 
-        if ($cycleProfitShare->isDirty()) {
-            $newValues = $cycleProfitShare->only($fields);
-            DB::transaction(function () use ($cycleProfitShare, $request, $oldValues, $newValues): void {
-                $cycleProfitShare->save();
-                CycleProfitShareEdit::create([
-                    'cycle_profit_share_id' => $cycleProfitShare->id,
-                    'cycle_id' => $cycleProfitShare->cycle_id,
-                    'edited_by' => $request->user()->id,
-                    'old_values' => $oldValues,
-                    'new_values' => $newValues,
-                ]);
-            });
-        }
-
-        return response()->json($cycleProfitShare->refresh()->load('cycle'));
+        return response()->json($cycleProfitShare->load('cycle'));
     }
 
-    public function destroy(Request $request, CycleProfitShare $cycleProfitShare): JsonResponse
+    public function destroy(CycleProfitShare $cycleProfitShare): JsonResponse
     {
-        $oldValues = $cycleProfitShare->only([
-            'stakeholder_role',
-            'share_count',
-            'percentage',
-            'description',
-        ]);
-
-        DB::transaction(function () use ($request, $cycleProfitShare, $oldValues): void {
-            CycleProfitShareEdit::create([
-                'cycle_profit_share_id' => $cycleProfitShare->id,
-                'cycle_id' => $cycleProfitShare->cycle_id,
-                'edited_by' => $request->user()->id,
-                'old_values' => $oldValues,
-                'new_values' => ['deleted' => true],
-            ]);
-            $cycleProfitShare->delete();
-        });
+        $cycleProfitShare->delete();
 
         return response()->json(null, 204);
     }

@@ -117,7 +117,7 @@ class YieldCalculationModelSeeder extends Seeder
                     'copra_conversion_factor',
                 ],
                 'formula_config' => $common + [
-                    'formula' => 'nuts_per_tree * bearing_count * management_multiplier * weather_multiplier * copra_conversion_factor',
+                    'formula' => 'nuts_per_tree * bearing_count * management_multiplier * weather_multiplier',
                     'copra_formula' => 'predicted_nuts * copra_conversion_factor',
                     'age_lookup' => 'age_yield_curve',
                     'output_unit' => 'kg copra',

@@ -6,7 +6,6 @@ use App\Models\FarmPlanting;
 use App\Models\FarmPlantingYieldLog;
 use App\Services\YieldPredictionService;
 use Illuminate\Http\Request;
-use Illuminate\Validation\ValidationException;
 
 class FarmPlantingYieldLogController extends Controller
 {
@@ -20,12 +19,7 @@ class FarmPlantingYieldLogController extends Controller
     {
         $validated = $request->validate($this->predictionRules());
 
-        try {
-            $result = $service->predict($farmPlanting, $validated);
-        } catch (\InvalidArgumentException $exception) {
-            throw ValidationException::withMessages(['model_formula' => $exception->getMessage()]);
-        }
-
+        $result = $service->predict($farmPlanting, $validated);
         return response()->json(['data' => $result]);
     }
 
@@ -39,12 +33,7 @@ class FarmPlantingYieldLogController extends Controller
             'harvested_at' => ['nullable', 'date'],
         ]);
 
-        try {
-            $prediction = $service->predict($farmPlanting, $validated);
-        } catch (\InvalidArgumentException $exception) {
-            throw ValidationException::withMessages(['model_formula' => $exception->getMessage()]);
-        }
-
+        $prediction = $service->predict($farmPlanting, $validated);
         $log = FarmPlantingYieldLog::create([
             'planting_id' => $farmPlanting->id,
             'cycle_id' => $farmPlanting->cycle_id,

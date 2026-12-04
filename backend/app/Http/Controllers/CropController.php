@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Models\Crop;
-use App\Services\YieldReferenceAgronomySync;
 use App\Support\CropCatalog;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
@@ -12,8 +11,6 @@ use Illuminate\Validation\Rule;
 
 class CropController extends Controller
 {
-    public function __construct(private readonly YieldReferenceAgronomySync $yieldReferenceAgronomySync) {}
-
     public function index(Request $request): JsonResponse
     {
         $query = Crop::query();
@@ -58,9 +55,7 @@ class CropController extends Controller
         unset($validated['agronomy_profile']);
         $crop = Crop::create($validated);
         $this->syncAgronomyProfile($crop, $agronomy);
-        $this->yieldReferenceAgronomySync->syncCrop($crop);
-
-        return response()->json($crop->load(['category', 'variety', 'agronomyProfile']), 201);
+        return response()->json($crop->load(['category','variety','agronomyProfile']), 201);
     }
 
     public function show(Request $request, Crop $crop): JsonResponse
@@ -70,7 +65,6 @@ class CropController extends Controller
 
     public function update(Request $request, Crop $crop): JsonResponse
     {
-        $previousVarietyId = $crop->crop_variety_id;
         $validated = $request->validate($this->rules($crop));
         $agronomy = array_key_exists('agronomy_profile', $validated) ? $validated['agronomy_profile'] : null;
         $hasAgronomy = array_key_exists('agronomy_profile', $validated);
@@ -79,27 +73,18 @@ class CropController extends Controller
         if ($hasAgronomy) {
             $this->syncAgronomyProfile($crop, $agronomy);
         }
-        $this->yieldReferenceAgronomySync->syncVarieties([
-            $previousVarietyId === null ? null : (int) $previousVarietyId,
-            $crop->crop_variety_id === null ? null : (int) $crop->crop_variety_id,
-        ]);
-        // Keep this crop's own profile aligned when it moved away from a
-        // variety (including to no variety) so stale summaries are cleared.
-        $this->yieldReferenceAgronomySync->syncCrop($crop);
-
-        return response()->json($crop->load(['category', 'variety', 'agronomyProfile']));
+        return response()->json($crop->load(['category','variety','agronomyProfile']));
     }
 
     public function destroy(Crop $crop): JsonResponse
     {
         try {
             $crop->delete();
-
             return response()->json(null, 204);
         } catch (QueryException $e) {
             return response()->json([
                 'message' => 'Cannot delete crop because active farming cycles reference it.',
-                'error' => $e->getMessage(),
+                'error' => $e->getMessage()
             ], 409);
         }
     }
@@ -169,12 +154,10 @@ class CropController extends Controller
             return;
         }
         $hasAny = collect($agronomy)->filter(fn ($v) => $v !== null && $v !== '' && $v !== [])->isNotEmpty();
-        if (! $hasAny) {
+        if (!$hasAny) {
             $crop->agronomyProfile()->delete();
-
             return;
         }
-        $agronomy['crop_variety_id'] = $crop->crop_variety_id;
         $agronomy['crop_id'] = $crop->id;
         $crop->agronomyProfile()->updateOrCreate(['crop_id' => $crop->id], $agronomy);
     }

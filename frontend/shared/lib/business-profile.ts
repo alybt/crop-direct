@@ -1,4 +1,4 @@
-import type { BusinessProfileFields, FarmBusiness } from "@/shared/types";
+import type { BusinessProfileFields } from "@/shared/types";
 
 export const ADDRESS_PROFILE_KEYS = [
   "street",
@@ -32,24 +32,7 @@ export const BUSINESS_PROFILE_KEYS = [
   "postal_code",
 ] as const satisfies readonly (keyof BusinessProfileFields)[];
 
-/** Copy a farm-business record into the legacy-compatible profile form shape. */
-export function businessProfileFromFarmBusiness(
-  business: FarmBusiness | null | undefined,
-): BusinessProfileFields {
-  return {
-    company_name: business?.business_name ?? "",
-    business_type: business?.business_type ?? "",
-    tin_dti_number: business?.tin_dti_number ?? "",
-    street: business?.street ?? "",
-    barangay: business?.barangay ?? "",
-    city_municipality: business?.municipality ?? "",
-    province: business?.province ?? "",
-    region: business?.region ?? "",
-    postal_code: business?.postal_code ?? "",
-  };
-}
-
-/** Read the legacy-compatible fields returned by the account profile API. */
+/** Copy a user's stored fields into form state (empty strings for blanks). */
 export function businessProfileFromUser(user: BusinessProfileFields): BusinessProfileFields {
   const mapped = Object.fromEntries(
     BUSINESS_PROFILE_KEYS.map((key) => [key, user[key] ?? ""]),

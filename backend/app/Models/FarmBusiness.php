@@ -18,14 +18,8 @@ class FarmBusiness extends Model
         'owner_user_id',
         'business_name',
         'referral_code',
-        'business_type',
-        'tin_dti_number',
-        'street',
-        'barangay',
         'municipality',
         'province',
-        'region',
-        'postal_code',
         'latitude',
         'longitude',
     ];
@@ -52,11 +46,6 @@ class FarmBusiness extends Model
     public function owner(): BelongsTo
     {
         return $this->belongsTo(User::class, 'owner_user_id');
-    }
-
-    public function users(): HasMany
-    {
-        return $this->hasMany(User::class, 'company_id');
     }
 
     public function branches(): HasMany

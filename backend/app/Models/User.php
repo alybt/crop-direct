@@ -3,8 +3,6 @@
 namespace App\Models;
 
 use App\Support\PersonalName;
-use App\Support\PersonalAddress;
-use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -32,9 +30,18 @@ class User extends Authenticatable
         'middle_name',
         'last_name',
         'birthdate',
+        'company_name',
         'farm_name',
+        'business_type',
         'registration_number',
         'tin',
+        'tin_dti_number',
+        'street',
+        'barangay',
+        'city_municipality',
+        'province',
+        'region',
+        'postal_code',
         'email',
         'phone',
         'password',
@@ -44,41 +51,14 @@ class User extends Authenticatable
         'verification_reason',
         'invited_branch_id',
         'upgraded_to_business_at',
-        'created_by_owner_id',
         'email_verified_at',
         'phone_verified_at',
-        'company_id',
-        'personal_street',
-        'personal_barangay',
-        'personal_city_municipality',
-        'personal_province',
-        'personal_region',
-        'personal_postal_code',
-    ];
-
-    protected $appends = [
-        'company_name',
-        'business_type',
-        'tin_dti_number',
-        'street',
-        'barangay',
-        'city_municipality',
-        'province',
-        'region',
-        'postal_code',
     ];
 
     protected $hidden = [
         'password',
         'remember_token',
         'active_role',
-        'company',
-        'personal_street',
-        'personal_barangay',
-        'personal_city_municipality',
-        'personal_province',
-        'personal_region',
-        'personal_postal_code',
     ];
 
     protected function casts(): array
@@ -91,56 +71,6 @@ class User extends Authenticatable
             'phone_verified_at' => 'datetime',
             'upgraded_to_business_at' => 'datetime',
         ];
-    }
-
-    public function company(): BelongsTo
-    {
-        return $this->belongsTo(FarmBusiness::class, 'company_id');
-    }
-
-    protected function companyName(): Attribute
-    {
-        return Attribute::get(fn () => $this->company?->business_name);
-    }
-
-    protected function businessType(): Attribute
-    {
-        return Attribute::get(fn () => $this->company?->business_type);
-    }
-
-    protected function tinDtiNumber(): Attribute
-    {
-        return Attribute::get(fn () => $this->company?->tin_dti_number);
-    }
-
-    protected function street(): Attribute
-    {
-        return Attribute::get(fn () => $this->company?->street);
-    }
-
-    protected function barangay(): Attribute
-    {
-        return Attribute::get(fn () => $this->company?->barangay);
-    }
-
-    protected function cityMunicipality(): Attribute
-    {
-        return Attribute::get(fn () => $this->company?->municipality);
-    }
-
-    protected function province(): Attribute
-    {
-        return Attribute::get(fn () => $this->company?->province);
-    }
-
-    protected function region(): Attribute
-    {
-        return Attribute::get(fn () => $this->company?->region);
-    }
-
-    protected function postalCode(): Attribute
-    {
-        return Attribute::get(fn () => $this->company?->postal_code);
     }
 
     public function getFullNameAttribute(): string
@@ -221,11 +151,6 @@ class User extends Authenticatable
 
     public function activeManagedBranch(): ?Branch
     {
-        $this->loadMissing('sellerApplication');
-        if ($this->sellerApplication?->status === 'revoked') {
-            return null;
-        }
-
         if ($this->invited_branch_id !== null && ! $this->isApproved()) {
             return null;
         }
@@ -338,27 +263,14 @@ class User extends Authenticatable
         return $parts !== [] ? implode(', ', $parts) : null;
     }
 
-    public function accountDetails(bool $includePersonalAddress = true): array
+    public function accountDetails(): array
     {
-        $this->loadMissing(['sellerApplication', 'company']);
         $managedBranch = $this->activeManagedBranch();
         $rejectionReason = $this->verification_reason ?? $this->sellerApplication?->reason;
         $sellerStatus = $this->sellerApplication?->status ?? 'not_applied';
 
-        $details = [
+        return [
             ...$this->attributesToArray(),
-            'company' => $this->company?->only([
-                'id',
-                'business_name',
-                'business_type',
-                'tin_dti_number',
-                'street',
-                'barangay',
-                'municipality',
-                'province',
-                'region',
-                'postal_code',
-            ]),
             'role' => $this->activeRole(),
             'active_role' => $this->activeRole(),
             'primary_role' => $this->role,
@@ -376,12 +288,6 @@ class User extends Authenticatable
             'seller_status' => $sellerStatus,
             'seller_rejection_reason' => $rejectionReason,
         ];
-
-        if ($includePersonalAddress) {
-            $details += $this->only(array_keys(PersonalAddress::FIELDS));
-        }
-
-        return $details;
     }
 
     public function resolvedTrustBadge(): ?string
